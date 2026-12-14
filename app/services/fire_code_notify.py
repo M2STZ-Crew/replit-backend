@@ -29,6 +29,7 @@ from app.services.access import FIRE_AGENCIES
 from app.services.citizen_copy import by_language, languages_of
 from app.services.notification_inbox import record_inbox
 from app.services.org_standing import not_frozen_sql
+from app.services.practice import same_kind_as_area_sql
 
 log = get_logger(__name__)
 
@@ -52,6 +53,7 @@ _COORDINATORS_SQL = f"""
 select u.id from public.users u
  where u.role = 'sub_admin' and u.is_active and {not_frozen_sql()}
    and u.agency_type::text = any($1::text[])
+   and {same_kind_as_area_sql(2)}
 """
 
 # Responders on their way to it or at it.
@@ -61,10 +63,11 @@ select distinct d.responder_id from public.dispatch_logs d
  where d.area_id = $1 and d.status = 'active' and {not_frozen_sql()}
 """
 
-_HUB_SQL = """
+_HUB_SQL = f"""
 select u.id from public.users u
   join public.organizations o on o.id = u.primary_org_id
  where o.is_central_hub and u.is_active and u.role in ('sub_admin', 'response_team')
+   and {same_kind_as_area_sql(1)}
 """
 
 
@@ -79,16 +82,16 @@ async def recipients(db: Database, area_id: UUID, code_number: str, pressed_by: 
     """Whoever this code is for, never the presser."""
     ids: set[UUID] = set()
     if code_number == WATER:
-        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, list(FIRE_AGENCIES))}
+        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, list(FIRE_AGENCIES), area_id)}
     elif code_number == MORE_UNITS:
         agencies = await _agencies_on(db, area_id)
-        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, agencies)}
+        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, agencies, area_id)}
     elif code_number == CASUALTY:
-        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, ["medical"])}
-        ids |= {r["id"] for r in await db.fetch(_HUB_SQL)}
+        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, ["medical"], area_id)}
+        ids |= {r["id"] for r in await db.fetch(_HUB_SQL, area_id)}
     else:
         agencies = await _agencies_on(db, area_id)
-        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, agencies)}
+        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, agencies, area_id)}
         ids |= {r["responder_id"] for r in await db.fetch(_CREWS_SQL, area_id)}
     ids.discard(pressed_by)
     return sorted(ids, key=str)

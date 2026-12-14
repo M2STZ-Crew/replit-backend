@@ -470,6 +470,11 @@ def test_a_responders_fix_reaches_the_reporters_socket(
         return True
 
     monkeypatch.setattr(ws_route, "can_track", _reporter_of)
+
+    async def _same_kind(*_a: Any, **_k: Any) -> bool:
+        return True  # a real fire, a real reporter (v1.12.54)
+
+    monkeypatch.setattr(ws_route, "is_same_kind", _same_kind)
     monkeypatch.setattr(incidents, "record_responder_location", _recorded)
     monkeypatch.setattr(incidents, "gps_arrival_distance", _distance(None))
     _as(responder, _RouteDb(True))

@@ -240,7 +240,13 @@ async def submit_report(
     
     assert row is not None
 
-    area_id = await cluster_report(db, report_id=report_id, lat=device_lat, lng=device_lng)
+    area_id = await cluster_report(
+        db,
+        report_id=report_id,
+        lat=device_lat,
+        lng=device_lng,
+        practice=user.is_practice,
+    )
     area = await db.fetchrow(
         "select designation, centroid_lat, centroid_lng, report_count "
         "from public.areas where id = $1",

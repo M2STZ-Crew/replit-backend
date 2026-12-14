@@ -13,6 +13,7 @@ from app.db.session import Database
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.incident import ResponderLocationCreate
 from app.services.access import ALL_RECORDS, COORDINATE, admin_access
+from app.services.practice import same_world_sql
 
 # BFP and Fire Volunteers see each other's fire incidents (Section 6, two-way).
 _FIRE_AGENCIES = ("fire_volunteer", "bfp")
@@ -185,9 +186,12 @@ def visible_area_sql(agencies_param: int, alias: str = "a") -> str:
 async def assert_incident_visible(
     db: Database, incident_id: UUID, user: AuthenticatedUser
 ) -> str:
-    """Return the incident's status, or raise 404 (missing) / 403 (not your agency's)."""
+    """Return the incident's status, or raise 404 (missing, or a fire of the
+    other kind: practice or real, v1.12.54) / 403 (not your agency's)."""
     status_val = await db.fetchval(
-        "select status::text from public.areas where id = $1", incident_id
+        "select status::text from public.areas where id = $1 "
+        f"and {same_world_sql(user.is_practice, '')}",
+        incident_id,
     )
     if status_val is None:
         raise NotFoundError("Incident not found.")

@@ -57,6 +57,7 @@ from app.services.incident import (
     visible_area_sql,
 )
 from app.services.pir_queue import PirProgress, expected_teams_sql, pir_progress
+from app.services.practice import same_world_sql
 
 log = get_logger(__name__)
 
@@ -360,6 +361,7 @@ async def list_owed_post_incident_reports(
         select {_SUMMARY_COLS}
         from public.areas a
         where {visible_area_sql(1)}
+          and {same_world_sql(user.is_practice, "a")}
           and (
             (
               a.status = 'post_incident_report'

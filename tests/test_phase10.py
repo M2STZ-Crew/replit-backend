@@ -92,14 +92,28 @@ def test_manager_broadcast_to_empty_channel() -> None:
 # --------------------------------------------------------------------------- #
 # Channel authorization (non-incident channels need no DB)
 # --------------------------------------------------------------------------- #
+class _KindDb:
+    """Answers whether a fire is there and of the asker's kind (v1.12.54)."""
+
+    def __init__(self, same: bool) -> None:
+        self.same = same
+
+    async def fetchval(self, query: str, *args: Any) -> bool:
+        return self.same
+
+
 def test_authorize_channel_rules() -> None:
-    """Admin may join anything; others are scoped to their own role/agency."""
+    """Admin may join anything of their own kind, practice or real (v1.12.54);
+    others are scoped to their own role/agency."""
 
     async def scenario() -> dict[str, bool]:
         admin = _user("admin")
         sub = _user("sub_admin", "fire_volunteer")
         return {
-            "admin_any": await authorize_channel(admin, f"incident:{uuid4()}", None),  # type: ignore[arg-type]
+            "admin_any": await authorize_channel(admin, f"incident:{uuid4()}", _KindDb(True)),  # type: ignore[arg-type]
+            "admin_other_kind": await authorize_channel(
+                admin, f"incident:{uuid4()}", _KindDb(False)  # type: ignore[arg-type]
+            ),
             "own_role": await authorize_channel(sub, "role:sub_admin", None),  # type: ignore[arg-type]
             "other_role": await authorize_channel(sub, "role:admin", None),  # type: ignore[arg-type]
             "own_agency": await authorize_channel(sub, "agency:fire_volunteer", None),  # type: ignore[arg-type]
@@ -109,6 +123,7 @@ def test_authorize_channel_rules() -> None:
 
     r = asyncio.run(scenario())
     assert r["admin_any"] is True
+    assert r["admin_other_kind"] is False
     assert r["own_role"] is True
     assert r["other_role"] is False
     assert r["own_agency"] is True

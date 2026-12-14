@@ -31,6 +31,7 @@ from app.services.access import FIRE_AGENCIES
 from app.services.citizen_copy import Language, by_language, languages_of
 from app.services.notification_inbox import record_inbox
 from app.services.org_standing import not_frozen_sql
+from app.services.practice import same_kind_as_area_sql
 
 log = get_logger(__name__)
 
@@ -54,6 +55,7 @@ select u.id
   from public.users u
  where u.is_active
    and {not_frozen_sql()}
+   and {same_kind_as_area_sql(1)}
    and (
      (u.role::text = 'sub_admin' and u.agency_type::text in (select agency from agencies))
      or u.id in (

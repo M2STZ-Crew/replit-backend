@@ -82,6 +82,8 @@ class IncidentSummary(BaseModel):
     id: UUID
     designation: str
     status: str
+    # A practice fire (v1.12.54), seen only by practice accounts.
+    is_practice: bool = False
     centroid_lat: float
     centroid_lng: float
     report_count: int

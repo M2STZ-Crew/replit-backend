@@ -92,6 +92,7 @@ from app.services.incident_notify import (
 from app.services.incident_statistics import PERIODS, incident_statistics
 from app.services.map_feed import publish_area_change
 from app.services.pir_queue import pir_progress
+from app.services.practice import recipients_sql, same_world_sql
 from app.services.tracking import gps_arrival_distance, publish_tracking
 from app.services.verifier import fetch_verifier
 from app.workers.coordinator_pings import stop_pings
@@ -109,7 +110,7 @@ _RESPONDER_ATTACHABLE = ("verified", "en_route", "arrived")
 # the feed and the detail so the two cannot drift. The three agency arrays are
 # what the consoles key their per-agency sound and the Accept control on.
 _SUMMARY_COLS = """
-    a.id, a.designation, a.status::text as status,
+    a.id, a.designation, a.status::text as status, a.is_practice,
     a.centroid_lat, a.centroid_lng, a.report_count,
     a.confidence_score, a.confidence_band::text as confidence_band,
     a.alarm_level::text as alarm_level,
@@ -156,10 +157,17 @@ _SUMMARY_COLS = """
 # --------------------------------------------------------------------------- #
 # Shared helpers
 # --------------------------------------------------------------------------- #
-async def _load_status(db: Database, incident_id: UUID) -> str:
-    """Return the incident's current status, or raise 404 if it does not exist."""
+async def _load_status(
+    db: Database, incident_id: UUID, user: AuthenticatedUser | None = None
+) -> str:
+    """Return the incident's current status, or raise 404 if it does not exist.
+
+    With ``user``, a fire of the other kind (practice or real, v1.12.54) is
+    not found either.
+    """
+    world = f" and {same_world_sql(user.is_practice, '')}" if user is not None else ""
     status_val = await db.fetchval(
-        "select status::text from public.areas where id = $1", incident_id
+        f"select status::text from public.areas where id = $1{world}", incident_id
     )
     if status_val is None:
         raise NotFoundError("Incident not found.")
@@ -435,7 +443,8 @@ async def list_incidents(
     if agencies is not None and not agencies:
         return []
 
-    conditions: list[str] = []
+    # Practice accounts see practice fires, everyone else real ones (v1.12.54).
+    conditions: list[str] = [same_world_sql(user.is_practice, "a")]
     params: list[Any] = []
 
     if agencies is not None:
@@ -475,15 +484,17 @@ async def list_incidents(
 async def incident_stats(user: StaffUser, db: DatabaseDep) -> IncidentStats:
     """Live counters for the responder dashboard, scoped to the caller's visibility."""
     agencies = visible_agencies(user)
-    if agencies is None:  # admin: everything
+    world = same_world_sql(user.is_practice, "")
+    if agencies is None:  # admin: everything of their kind (v1.12.54)
         active = await db.fetchval(
-            f"select count(*) from public.areas where {active_area_sql()}"
+            f"select count(*) from public.areas where {active_area_sql()} and {world}"
         )
         pending = await db.fetchval(
-            "select count(*) from public.areas where status = 'reported'"
+            f"select count(*) from public.areas where status = 'reported' and {world}"
         )
         pending_reports = await db.fetchval(
-            "select count(*) from public.areas where status = 'post_incident_report'"
+            "select count(*) from public.areas "
+            f"where status = 'post_incident_report' and {world}"
         )
     elif not agencies:
         active = 0
@@ -494,6 +505,7 @@ async def incident_stats(user: StaffUser, db: DatabaseDep) -> IncidentStats:
             "exists (select 1 from public.area_reports ar "
             "join public.reports r on r.id = ar.report_id "
             "where ar.area_id = a.id and r.selected_agencies && $1::public.agency_type[])"
+            f" and {same_world_sql(user.is_practice, 'a')}"
         )
         active = await db.fetchval(
             f"select count(*) from public.areas a "
@@ -515,7 +527,8 @@ async def incident_stats(user: StaffUser, db: DatabaseDep) -> IncidentStats:
         deployed = await db.fetchval(
             "select count(distinct d.responder_id) from public.dispatch_logs d "
             "join public.users u on u.id = d.responder_id "
-            "where d.status = 'active' and u.agency_type = $1::public.agency_type",
+            "where d.status = 'active' and u.agency_type = $1::public.agency_type "
+            f"and {recipients_sql(user.is_practice, 'u')}",
             my_agency,
         )
         roster = await db.fetchval(
@@ -571,7 +584,7 @@ async def get_incident(
     incident_id: UUID, user: StaffUser, db: DatabaseDep
 ) -> IncidentDetail:
     """Return one incident (lifecycle + confidence + member reports), visibility-checked."""
-    await _load_status(db, incident_id)
+    await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     return await build_incident_detail(db, incident_id)
 
@@ -590,7 +603,7 @@ async def list_incident_reports(
     incident asked for: an Admin whose organisation was not asked follows the
     incident without them (pass 6 A25).
     """
-    await _load_status(db, incident_id)
+    await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     await assert_admin_routed(db, incident_id, user, "see who reported it")
     rows = await db.fetch(
@@ -675,7 +688,7 @@ async def reject_incident(
     is on scene it is fire out instead, with the false-alarm flag on the report.
     """
     assert_coordinator(user, "reject incidents")
-    current = await _load_status(db, incident_id)
+    current = await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     assert_transition(current, "rejected")
     async with db.acquire() as conn, conn.transaction():
@@ -785,7 +798,7 @@ async def resolve_incident(
     half-moved or unrecorded.
     """
     assert_coordinator(user, "mark incidents fire out")
-    current = await _load_status(db, incident_id)
+    current = await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     await assert_org_going(db, incident_id, user, "mark it fire out")
     assert_transition(current, "fire_out")
@@ -876,7 +889,7 @@ async def accept_incident(
     """
     assert_can_verify(user)
     _assert_admin_may_acknowledge(user)
-    current = await _load_status(db, incident_id)
+    current = await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     await assert_admin_routed(db, incident_id, user, "acknowledge it")
     agency = acting_agency(user)
@@ -974,7 +987,7 @@ async def list_available_responders(
 ) -> list[AvailableResponder]:
     """Response_team users for the manual-dispatch picker (agency-scoped; admin sees all)."""
     assert_coordinator(user, "dispatch responders")
-    await _load_status(db, incident_id)
+    await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
 
     params: list[Any] = [incident_id]
@@ -1052,7 +1065,7 @@ async def self_dispatch(
     race the lock does not, as a 409 rather than an error.
     """
     assert_can_respond(user)
-    current = await _load_status(db, incident_id)
+    current = await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     _assert_attachable(current)
 
@@ -1133,7 +1146,7 @@ async def list_dispatches(
     incident_id: UUID, user: StaffUser, db: DatabaseDep
 ) -> list[DispatchItem]:
     """List every dispatch (active/withdrawn/completed) assigned to an incident."""
-    await _load_status(db, incident_id)
+    await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     rows = await db.fetch(
         """
@@ -1174,7 +1187,7 @@ async def mark_arrived(
     incident_id: UUID, request: Request, user: StaffUser, db: DatabaseDep
 ) -> IncidentDetail:
     """Advance an en_route incident to arrived (assigned responder or sub-admin)."""
-    current = await _load_status(db, incident_id)
+    current = await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     await _assert_responder_or_coordinator(db, incident_id, user)
     assert_transition(current, "arrived")
@@ -1215,7 +1228,7 @@ async def set_fire_type(
     subtype that is not the type's own is a 400.
     """
     subtype = validate_fire_type(payload.fire_type, payload.fire_subtype)
-    await _load_status(db, incident_id)
+    await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     await _assert_responder_or_coordinator(db, incident_id, user)
     assert_may_answer(
@@ -1395,7 +1408,7 @@ async def post_responder_location(
         raise ForbiddenError("Only someone responding to the incident may stream location.")
     recorded = await record_responder_location(db, incident_id, user.id, payload)
     if not recorded:
-        await _load_status(db, incident_id)  # 404 if the incident does not exist
+        await _load_status(db, incident_id, user)  # 404 if the incident does not exist
         raise ForbiddenError("You have no active dispatch to this incident.")
     await broadcast_responder_location(
         incident_id,
@@ -1431,7 +1444,7 @@ async def list_responder_locations(
     An organisation's Admin sees its own units only (pass 6 A00, A30); the
     system Admin and the central hub see every unit.
     """
-    await _load_status(db, incident_id)
+    await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     access = admin_access(user)
     own_org = (

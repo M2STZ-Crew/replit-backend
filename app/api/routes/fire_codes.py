@@ -31,6 +31,7 @@ from app.services.alarm_status import UNDER_CONTROL_CODE
 from app.services.fire_code_notify import notify_fire_code
 from app.services.fire_code_rules import assert_responder_may_press
 from app.services.incident import assert_org_going, is_coordinator
+from app.services.practice import same_world_sql
 
 log = get_logger(__name__)
 
@@ -136,8 +137,11 @@ async def press_fire_code(
         raise ForbiddenError("You are not permitted to press this fire code.")
 
     if payload.area_id is not None:
+        # A fire of the other kind, practice or real (v1.12.54), is not there.
         area_exists = await db.fetchval(
-            "select 1 from public.areas where id = $1", payload.area_id
+            "select 1 from public.areas where id = $1 "
+            f"and {same_world_sql(user.is_practice, '')}",
+            payload.area_id,
         )
         if area_exists is None:
             raise NotFoundError("Incident (area) not found.")

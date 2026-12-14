@@ -42,6 +42,7 @@ from app.services.incident import (
     visible_agencies,
 )
 from app.services.pir_queue import pir_progress
+from app.services.practice import same_world_sql
 
 log = get_logger(__name__)
 
@@ -86,8 +87,11 @@ async def generate_summary(
 ) -> AISummaryResponse:
     """Generate and store a fire-out report for a resolved incident (coordinator only)."""
     assert_coordinator(user, "generate incident summaries")
+    # A fire of the other kind, practice or real (v1.12.54), is not there.
     status_val = await db.fetchval(
-        "select status::text from public.areas where id = $1", incident_id
+        "select status::text from public.areas where id = $1 "
+        f"and {same_world_sql(user.is_practice, '')}",
+        incident_id,
     )
     if status_val is None:
         raise NotFoundError("Incident not found.")
@@ -128,7 +132,11 @@ async def list_summaries(
     incident_id: UUID, user: StaffUser, db: DatabaseDep
 ) -> list[AISummaryResponse]:
     """List prior fire-out summaries for an incident (visibility-checked)."""
-    exists = await db.fetchval("select 1 from public.areas where id = $1", incident_id)
+    exists = await db.fetchval(
+        "select 1 from public.areas where id = $1 "
+        f"and {same_world_sql(user.is_practice, '')}",
+        incident_id,
+    )
     if exists is None:
         raise NotFoundError("Incident not found.")
     await _assert_visible(db, incident_id, user)
@@ -161,6 +169,7 @@ async def list_summarized(
         db,
         visible_agencies(user),
         limit=limit,
+        practice=user.is_practice,
         responder=None if access is not None else responded_params(user),
         # An organisation's Admin: the incidents its organisation took part in.
         organization=(

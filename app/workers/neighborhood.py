@@ -26,6 +26,7 @@ from app.services import report_strikes
 from app.services.citizen_copy import NEIGHBOUR_ALERT, Language, by_language, language_of
 from app.services.incident import active_area_sql
 from app.services.notification_inbox import record_inbox
+from app.services.practice import same_kind_as_area_sql
 
 log = get_logger(__name__)
 
@@ -59,6 +60,8 @@ async def notify_area_neighbors(
                ) as alerted_before
         from public.users u
         where u.location is not null
+          -- Practice fires ask practice accounts only, real ones real (v1.12.54).
+          and {same_kind_as_area_sql(1)}
           and u.location_updated_at > now() - make_interval(mins => $4::int)
           and extensions.ST_DWithin(
                 u.location, extensions.ST_GeographyFromText($2), $3::double precision)

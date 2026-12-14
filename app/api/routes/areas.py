@@ -27,6 +27,7 @@ from app.services.audit import record_audit
 from app.services.clustering import recompute_area
 from app.services.incident import active_area_sql, assert_transition, requested_sql
 from app.services.map_feed import AREA_SUMMARY_COLS, publish_area_change
+from app.services.practice import is_same_kind, same_world_sql
 from app.services.tracking import build_tracking_snapshot, can_track
 
 log = get_logger(__name__)
@@ -40,8 +41,10 @@ _VALID_AGENCIES = {"fire_volunteer", "bfp", "barangay", "medical", "police"}
 async def list_areas(
     user: CurrentUser, db: DatabaseDep, active_only: bool = True
 ) -> list[AreaSummary]:
-    """List areas (active by default: not resolved/rejected/merged)."""
-    where = f"where {active_area_sql()}" if active_only else ""
+    """List areas (active by default: not resolved/rejected/merged), of the
+    caller's kind: practice accounts see practice fires (v1.12.54)."""
+    world = same_world_sql(user.is_practice, "")
+    where = f"where {active_area_sql()} and {world}" if active_only else f"where {world}"
     rows = await db.fetch(
         f"""
         select {AREA_SUMMARY_COLS}
@@ -68,6 +71,9 @@ async def get_tracking(area_id: UUID, user: CurrentUser, db: DatabaseDep) -> Tra
     """
     if not await can_track(db, user, area_id):
         raise ForbiddenError("You can follow live tracking only for an incident you reported.")
+    # A fire of the other kind, practice or real (v1.12.54), is not there.
+    if not await is_same_kind(db, area_id, user):
+        raise NotFoundError("Incident not found.")
     snapshot = await build_tracking_snapshot(db, area_id)
     if snapshot is None:
         raise NotFoundError("Incident not found.")
@@ -99,7 +105,7 @@ async def get_area(area_id: UUID, user: CurrentUser, db: DatabaseDep) -> AreaDet
                -- The alarm status for anyone (v1.12.49).
                {alarm_status.PUBLIC_DETAIL_COLS}
         from public.areas a
-        where a.id = $1
+        where a.id = $1 and {same_world_sql(user.is_practice, "a")}
         """,
         area_id,
     )
@@ -183,7 +189,12 @@ async def list_pending_overlaps(staff: StaffUser, db: DatabaseDep) -> list[AreaO
     An organisation's Admin is shown only the overlaps it may decide: both
     Areas routed to it (pass 6 A00, A27).
     """
-    conditions = ["o.decision is null", "o.expires_at > now()"]
+    # Overlaps pair fires of one kind (clustering): the caller's kind only.
+    conditions = [
+        "o.decision is null",
+        "o.expires_at > now()",
+        same_world_sql(staff.is_practice, "a"),
+    ]
     params: list[object] = []
     access = admin_access(staff)
     if access is not None and access.act_agencies is not None:

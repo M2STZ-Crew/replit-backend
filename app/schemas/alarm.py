@@ -70,6 +70,8 @@ class AlarmRequestResponse(BaseModel):
 
     id: UUID
     area_id: UUID
+    # On a practice fire (v1.12.54): only practice accounts hear of it.
+    is_practice: bool = False
     area_designation: str | None = None
     # The Area as it stands: how far along, its alarm level now, and where it
     # is — so BFP sees what it is deciding on, and the queue can open it.

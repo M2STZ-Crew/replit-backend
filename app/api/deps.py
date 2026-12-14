@@ -146,7 +146,9 @@ CURRENT_USER_SQL = """
            o.is_active as org_is_active,
            coalesce((to_jsonb(o) ->> 'is_central_hub')::boolean, false)
                as org_is_central_hub,
-           coalesce(to_jsonb(o) ->> 'standing', 'active') as org_standing
+           coalesce(to_jsonb(o) ->> 'standing', 'active') as org_standing,
+           -- Practice account (migration 20261214090000); false before it.
+           coalesce((to_jsonb(u) ->> 'is_practice')::boolean, false) as is_practice
     from public.users u
     left join public.organizations o on o.id = u.primary_org_id
     where u.id = $1
