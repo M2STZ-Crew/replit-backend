@@ -31,6 +31,7 @@ from app.db.session import Database
 from app.integrations.fcm import PushService, far_voice, has_far_voice, token_versions
 from app.services.citizen_copy import by_language, fire_verified, language_of
 from app.services.notification_inbox import record_inbox
+from app.services.practice import same_kind_as_area_sql
 
 log = get_logger(__name__)
 
@@ -72,10 +73,12 @@ async def notify_residents_of_verified_fire(
         return 0
     lat, lng = float(area["centroid_lat"]), float(area["centroid_lng"])
     users = await db.fetch(
-        """
+        f"""
         select u.id as user_id, u.language
           from public.users u
          where u.role::text = 'general_user'
+           -- Practice fires alert practice accounts only (v1.12.54).
+           and {same_kind_as_area_sql(1)}
            and (to_jsonb(u) ->> 'deletion_requested_at') is null
            and exists (
                select 1 from public.device_tokens dt

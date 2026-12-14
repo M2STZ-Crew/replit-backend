@@ -30,6 +30,7 @@ from app.schemas.auth import AuthenticatedUser
 from app.services.ai_summary import PH_TIME, gather_incident_facts
 from app.services.incident import assert_responded, visible_agencies
 from app.services.pdf_report import build_fire_out_pdf
+from app.services.practice import same_world_sql
 from app.services.report_links import (
     ExpiredReportLinkError,
     InvalidReportLinkError,
@@ -76,7 +77,12 @@ async def incident_report_pdf(
     incident_id: UUID, user: StaffUser, db: DatabaseDep
 ) -> Response:
     """Generate and stream the incident fire-out report as a PDF."""
-    exists = await db.fetchval("select 1 from public.areas where id = $1", incident_id)
+    # A fire of the other kind, practice or real (v1.12.54), is not there.
+    exists = await db.fetchval(
+        "select 1 from public.areas where id = $1 "
+        f"and {same_world_sql(user.is_practice, '')}",
+        incident_id,
+    )
     if exists is None:
         raise NotFoundError("Incident not found.")
     await _assert_visible(db, incident_id, user)
@@ -138,7 +144,12 @@ async def incident_report_link(
 
     The link is made for this user and this incident; the download checks again.
     """
-    exists = await db.fetchval("select 1 from public.areas where id = $1", incident_id)
+    # A fire of the other kind, practice or real (v1.12.54), is not there.
+    exists = await db.fetchval(
+        "select 1 from public.areas where id = $1 "
+        f"and {same_world_sql(user.is_practice, '')}",
+        incident_id,
+    )
     if exists is None:
         raise NotFoundError("Incident not found.")
     await _assert_visible(db, incident_id, user)

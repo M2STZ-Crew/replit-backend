@@ -43,6 +43,12 @@ from app.services.citizen_copy import (
 from app.services.incident import COORDINATING_AGENCIES, OBSERVER_AGENCIES
 from app.services.notification_inbox import record_inbox
 from app.services.org_standing import not_frozen_sql
+from app.services.practice import (
+    is_practice,
+    recipients_sql,
+    same_kind_as_area_sql,
+    same_kind_as_user_sql,
+)
 from app.services.verifier import fetch_verifier
 from app.workers.coordinator_pings import start_pings
 
@@ -74,7 +80,7 @@ async def notify_staff_new_incident(db: Database, area_id: UUID) -> int:
     """
     area = await db.fetchrow(
         """
-        select a.designation,
+        select a.designation, a.is_practice,
                array(select distinct unnest(r.selected_agencies)::text
                      from public.area_reports ar
                      join public.reports r on r.id = ar.report_id
@@ -97,6 +103,8 @@ async def notify_staff_new_incident(db: Database, area_id: UUID) -> int:
           and u.is_active
           and {not_frozen_sql()}
           and u.agency_type = any($1::public.agency_type[])
+          -- Practice fires reach practice staff only (v1.12.54).
+          and {recipients_sql(is_practice(area), "u")}
         """,
         agencies,
     )
@@ -356,10 +364,12 @@ async def notify_route_recipients(
           and u.agency_type = any($1::public.agency_type[])
           and (u.agency_type = any($2::public.agency_type[])
                or u.primary_org_id = any($3::uuid[]))
+          and {same_kind_as_area_sql(4)}
         """,
         agencies,
         whole_agencies,
         org_ids,
+        area_id,
     )
     captain_ids = [r["id"] for r in rows]
     if not captain_ids:
@@ -450,7 +460,7 @@ async def notify_bfp_alarm_request(
     bfp_rows = await db.fetch(
         "select u.id from public.users u "
         "where u.role = 'sub_admin' and u.agency_type = 'bfp' and u.id <> $1 "
-        f"and u.is_active and {not_frozen_sql()}",
+        f"and u.is_active and {not_frozen_sql()} and {same_kind_as_user_sql(1)}",
         requested_by,
     )
     bfp_ids = [r["id"] for r in bfp_rows]

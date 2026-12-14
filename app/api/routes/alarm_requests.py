@@ -75,6 +75,7 @@ from app.services.incident_notify import (
     notify_bfp_alarm_request,
 )
 from app.services.map_feed import publish_area_change
+from app.services.practice import same_world_sql
 from app.services.staff_copy import fire_at
 from app.services.tracking import publish_tracking
 
@@ -97,7 +98,8 @@ select a.id, a.area_id, ar.designation as area_designation,
        o.name as requested_by_organization_name,
        a.requested_alarm_level::text as requested_alarm_level, a.justification,
        a.status::text as status, a.reviewed_by, rv.full_name as reviewed_by_name,
-       a.reviewed_at, a.review_notes, a.executed_at, a.created_at, a.updated_at
+       a.reviewed_at, a.review_notes, a.executed_at, a.created_at, a.updated_at,
+       coalesce(ar.is_practice, false) as is_practice
 from public.alarm_requests a
 left join public.areas ar on ar.id = a.area_id
 left join public.users u on u.id = a.requested_by
@@ -275,7 +277,7 @@ async def create_alarm_request(
         area = await conn.fetchrow(
             "select status::text as status, alarm_level::text as alarm_level, "
             "designation, fire_type "
-            "from public.areas where id = $1",
+            f"from public.areas where id = $1 and {same_world_sql(user.is_practice, '')}",
             payload.area_id,
         )
         if area is None:
@@ -411,7 +413,10 @@ async def list_alarm_requests(
     """
     if not (user.role == "admin" or _is_bfp_subadmin(user)):
         raise ForbiddenError("Only BFP sub-admins or admin may review alarm escalations.")
-    conditions: list[str] = []
+    # BFP's queue holds requests on fires of the reviewer's kind (v1.12.54).
+    conditions: list[str] = [
+        f"coalesce(ar.is_practice, false) is {'true' if user.is_practice else 'false'}"
+    ]
     params: list[Any] = []
     if status_filter is not None:
         params.append(status_filter)
@@ -464,7 +469,8 @@ async def raise_alarm(
         area = await conn.fetchrow(
             "select status::text as status, alarm_level::text as alarm_level, "
             "designation, fire_type "
-            "from public.areas where id = $1 for update",
+            f"from public.areas where id = $1 and {same_world_sql(user.is_practice, '')} "
+            "for update",
             payload.area_id,
         )
         if area is None:
@@ -611,7 +617,8 @@ async def execute_alarm_request(
         area = await conn.fetchrow(
             "select status::text as status, alarm_level::text as alarm_level, "
             "designation, fire_type "
-            "from public.areas where id = $1 for update",
+            f"from public.areas where id = $1 and {same_world_sql(user.is_practice, '')} "
+            "for update",
             req["area_id"],
         )
         if area is None:

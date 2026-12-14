@@ -40,6 +40,7 @@ from app.services.incident import (
 )
 from app.services.map_feed import MAP_CHANNEL
 from app.services.org_standing import FROZEN
+from app.services.practice import is_same_kind, world_channel
 from app.services.tracking import can_track
 
 log = get_logger(__name__)
@@ -73,7 +74,9 @@ async def authenticate_websocket(websocket: WebSocket) -> AuthenticatedUser | No
         """
         select u.id, u.email, u.phone, u.role, u.agency_type, u.verified_percent,
                u.badge, u.full_name, u.primary_org_id, u.phone_verified, u.is_active,
-               coalesce(to_jsonb(o) ->> 'standing', 'active') as org_standing
+               coalesce(to_jsonb(o) ->> 'standing', 'active') as org_standing,
+               -- Practice account (v1.12.54): hears practice fires only.
+               coalesce((to_jsonb(u) ->> 'is_practice')::boolean, false) as is_practice
         from public.users u
         left join public.organizations o on o.id = u.primary_org_id
         where u.id = $1
@@ -116,8 +119,32 @@ async def _incident_visible(
     return bool(visible)
 
 
+def _heard_on(channel: str, user: AuthenticatedUser) -> str:
+    """The channel as this account hears it: the shared fire feeds (the map,
+    an agency's) are one per kind, practice or real (v1.12.54)."""
+    if channel == MAP_CHANNEL or channel.startswith("agency:"):
+        return world_channel(channel, user.is_practice)
+    return channel
+
+
 async def authorize_channel(user: AuthenticatedUser, channel: str, db: Database) -> bool:
     """Decide whether a user may subscribe to a channel."""
+    if not await _may_join(user, channel, db):
+        return False
+    kind, _, ident = channel.partition(":")
+    if kind in ("incident", "track"):
+        # A fire of the other kind, practice or real (v1.12.54), is nobody's
+        # to follow: not even an Admin's.
+        try:
+            area_id = UUID(ident)
+        except ValueError:
+            return False
+        return await is_same_kind(db, area_id, user)
+    return True
+
+
+async def _may_join(user: AuthenticatedUser, channel: str, db: Database) -> bool:
+    """The rules by role and agency, before the kind of fire."""
     if user.role == "admin":
         return True
     if channel == MAP_CHANNEL:
@@ -243,10 +270,12 @@ async def _dispatch_message(conn_id: str, user: AuthenticatedUser, raw: str) -> 
                     },
                 )
                 return
-            manager.subscribe(conn_id, channel)
+            # A shared fire feed (the map, an agency's) is one per kind: a
+            # practice account hears the practice one.
+            manager.subscribe(conn_id, _heard_on(channel, user))
             await manager.send_personal(conn_id, {"type": "subscribed", "channel": channel})
         else:
-            manager.unsubscribe(conn_id, channel)
+            manager.unsubscribe(conn_id, _heard_on(channel, user))
             await manager.send_personal(conn_id, {"type": "unsubscribed", "channel": channel})
         return
 

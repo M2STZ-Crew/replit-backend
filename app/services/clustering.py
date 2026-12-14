@@ -23,6 +23,7 @@ from app.db.session import Database
 from app.services.geo import haversine_m
 from app.services.incident import active_area_sql, versionable_area_sql
 from app.services.place_names import find_place, place_line, place_name
+from app.services.practice import same_world_sql
 
 log = get_logger(__name__)
 
@@ -43,15 +44,23 @@ def _designation(base_number: int, version: int) -> str:
     return f"Area {base_number}" if version <= 1 else f"Area {base_number}.{version}"
 
 
-async def cluster_report(db: Database, *, report_id: UUID, lat: float, lng: float) -> UUID:
-    """Cluster a report into an area (match / version / new); return the area id."""
+async def cluster_report(
+    db: Database, *, report_id: UUID, lat: float, lng: float, practice: bool = False
+) -> UUID:
+    """Cluster a report into an area (match / version / new); return the area id.
+
+    ``practice``: the reporter's account is a practice one (v1.12.54), so the
+    report joins or makes only a practice fire; a real report, only a real one.
+    """
     point = f"SRID=4326;POINT({lng} {lat})"
+    world = same_world_sql(practice, "")
 
     # 1) Active cluster within 50 m, active in the last 5 minutes.
     match = await db.fetchrow(
         f"""
         select id from public.areas
         where {active_area_sql()}
+          and {world}
           and extensions.ST_DWithin(
                 centroid, extensions.ST_GeographyFromText($1), {_CLUSTER_RADIUS_M})
           and updated_at > now() - interval '{_RECENT_WINDOW}'
@@ -71,6 +80,7 @@ async def cluster_report(db: Database, *, report_id: UUID, lat: float, lng: floa
         f"""
         select id, base_number from public.areas
         where {versionable_area_sql()}
+          and {world}
           and extensions.ST_DWithin(
                 centroid, extensions.ST_GeographyFromText($1), {_CLUSTER_RADIUS_M})
           and base_number is not null
@@ -88,7 +98,9 @@ async def cluster_report(db: Database, *, report_id: UUID, lat: float, lng: floa
                 base,
             )
         )
-        area_id = await _create_area(db, lat, lng, base, next_version, version_src["id"])
+        area_id = await _create_area(
+            db, lat, lng, base, next_version, version_src["id"], practice=practice
+        )
         await _attach_and_recompute(db, area_id, report_id)
         log.info(
             "report_clustered", area_id=str(area_id), mode="version",
@@ -98,7 +110,7 @@ async def cluster_report(db: Database, *, report_id: UUID, lat: float, lng: floa
 
     # 3) Brand-new area.
     base = int(await db.fetchval("select nextval('public.areas_base_number_seq')"))
-    area_id = await _create_area(db, lat, lng, base, 1, None)
+    area_id = await _create_area(db, lat, lng, base, 1, None, practice=practice)
     await _attach_and_recompute(db, area_id, report_id)
     log.info("report_clustered", area_id=str(
         area_id), mode="new", 
@@ -113,6 +125,8 @@ async def _create_area(
     base_number: int,
     version: int,
     parent_area_id: UUID | None,
+    *,
+    practice: bool = False,
 ) -> UUID:
     """Insert a new pending area centered on the report's coordinates, named
     after the streets there (v1.12.42) and its barangay (v1.12.45), keeping
@@ -168,6 +182,12 @@ async def _create_area(
             parent_area_id,
             lat,
             lng,
+        )
+    if practice:
+        # Only a practice fire writes the column: a real one keeps its default,
+        # as before migration 20261214090000.
+        await db.execute(
+            "update public.areas set is_practice = true where id = $1", new_id
         )
     log.info("area_named", area_id=str(new_id), designation=name, area_code=code)
     return new_id
@@ -251,6 +271,7 @@ async def _detect_overlaps(db: Database, area_id: UUID) -> None:
         where a.id = $1
           and {active_area_sql("a")}
           and {active_area_sql("b")}
+          and b.is_practice = a.is_practice
           and (a.base_number is null or b.base_number is null
                or a.base_number <> b.base_number)
           and extensions.ST_DWithin(a.centroid, b.centroid, {_OVERLAP_RADIUS_M})

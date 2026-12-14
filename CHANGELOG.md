@@ -6,6 +6,37 @@ the mobile app (`replit-android`) carry the same number.
 
 ---
 
+## v1.12.54 — 14 December 2026 — Practice fires for Google Play's review
+
+Backend only. Goes with app v1.12.67. One migration,
+`20261214090000_practice_fires.sql`, to apply **before** this deploys: the
+server reads both new columns.
+
+- **Practice accounts and practice fires** (answered "Practice fires"). Google
+  Play reviews RepLiT's location in the background and the responders'
+  location service from videos and its own test accounts. An account marked
+  `users.is_practice` (by hand, never by the API) makes and joins only
+  practice fires (`areas.is_practice`), and sees and is alerted only for
+  them; every other account never sees one. In detail:
+  - a report clusters only with fires of its reporter's kind, and overlaps
+    pair only fires of one kind;
+  - the map, the incident lists and counters, BFP's alarm queue, the overlaps
+    to decide, the AI summaries, the statistics, the audit log and the owed
+    Post-Incident Reports keep to the reader's kind;
+  - a fire of the other kind, asked for by its id, is not found (the shared
+    visibility check, every incident action, the area and its tracking, AI
+    summaries, the PDF, fire codes, alarm requests);
+  - the live map and the agency feeds are one per kind (`practice|map:areas`,
+    `practice|agency:<agency>`), and a fire's own channels refuse the other
+    kind, Admins included; the socket's sign-in reads the account's kind;
+  - "Do you see it too?", residents told of a verified fire, staff told of a
+    new one, captains routed one, BFP asked for an alarm, a raised alarm and
+    fire codes reach only accounts of the fire's kind.
+- Both columns default to false, so every existing account and fire stays
+  real and nothing changes for anyone until an account is marked.
+
+---
+
 ## v1.12.53 — 26 November 2026 — Only those going act; only BFP sets alarms; live console; affiliation finished
 
 Backend, console and the residents' site. Goes with app v1.12.63. Four

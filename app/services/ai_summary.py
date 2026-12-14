@@ -36,6 +36,7 @@ from app.db.session import Database, database
 from app.integrations.deepseek_ai import DeepSeekClient
 from app.services.incident import responded_sql, took_part_sql, visible_area_sql
 from app.services.pir_queue import waiting_count_sql
+from app.services.practice import same_world_sql
 
 log = get_logger(__name__)
 
@@ -462,6 +463,7 @@ async def list_summarized_incidents(
     limit: int,
     responder: tuple[UUID, UUID, bool] | None = None,
     organization: UUID | None = None,
+    practice: bool = False,
 ) -> list[dict[str, Any]]:
     """Every incident a team has filed a report for, with its newest summary.
 
@@ -469,10 +471,11 @@ async def list_summarized_incidents(
     is responded_params(user): only incidents they (or, a captain, their team)
     responded to; None for admin. ``organization`` limits it to incidents that
     organisation took part in (an organisation's Admin). Newest first, by when the summary was
-    written, or the last report filed if there is none.
+    written, or the last report filed if there is none. ``practice``: the
+    caller's kind, practice or real (v1.12.54); only its fires are listed.
     """
     params: list[Any] = [limit]
-    conditions: list[str] = []
+    conditions: list[str] = [same_world_sql(practice, "a")]
     if agencies is not None:
         params.append(agencies)
         conditions.append(visible_area_sql(2, "a"))

@@ -162,7 +162,9 @@ async def can_track(db: Database, user: AuthenticatedUser, area_id: UUID) -> boo
     """Admin; staff who can see the incident; or a citizen who reported it.
 
     A citizen who did not report it gets the incident's public status through
-    the map like everyone else, but not where the crews are.
+    the map like everyone else, but not where the crews are. A fire of the
+    other kind, practice or real (v1.12.54), is turned away after this, by
+    GET /areas/{id}/tracking and the socket (practice.is_same_kind).
     """
     if user.role == "admin":
         return True

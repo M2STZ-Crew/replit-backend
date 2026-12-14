@@ -13,6 +13,7 @@ from uuid import UUID
 
 from app.realtime.manager import manager
 from app.schemas.incident import IncidentDetail
+from app.services.practice import world_channel
 
 _FIRE_AGENCIES = ("fire_volunteer", "bfp")
 
@@ -55,7 +56,7 @@ async def broadcast_incident_event(detail: IncidentDetail, event_type: str) -> N
         "active_dispatch_count": detail.active_dispatch_count,
     }
     for agency in _incident_agencies(detail):
-        await manager.broadcast(f"agency:{agency}", feed)
+        await manager.broadcast(world_channel(f"agency:{agency}", detail.is_practice), feed)
 
 
 async def broadcast_alarm_request(detail: dict[str, Any], event: str) -> None:
@@ -74,7 +75,9 @@ async def broadcast_alarm_request(detail: dict[str, Any], event: str) -> None:
         "status": detail.get("status"),
         "request": detail,
     }
-    await manager.broadcast("agency:bfp", message)
+    await manager.broadcast(
+        world_channel("agency:bfp", bool(detail.get("is_practice"))), message
+    )
     if detail.get("area_id"):
         await manager.broadcast(f"incident:{detail['area_id']}", message)
 

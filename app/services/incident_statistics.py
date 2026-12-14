@@ -44,6 +44,7 @@ from app.schemas.statistics import (
 )
 from app.services.access import admin_access
 from app.services.incident import requested_sql
+from app.services.practice import same_world_sql
 
 # The Philippines keeps one offset all year.
 MANILA = timezone(timedelta(hours=8))
@@ -230,15 +231,18 @@ async def incident_statistics(
     )
     _, before_start, _ = windows(days, now)
     params: list[Any] = [before_start, now]
-    acknowledged, narrowed = _ANY_ACKNOWLEDGED, ""
+    # The statistics of the Admin's kind, practice or real (v1.12.54).
+    world = same_world_sql(admin.is_practice, "a")
+    acknowledged, narrowed = _ANY_ACKNOWLEDGED, f"and {world}"
     if own_only:
         assert access is not None and access.act_agencies is not None
         params += [list(access.act_agencies), access.organization_id]
         acknowledged = _OURS_ACKNOWLEDGED
-        narrowed = f"and {requested_sql('a.id', 3)}"
+        narrowed = f"and {world} and {requested_sql('a.id', 3)}"
     rows = await db.fetch(_rows_sql(acknowledged, narrowed), *params)
     since = await db.fetchval(
-        "select min(reported_at) from public.areas where status::text <> 'merged'"
+        "select min(reported_at) from public.areas where status::text <> 'merged' "
+        f"and {same_world_sql(admin.is_practice, '')}"
     )
     return summarise(
         [dict(row) for row in rows],

@@ -25,6 +25,7 @@ from app.realtime.manager import manager
 from app.schemas.area import AreaSummary
 from app.services.alarm_status import under_control_at_sql
 from app.services.incident import active_area_sql
+from app.services.practice import world_channel
 
 log = get_logger(__name__)
 
@@ -47,21 +48,26 @@ async def publish_area_change(db: Database, area_id: UUID) -> int:
     ``active`` false means the incident left the live map (fire out, closed,
     rejected, merged) and the app should take it off.
     """
-    if manager.channel_size(MAP_CHANNEL) == 0:
+    # A practice fire (v1.12.54) goes to the practice accounts' map only.
+    if (
+        manager.channel_size(MAP_CHANNEL) == 0
+        and manager.channel_size(world_channel(MAP_CHANNEL, True)) == 0
+    ):
         return 0
     try:
         row = await db.fetchrow(
-            f"select {AREA_SUMMARY_COLS}, ({active_area_sql()}) as active "
-            "from public.areas where id = $1",
+            f"select {AREA_SUMMARY_COLS}, ({active_area_sql()}) as active, "
+            "is_practice from public.areas where id = $1",
             area_id,
         )
         if row is None:
             return 0
         data = dict(row)
         active = bool(data.pop("active"))
+        practice = bool(data.pop("is_practice", False))
         area = AreaSummary.model_validate(data)
         return await manager.broadcast(
-            MAP_CHANNEL,
+            world_channel(MAP_CHANNEL, practice),
             {
                 "type": "area",
                 "channel": MAP_CHANNEL,

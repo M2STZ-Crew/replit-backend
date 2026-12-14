@@ -40,6 +40,13 @@ class AuthenticatedUser(BaseModel):
         ),
     )
     mobile: str | None = Field(default=None, description="Contact mobile number (unverified).")
+    is_practice: bool = Field(
+        default=False,
+        description=(
+            "A practice account (v1.12.54), for Google Play's review: it sees and is "
+            "alerted only for practice fires, and real accounts never see those."
+        ),
+    )
     language: Literal["en", "tl"] = Field(
         default="en",
         description=(
