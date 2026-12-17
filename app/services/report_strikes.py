@@ -395,7 +395,7 @@ async def assert_markable(db: Db, report_id: UUID) -> None:
             select 1 from public.area_reports ar
             join public.areas a on a.id = ar.area_id
             where ar.report_id = $1
-              and (a.status = 'rejected'
+              and (a.status in ('rejected', 'declined')
                    or exists (select 1 from public.post_incident_reports p
                               where p.area_id = a.id and p.false_alarm))
         )

@@ -277,3 +277,88 @@ def map_request_decided(
             ("delete", False): f"Switching off the {en_word} was not approved.",
         }.get((operation, approved), title)
     return title, f"{body} {notes.strip()}" if notes and notes.strip() else body
+
+
+# On-scene requests (v1.12.56, Figma RES-18 / COO-20): (English, Tagalog).
+_REQUEST_WORD = {
+    "water": ("water", "tubig"),
+    "equipment": ("equipment", "kagamitan"),
+    "backup": ("backup", "backup"),
+}
+_BACKUP_FROM = {
+    "fire_volunteer": ("firefighters", "bumbero"),
+    "bfp": ("firefighters", "bumbero"),
+    "medical": ("medical responders", "medical"),
+    "police": ("police", "pulis"),
+    "barangay": ("Barangay Tanod", "Barangay Tanod"),
+}
+_URGENCY = {
+    "low": ("Low", "Mababa"),
+    "medium": ("Medium", "Katamtaman"),
+    "high": ("High", "Mataas"),
+}
+
+
+def field_request_sent(
+    language: Language,
+    *,
+    kind: str,
+    requester: str | None,
+    designation: str | None,
+    amount: str | None = None,
+    equipment: str | None = None,
+    backup_agency: str | None = None,
+    urgency: str = "medium",
+) -> tuple[str, str]:
+    """A unit on scene asked its own organisation's Admins for water,
+    equipment or backup (v1.12.56). The Admin passes it on."""
+    fire = fire_at(designation, language)
+    en_urgency, tl_urgency = _URGENCY.get(urgency, _URGENCY["medium"])
+    if language == "tl":
+        who = requester or "Isang unit"
+        if kind == "water":
+            title, body = "Humihingi ng tubig", f"{who}: humihingi ng {amount} na tubig sa {fire}."
+        elif kind == "equipment":
+            title, body = "Humihingi ng kagamitan", f"{who}: kailangan ng {equipment} sa {fire}."
+        else:
+            agency = _BACKUP_FROM.get(backup_agency or "", ("", "ibang ahensya"))[1]
+            title, body = "Humihingi ng backup", (
+                f"{who}: humihingi ng backup mula sa {agency} sa {fire}."
+            )
+        return title, f"{body} Pagka-apurahan: {tl_urgency}."
+    who = requester or "A unit"
+    if kind == "water":
+        title, body = "Water requested", f"{who} asks for {amount} of water at {fire}."
+    elif kind == "equipment":
+        title, body = "Equipment requested", f"{who} needs {equipment} at {fire}."
+    else:
+        agency = _BACKUP_FROM.get(backup_agency or "", ("another agency", ""))[0]
+        title, body = "Backup requested", f"{who} asks for backup from {agency} at {fire}."
+    return title, f"{body} Urgency: {en_urgency}."
+
+
+def field_request_answered(
+    language: Language, *, kind: str, status: str, designation: str | None
+) -> tuple[str, str]:
+    """The Admin's answer to whoever asked: seen, or done (v1.12.56)."""
+    fire = fire_at(designation, language)
+    en_word, tl_word = _REQUEST_WORD.get(kind, ("request", "hiling"))
+    if language == "tl":
+        if status == "done":
+            return (
+                "Natugunan na ang hiling mo",
+                f"Natugunan na ng Admin ang hiling mong {tl_word} sa {fire}.",
+            )
+        return (
+            "Nakita ng Admin ang hiling mo",
+            f"Nakita na ng Admin ang hiling mong {tl_word} sa {fire}.",
+        )
+    if status == "done":
+        return (
+            "Your request was handled",
+            f"Your Admin marked your {en_word} request at {fire} as done.",
+        )
+    return (
+        "Your Admin saw your request",
+        f"Your Admin saw your {en_word} request at {fire}.",
+    )

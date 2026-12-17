@@ -52,7 +52,8 @@ def test_active_area_sql_excludes_every_off_feed_status() -> None:
     fire that is out but not yet closed being swallowed by the old Area.
     """
     predicate = active_area_sql()
-    assert set(TERMINAL_STATUSES) == {"rejected", "merged", "closed"}
+    # v1.12.56: declined, a unit on scene found no fire.
+    assert set(TERMINAL_STATUSES) == {"rejected", "merged", "closed", "declined"}
     assert set(OFF_FEED_STATUSES) == set(TERMINAL_STATUSES) | {"fire_out", "post_incident_report"}
     for status in OFF_FEED_STATUSES:
         assert f"'{status}'" in predicate

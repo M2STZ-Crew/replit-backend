@@ -30,10 +30,14 @@ import SearchBox from '../components/ui/SearchBox.jsx';
  * Cancelled), or delete one BFP did not approve. An approved request stays,
  * as the record of why the alarm level changed.
  *
- * The design's water, backup and equipment requests between Admins (A43,
- * A44), the Sent folder (A42) and Admin replies wait on server support; see
+ * Beside them, since v1.12.56, the on-scene requests (A41, A42): water,
+ * equipment and backup, asked of this organization's Admins by its own
+ * Coordinators and Responders on scene. The Admin marks one seen or done,
+ * and the asker's phone says so. Asking another organization (A43, A44) and
+ * the Sent folder wait on server support; see
  * docs/FRONTEND_INTEGRATION_HANDOFF.md. The host supplies
- * readRequests({ status }) -> Promise<AlarmRequest[]>. */
+ * readRequests({ status }) -> Promise<AlarmRequest[]>; readFieldRequests()
+ * -> Promise<FieldRequest[]> reads the server unless a preview supplies it. */
 
 const REQUEST_STATUS = {
   pending: { get label() { return t('Pending'); }, tone: 'warn' },
@@ -41,6 +45,43 @@ const REQUEST_STATUS = {
   rejected: { get label() { return t('Rejected'); }, tone: 'neutral' },
   cancelled: { get label() { return t('Cancelled'); }, tone: 'neutral' },
 };
+
+// On-scene requests: open while sent or seen.
+const FIELD_STATUS = {
+  sent: { get label() { return t('Waiting'); }, tone: 'warn' },
+  acknowledged: { get label() { return t('Seen'); }, tone: 'info' },
+  done: { get label() { return t('Done'); }, tone: 'ok' },
+  cancelled: { get label() { return t('Cancelled'); }, tone: 'neutral' },
+};
+const FIELD_OPEN = new Set(['sent', 'acknowledged']);
+const URGENCY = {
+  high: { get label() { return t('High'); }, tone: 'danger' },
+  medium: { get label() { return t('Medium'); }, tone: 'warn' },
+  low: { get label() { return t('Low'); }, tone: 'neutral' },
+};
+const AGENCY = {
+  get fire_volunteer() { return t('Fire Volunteer'); },
+  get bfp() { return 'BFP'; },
+  get medical() { return t('Medical'); },
+  get police() { return t('Police'); },
+  get barangay() { return t('Barangay'); },
+};
+const FIELD_ICON = { water: 'water-drop', equipment: 'construction', backup: 'group-add' };
+
+const fieldStatus = (s) => FIELD_STATUS[s] ?? { label: (s || '—').replace(/_/g, ' '), tone: 'neutral' };
+const urgencyOf = (u) => URGENCY[u] ?? { label: u || '—', tone: 'neutral' };
+const agencyOf = (a) => (a && AGENCY[a]) || (a || '').replace(/_/g, ' ');
+
+/* "Need water · 2,000 L", "Need equipment", "Need backup · Medical". */
+function fieldTitle(r) {
+  if (r.kind === 'water') return r.amount ? t('Need water · {amount}', { amount: r.amount }) : t('Need water');
+  if (r.kind === 'backup') {
+    return r.backup_agency ? t('Need backup · {agency}', { agency: agencyOf(r.backup_agency) }) : t('Need backup');
+  }
+  return t('Need equipment');
+}
+
+const readOnSceneRequests = () => api.fieldRequests(['sent', 'acknowledged', 'done', 'cancelled']);
 
 const CLOCK = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 const CLOCK_S = new Intl.DateTimeFormat('en-PH', {
@@ -58,7 +99,7 @@ function received(iso) {
   return hours < 12 ? clock(iso) : ago(iso);
 }
 
-export default function Requests({ readRequests, onOpenIncident }) {
+export default function Requests({ readRequests, readFieldRequests = readOnSceneRequests, onOpenIncident }) {
   const { org, console: access } = useConsole();
   const me = useAuth()?.user ?? null;
   const decides = can(access, PERM.DECIDE_ALARM);
@@ -69,6 +110,7 @@ export default function Requests({ readRequests, onOpenIncident }) {
   // preview) the rows simply leave the status out.
   const incidents = useLiveFeed()?.incidents ?? [];
   const [rows, setRows] = useState([]);
+  const [fieldRows, setFieldRows] = useState([]);
   const [phase, setPhase] = useState('loading');
   const [error, setError] = useState(null);
   const [tab, setTab] = useState('inbox');
@@ -81,11 +123,16 @@ export default function Requests({ readRequests, onOpenIncident }) {
     setPhase('loading');
     setError(null);
     Promise.resolve()
-      .then(() => readRequests({ status: 'all' }))
-      .then((list) => {
+      .then(() => Promise.all([
+        readRequests({ status: 'all' }),
+        // An older server has no on-scene requests: the page is as before.
+        Promise.resolve().then(() => readFieldRequests()).catch(() => []),
+      ]))
+      .then(([list, field]) => {
         if (!alive) return;
         if (!Array.isArray(list)) throw new Error(t('The alarm escalations could not be read. Try again.'));
         setRows(list);
+        setFieldRows(Array.isArray(field) ? field : []);
         setPhase('ready');
       })
       .catch((e) => {
@@ -94,7 +141,7 @@ export default function Requests({ readRequests, onOpenIncident }) {
         setPhase('error');
       });
     return () => { alive = false; };
-  }, [readRequests, refreshKey]);
+  }, [readRequests, readFieldRequests, refreshKey]);
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
   useLiveEvents(refresh);
@@ -111,17 +158,44 @@ export default function Requests({ readRequests, onOpenIncident }) {
     return () => clearTimeout(t);
   }, [notice]);
 
-  const pending = rows.filter((r) => r.status === 'pending');
+  // Both kinds in one list, newest first; open ones are the Inbox.
+  const items = useMemo(() => [
+    ...rows.map((r) => ({ key: `alarm:${r.id}`, type: 'alarm', open: r.status === 'pending', r })),
+    ...fieldRows.map((r) => ({ key: `field:${r.id}`, type: 'field', open: FIELD_OPEN.has(r.status), r })),
+  ].sort((a, b) => new Date(b.r.created_at) - new Date(a.r.created_at)), [rows, fieldRows]);
+  const pending = items.filter((i) => i.open);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return rows
-      .filter((r) => (tab === 'inbox' ? r.status === 'pending' : r.status !== 'pending'))
-      .filter((r) => !q || [r.area_designation, r.requested_by_name, alarmLabel(r.requested_alarm_level), r.justification]
+    return items
+      .filter((i) => (tab === 'inbox' ? i.open : !i.open))
+      .filter(({ type, r }) => !q || (type === 'alarm'
+        ? [r.area_designation, r.requested_by_name, alarmLabel(r.requested_alarm_level), r.justification]
+        : [r.area_designation, r.requested_by_name, fieldTitle(r), r.equipment, r.organization_name])
         .some((v) => v != null && String(v).toLowerCase().includes(q)));
-  }, [rows, tab, query]);
+  }, [items, tab, query]);
   const { shown: visible, pager } = usePager(shown, { key: 'requests', reset: [tab, query] });
 
-  const selected = rows.find((r) => r.id === selectedId) ?? null;
+  const selectedItem = items.find((i) => i.key === selectedId) ?? null;
+  if (selectedItem?.type === 'field') {
+    return (
+      <>
+        <FieldRequestDetail
+          request={selectedItem.r}
+          area={areaById.get(selectedItem.r.area_id) ?? null}
+          onBack={() => setSelectedId(null)}
+          onOpenIncident={onOpenIncident}
+          onAnswered={(message) => { setNotice(message); refresh(); }}
+        />
+        {notice && (
+          <div className="rpl-toast" role="status">
+            <span aria-hidden="true">✓</span>
+            {notice}
+          </div>
+        )}
+      </>
+    );
+  }
+  const selected = selectedItem?.r ?? null;
   if (selected) {
     return (
       <>
@@ -151,11 +225,12 @@ export default function Requests({ readRequests, onOpenIncident }) {
       <PageHeader
         eyebrow={org?.name ?? t('Alarm Escalations')}
         title={t('Alarm Escalations')}
-        description={decides
+        description={`${decides
           ? t('Alarm escalations from the organizations on scene. You set the alarm level or decline.')
           : asks
             ? t('Alarm escalations raised on scene, and BFP’s answers. Ask BFP to raise the alarm on an incident routed to you.')
-            : t('Alarm escalations raised on scene. BFP sets the alarm level; you follow each request and its answer here.')}
+            : t('Alarm escalations raised on scene. BFP sets the alarm level; you follow each request and its answer here.')} ${
+          t('Water, equipment and backup requests from your people on scene arrive here too.')}`}
         actions={(
           <>
             <button type="button" className="rpl-button rpl-button--secondary" onClick={refresh} disabled={phase === 'loading'}>{t('Refresh')}</button>
@@ -219,30 +294,57 @@ export default function Requests({ readRequests, onOpenIncident }) {
       ) : phase === 'error' ? (
         <StatePanel kind="error" title={t('The alarm escalations couldn’t load')} description={error} onRetry={refresh} />
       ) : shown.length === 0 && !query.trim() ? (
-        <EmptyState icon="requests" title={tab === 'inbox' ? t('Nothing waiting') : t('No answered escalations yet')}>
+        <EmptyState icon="requests" title={tab === 'inbox' ? t('Nothing waiting') : t('No answered requests yet')}>
           {tab === 'inbox'
-            ? t('An alarm escalation appears here when someone on scene asks BFP to raise the alarm.')
-            : t('Alarm escalations move here once BFP approves or rejects them, or they are cancelled.')}
+            ? t('A request appears here when someone on scene asks for water, equipment or backup, or asks BFP to raise the alarm.')
+            : t('Requests move here once they are done or answered, or cancelled.')}
         </EmptyState>
       ) : (
         <>
           <div className="web-table-wrap">
             <table className="web-table rpl-requests">
-              <caption className="web-sr-only">{tab === 'inbox' ? t('Pending escalations') : t('Answered escalations')}</caption>
+              <caption className="web-sr-only">{tab === 'inbox' ? t('Waiting requests') : t('Answered requests')}</caption>
               <thead>
                 <tr>
-                  <th scope="col">{t('Escalation')}</th>
+                  <th scope="col">{t('Request')}</th>
                   <th scope="col">{t('From → To')}</th>
+                  <th scope="col">{t('Urgency')}</th>
                   <th scope="col">{t('Status')}</th>
                   <th scope="col">{t('Received')}</th>
                   <th scope="col"><span className="web-sr-only">{t('Open')}</span></th>
                 </tr>
               </thead>
               <tbody>
-                {visible.map((r) => {
+                {visible.map(({ key, type, open, r }) => {
                   const area = areaById.get(r.area_id);
+                  if (type === 'field') {
+                    const urgency = urgencyOf(r.urgency);
+                    return (
+                      <tr key={key} className={`web-table-row${r.status === 'sent' ? ' is-unread' : ''}`}>
+                        <th scope="row">
+                          <span className="rpl-cell-resource">
+                            <span className="rpl-plate rpl-plate--request" aria-hidden="true"><Icon name={FIELD_ICON[r.kind] ?? 'requests'} /></span>
+                            <span className="rpl-cell-text">
+                              <span className="rpl-cell-title">{fieldTitle(r)}</span>
+                              <span className="rpl-cell-meta">
+                                {areaOf(r)}{area ? ` · ${statusOf(area.status).label}` : ''}
+                              </span>
+                            </span>
+                          </span>
+                        </th>
+                        <td className="rpl-cell-strong">{[askedBy(r), r.organization_name].filter(Boolean).join(' → ')}</td>
+                        <td><StatusChip {...urgency} /></td>
+                        <td><StatusChip {...fieldStatus(r.status)} /></td>
+                        <td className="rpl-cell-quiet" data-label={t('Received')}>{received(r.created_at)}</td>
+                        <td className="web-table-action-cell">
+                          <button type="button" className="web-table-row-action" onClick={() => setSelectedId(key)}>{t('Open')}<span className="web-sr-only">{' '}{fieldTitle(r)}{' · '}{areaOf(r)}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  }
                   return (
-                    <tr key={r.id} className={`web-table-row${r.status === 'pending' ? ' is-unread' : ''}`}>
+                    <tr key={key} className={`web-table-row${open ? ' is-unread' : ''}`}>
                       <th scope="row">
                         <span className="rpl-cell-resource">
                           <span className="rpl-plate rpl-plate--request" aria-hidden="true"><Icon name="escalate" /></span>
@@ -255,17 +357,18 @@ export default function Requests({ readRequests, onOpenIncident }) {
                         </span>
                       </th>
                       <td className="rpl-cell-strong">{askedBy(r)}{' '}{t('→ BFP')}</td>
+                      <td className="rpl-cell-quiet">—</td>
                       <td><StatusChip {...requestStatus(r.status)} /></td>
                       <td className="rpl-cell-quiet" data-label={t('Received')}>{received(r.created_at)}</td>
                       <td className="web-table-action-cell">
-                        <button type="button" className="web-table-row-action" onClick={() => setSelectedId(r.id)}>{t('Open')}<span className="web-sr-only">{' '}{t('the escalation for')}{' '}{areaOf(r)}</span>
+                        <button type="button" className="web-table-row-action" onClick={() => setSelectedId(key)}>{t('Open')}<span className="web-sr-only">{' '}{t('the escalation for')}{' '}{areaOf(r)}</span>
                         </button>
                       </td>
                     </tr>
                   );
                 })}
                 {shown.length === 0 && (
-                  <tr><td className="web-table-empty" colSpan={5}>{t('Nothing matches “{query}”.', { query })}</td></tr>
+                  <tr><td className="web-table-empty" colSpan={6}>{t('Nothing matches “{query}”.', { query })}</td></tr>
                 )}
               </tbody>
             </table>
@@ -470,6 +573,140 @@ function RequestDetail({
           onDeleted?.(t('Deleted the escalation to {level} on {area}', { level, area: areaOf(r) }));
         }}
       />
+    </div>
+  );
+}
+
+/* One on-scene request (A41): what was asked, for which incident, by whom,
+ * and what happened to it. The asker's organization's Admins answer it:
+ * Acknowledge says they have seen it, Mark done that it is handled; the
+ * asker's phone shows both. Asking another organization waits on the
+ * server (A43, A44). */
+function FieldRequestDetail({ request: r, area, onBack, onOpenIncident, onAnswered }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const title = fieldTitle(r);
+  const urgency = urgencyOf(r.urgency);
+  const status = fieldStatus(r.status);
+  const open = FIELD_OPEN.has(r.status);
+  const facts = [
+    [t('Incident'), `${areaOf(r)}${area ? ` · ${statusOf(area.status).label}` : ''}`],
+    ...(r.kind === 'water' ? [[t('Amount'), r.amount || '—']] : []),
+    ...(r.kind === 'equipment' ? [[t('What they need'), r.equipment || '—']] : []),
+    ...(r.kind === 'backup' ? [[t('Agency'), agencyOf(r.backup_agency) || '—']] : []),
+    [t('Urgency'), urgency.label],
+    [t('Asked by'), [askedBy(r), r.organization_name].filter(Boolean).join(' · ')],
+  ];
+  const answeredBy = r.answered_by_name || t('your Admin');
+  const history = [
+    {
+      at: r.created_at,
+      title: r.kind === 'water' ? t('Water requested') : r.kind === 'backup' ? t('Backup requested') : t('Equipment requested'),
+      sub: [askedBy(r), r.organization_name].filter(Boolean).join(' · '),
+      tone: 'accent',
+    },
+    r.answered_at && {
+      at: r.answered_at,
+      title: r.status === 'done'
+        ? t('Marked done by {name}', { name: answeredBy })
+        : r.status === 'cancelled' ? t('Cancelled') : t('Seen by {name}', { name: answeredBy }),
+      sub: null,
+      tone: r.status === 'done' ? 'ok' : 'quiet',
+    },
+  ].filter(Boolean);
+
+  async function answer(next) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.fieldRequestAnswer(r.id, next);
+      onAnswered?.(next === 'done'
+        ? t('Marked done. {name} is told.', { name: askedBy(r) })
+        : t('Marked seen. {name} is told.', { name: askedBy(r) }));
+    } catch (e) {
+      setError(e?.message || t('Your answer was not saved. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rpl-page rpl-incident">
+      <button type="button" className="rpl-text-button rpl-back" onClick={onBack}>{t('← All requests')}</button>
+      <PageHeader
+        eyebrow={t('From {askedBy} · {clock}', { askedBy: askedBy(r), clock: clock(r.created_at) })}
+        title={title}
+        description={t('For {area} · {urgency} urgency', { area: areaOf(r), urgency: urgency.label })}
+      />
+
+      <div className="rpl-incident-grid">
+        <section className="rpl-panel rpl-request-card" aria-labelledby="rpl-field-request-title">
+          <div className="rpl-decision-head">
+            <h2 className="rpl-decision-title" id="rpl-field-request-title">{t('Request')}</h2>
+            <StatusChip {...status} />
+          </div>
+          <dl className="rpl-facts rpl-facts--wide">
+            {facts.map(([label, value]) => (
+              <div className="rpl-fact" key={label}><dt>{label}</dt><dd>{value}</dd></div>
+            ))}
+          </dl>
+          <h3 className="rpl-decision-title rpl-request-history">{t('History')}</h3>
+          <ol className="rpl-timeline">
+            {history.map((h) => (
+              <li key={`${h.title}-${h.at}`} className={`rpl-timeline-item is-${h.tone}`}>
+                <span className="rpl-timeline-time">{CLOCK_S.format(new Date(h.at))}</span>
+                <span className="rpl-timeline-title">{h.title}</span>
+                {h.sub && <span className="rpl-timeline-sub">{h.sub}</span>}
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="rpl-panel rpl-decision" aria-labelledby="rpl-field-reply-title">
+          <h2 className="rpl-decision-title" id="rpl-field-reply-title">{open ? t('Your reply') : t('Answer')}</h2>
+          {open ? (
+            <div className="rpl-reply-actions">
+              <button
+                type="button"
+                className="rpl-button rpl-button--primary rpl-button--run"
+                disabled={busy}
+                onClick={() => answer('done')}
+              >{t('Mark done')}</button>
+              {r.status === 'sent' && (
+                <div className="rpl-reply-row">
+                  <button type="button" className="rpl-button rpl-button--secondary" disabled={busy} onClick={() => answer('acknowledged')}>{t('Acknowledge')}</button>
+                </div>
+              )}
+              {error && (
+                <div className="rpl-alert rpl-alert--danger" role="alert">
+                  <span className="rpl-alert-mark" aria-hidden="true">!</span>
+                  <p className="rpl-alert-body">{error}</p>
+                </div>
+              )}
+              <div className="rpl-alert rpl-alert--info">
+                <span className="rpl-alert-mark" aria-hidden="true">i</span>
+                <p className="rpl-alert-body">{t('Acknowledge tells {name} you’ve seen it. Mark done once it is handled. Their phone shows both.', { name: askedBy(r) })}</p>
+              </div>
+            </div>
+          ) : (
+            <div className={`rpl-alert ${r.status === 'done' ? 'rpl-alert--ok' : ''}`}>
+              <span className="rpl-alert-mark" aria-hidden="true">{r.status === 'done' ? '✓' : '⦸'}</span>
+              <div className="rpl-alert-text">
+                <p className="rpl-alert-title">{status.label}{r.answered_at ? ` · ${clock(r.answered_at)}` : ''}</p>
+                <p className="rpl-alert-body">
+                  {r.status === 'done'
+                    ? t('Marked done by {name}.', { name: answeredBy })
+                    : t('Taken back before it was answered.')}
+                </p>
+              </div>
+            </div>
+          )}
+          {onOpenIncident && area && (
+            <button type="button" className="rpl-button rpl-button--secondary" onClick={() => onOpenIncident(r.area_id)}>{t('Open incident')}
+            </button>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

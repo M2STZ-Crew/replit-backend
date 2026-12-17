@@ -1,0 +1,14 @@
+-- Declined on scene (PRD v13 §4.5.3; Figma RES-15 to RES-17; v1.12.56,
+-- 17 Dec 2026).
+--
+-- A unit that arrives and finds no fire closes the incident as Declined, with a
+-- short decline report: a category, what they found instead, and an optional
+-- photo. It is its own ending, not 'rejected': a Coordinator's reject undoes a
+-- mistaken verify before anyone is on scene, while a decline is what a unit
+-- found at the scene. The Admin console already draws 'declined' (pass 6 A28)
+-- and the statistics already count it as a false alarm.
+--
+-- ADD VALUE cannot share a transaction with statements that use the new value,
+-- so the column, table and trigger that use it are in
+-- 20261217090100_field_ops.sql. Re-runnable.
+alter type public.area_status add value if not exists 'declined' after 'rejected';

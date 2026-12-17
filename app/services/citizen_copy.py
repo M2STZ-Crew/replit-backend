@@ -136,6 +136,19 @@ REPORTER_MESSAGES: dict[str, dict[Language, tuple[str, str]]] = {
             "Nasuri at isinara na ang report mo.",
         ),
     },
+    # v1.12.56: a unit at the scene found no fire (Figma RES-16: "Residents
+    # who reported are told no emergency was found").
+    "incident_declined": {
+        "en": (
+            "No emergency found",
+            "Responders checked the place you reported and found no fire.",
+        ),
+        "tl": (
+            "Walang nakitang emergency",
+            "Tiningnan ng mga responder ang lugar na inireport mo at walang "
+            "nakitang sunog.",
+        ),
+    },
 }
 
 

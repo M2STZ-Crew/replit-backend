@@ -92,7 +92,10 @@ def push(monkeypatch: pytest.MonkeyPatch) -> _Push:
 
 
 def test_each_stage_has_its_own_sound_and_channel() -> None:
-    assert {e: s for e, (s, _) in _STAGES.items()} == _REPORTER_SOUNDS
+    # v1.12.56: declined on scene reaches the resident like rejected, with its
+    # recording, so it adds no channel of its own.
+    stage_sounds = {e: s for e, (s, _) in _STAGES.items()}
+    assert {**stage_sounds, "incident_declined": "rejected"} == _REPORTER_SOUNDS
     for sound, channel in _STAGES.values():
         assert SOUND_CHANNELS[sound] == channel
         note = android_config(sound=sound).notification
@@ -107,7 +110,7 @@ def test_reported_has_no_stage_sound() -> None:
     # out the area's reporters, and the new-fire alert goes to staff only. The
     # reporter hears only these: the stages, rejected among them, and one
     # piece of news.
-    assert set(_REPORTER_MESSAGES) == {*_STAGES, "responder_dispatched"}
+    assert set(_REPORTER_MESSAGES) == {*_STAGES, "incident_declined", "responder_dispatched"}
 
 
 @pytest.mark.parametrize(("event", "expected"), list(_STAGES.items()))

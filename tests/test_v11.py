@@ -68,7 +68,8 @@ def _report(**overrides: object) -> dict[str, object]:
 # --------------------------------------------------------------------------- #
 def test_dispatched_is_not_a_status_any_more() -> None:
     """v11 §4.3 lists nine statuses, and 'dispatched' is not one of them."""
-    assert set(ALLOWED_TRANSITIONS) == V11_STATUSES
+    # declined (v1.12.56) is the on-scene "no fire found" end.
+    assert set(ALLOWED_TRANSITIONS) == V11_STATUSES | {"declined"}
     assert "dispatched" not in ALLOWED_TRANSITIONS
     for targets in ALLOWED_TRANSITIONS.values():
         assert "dispatched" not in targets

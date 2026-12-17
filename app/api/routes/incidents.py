@@ -28,11 +28,12 @@ The matching *_at timestamp is stamped by a database trigger on each status chan
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 
 from app.api.deps import AdminUser, DatabaseDep, StaffUser, StorageClientDep
 from app.core.config import get_settings
@@ -50,6 +51,7 @@ from app.schemas.auth import AuthenticatedUser
 from app.schemas.common import MessageResponse
 from app.schemas.incident import (
     AvailableResponder,
+    DeclineCategory,
     DispatchItem,
     FireTypeRequest,
     IncidentDetail,
@@ -59,6 +61,8 @@ from app.schemas.incident import (
     IncidentSummary,
     ResponderLocationCreate,
     ResponderLocationItem,
+    RunItem,
+    RunsResponse,
     SelfDispatchRequest,
 )
 from app.schemas.notification import ROLL_CALL_ANSWERS
@@ -68,7 +72,9 @@ from app.services import alarm_status, fire_broadcast, report_strikes
 from app.services.access import ACKNOWLEDGE, acting_agency, admin_access
 from app.services.acknowledge import insert_acceptance
 from app.services.audit import record_audit
+from app.services.exif import validate_image
 from app.services.fire_type import (
+    FIRE_AGENCIES,
     ON_SCENE_STATUSES,
     assert_first_on_scene,
     assert_may_answer,
@@ -121,7 +127,10 @@ _SUMMARY_COLS = """
      where d.area_id = a.id and d.status = 'active') as active_dispatch_count,
     a.reported_at, a.verified_at, a.dispatched_at, a.en_route_at,
     a.arrived_at, a.resolved_at, a.post_incident_report_at, a.closed_at,
-    a.rejected_at, a.merged_at, a.updated_at,
+    a.rejected_at, a.merged_at,
+    -- Declined on scene (v1.12.56), null before migration 20261217090100.
+    (to_jsonb(a) ->> 'declined_at')::timestamptz as declined_at,
+    a.updated_at,
     coalesce((select array_agg(distinct ag order by ag)
               from public.area_reports ar
               join public.reports r on r.id = ar.report_id
@@ -276,6 +285,21 @@ async def _active_dispatch_id(
     return dispatch_id
 
 
+async def _stamp_arrival(conn: Any, incident_id: UUID, responder_id: UUID) -> bool:
+    """Record this unit's own arrival on its active dispatch (v1.12.56, the
+    Runs tab). Once only; True if this call recorded it."""
+    result = await conn.execute(
+        """
+        update public.dispatch_logs set arrived_at = now()
+         where area_id = $1 and responder_id = $2 and status = 'active'
+           and arrived_at is null
+        """,
+        incident_id,
+        responder_id,
+    )
+    return str(result).endswith(" 1")
+
+
 async def _assert_responder_or_coordinator(
     db: Database, incident_id: UUID, user: AuthenticatedUser
 ) -> None:
@@ -383,9 +407,27 @@ async def build_incident_detail(db: Database, incident_id: UUID) -> IncidentDeta
         """,
         incident_id,
     )
+    # Declined on scene (v1.12.56): the decline report, for every organisation
+    # that saw it (Figma RES-17, console A28).
+    decline = None
+    if row["status"] == "declined":
+        decline = await db.fetchrow(
+            """
+            select dr.category, dr.narrative, dr.photo_path is not null as has_photo,
+                   dr.created_at as declined_at, u.full_name as declined_by_name,
+                   o.name as declined_by_org
+              from public.decline_reports dr
+              left join public.users u on u.id = dr.declined_by
+              left join public.organizations o on o.id = dr.organization_id
+             where dr.area_id = $1
+            """,
+            incident_id,
+        )
     verifier = await fetch_verifier(db, incident_id)
     progress = await pir_progress(db, incident_id)
     data = dict(row)
+    if decline is not None:
+        data["decline"] = dict(decline)
     data["fire_codes"] = [dict(r) for r in codes]
     data["pir_teams_expected"] = len(progress.expected)
     data["pir_teams_filed"] = len(progress.filed)
@@ -578,6 +620,77 @@ async def get_incident_statistics(
     return await incident_statistics(db, admin, days, scope)
 
 
+# A run's arrival: this unit's own (v1.12.56), or for a run before that, the
+# incident's first arrival if the unit was still going then.
+_RUNS_CTE = """
+    with runs as (
+        select d.id as dispatch_id, d.area_id, d.status::text as dispatch_status,
+               d.dispatched_at, coalesce(d.withdrawn_at, d.completed_at) as ended_at,
+               coalesce(
+                   (to_jsonb(d) ->> 'arrived_at')::timestamptz,
+                   case when a.arrived_at is not null
+                         and coalesce(d.withdrawn_at, d.completed_at, 'infinity')
+                             >= a.arrived_at
+                        then greatest(a.arrived_at, d.dispatched_at) end
+               ) as arrived_at,
+               a.designation, a.status::text as status, a.is_practice,
+               to_jsonb(a) ->> 'fire_type' as fire_type,
+               to_jsonb(a) ->> 'fire_subtype' as fire_subtype,
+               to_jsonb(a) ->> 'place_line' as place_line
+          from public.dispatch_logs d
+          join public.areas a on a.id = d.area_id
+         where d.responder_id = $1
+    )
+"""
+
+_MANILA = timedelta(hours=8)
+
+
+def _month_start(now: datetime) -> datetime:
+    """The start of this calendar month in Manila (UTC+8, no daylight saving)."""
+    local = (now.astimezone(UTC) + _MANILA).replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0
+    )
+    return local - _MANILA
+
+
+@router.get("/runs", response_model=RunsResponse, summary="My runs: the incidents I went to")
+async def my_runs(
+    user: StaffUser,
+    db: DatabaseDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> RunsResponse:
+    """The caller's own runs, newest first, with this month's counts (Figma RES-12).
+
+    A run is one dispatch of theirs. Arrived: the unit got there. Stood down: it
+    ended before the unit arrived. A run still going counts in This month only.
+    """
+    rows = await db.fetch(
+        f"{_RUNS_CTE} select * from runs order by dispatched_at desc limit $2",
+        user.id,
+        limit,
+    )
+    counts = await db.fetchrow(
+        f"""
+        {_RUNS_CTE}
+        select count(*) as this_month,
+               count(*) filter (where arrived_at is not null) as arrived,
+               count(*) filter (where arrived_at is null
+                                  and dispatch_status <> 'active') as stood_down
+          from runs
+         where dispatched_at >= $2
+        """,
+        user.id,
+        _month_start(datetime.now(UTC)),
+    )
+    return RunsResponse(
+        this_month=int(counts["this_month"]) if counts else 0,
+        arrived=int(counts["arrived"]) if counts else 0,
+        stood_down=int(counts["stood_down"]) if counts else 0,
+        runs=[RunItem.model_validate(dict(r)) for r in rows],
+    )
+
+
 @router.get(
     "/{incident_id}",
     response_model=IncidentDetail,
@@ -671,6 +784,63 @@ async def list_incident_reports(
 # coordinator to be free. See accept_incident.
 
 
+async def _strike_first_report(
+    conn: asyncpg.Connection,
+    request: Request | None,
+    user: AuthenticatedUser,
+    incident_id: UUID,
+    *,
+    reason: str,
+    serious: bool,
+    source: str,
+) -> report_strikes.Strike | None:
+    """A prank: a strike on the first resident's report of this incident.
+
+    In a savepoint: the reject or decline stands even if the strike cannot be
+    given (a report two Areas share, already marked; or a fault). ``source``
+    says which act gave it, in the audit row.
+    """
+    first = await conn.fetchval(
+        """
+        select r.id from public.area_reports ar
+        join public.reports r on r.id = ar.report_id
+        join public.users u on u.id = r.reporter_id
+        where ar.area_id = $1 and u.role = 'general_user'
+        order by r.created_at
+        limit 1
+        """,
+        incident_id,
+    )
+    if first is None:
+        return None
+    try:
+        async with conn.transaction():
+            strike = await report_strikes.give(
+                conn,
+                report_id=first,
+                reason=reason,
+                serious=serious,
+                giver=user,
+            )
+            await record_audit(
+                conn, request, user,
+                action="report_strike.give", entity_type="report_strike",
+                entity_id=strike.id, area_id=incident_id,
+                metadata={
+                    "step": strike.step,
+                    "serious": strike.serious,
+                    "awaiting_check": strike.status == "awaiting_confirmation",
+                    "from": source,
+                },
+            )
+    except ConflictError:
+        return None
+    except Exception:
+        log.error(f"{source}_strike_failed", incident_id=str(incident_id), exc_info=True)
+        return None
+    return strike
+
+
 @router.post(
     "/{incident_id}/reject",
     response_model=IncidentDetail,
@@ -732,47 +902,151 @@ async def reject_incident(
         # neither do the neighbours who answered "Do you see it too?".
         strike: report_strikes.Strike | None = None
         if payload.prank:
-            first = await conn.fetchval(
-                """
-                select r.id from public.area_reports ar
-                join public.reports r on r.id = ar.report_id
-                join public.users u on u.id = r.reporter_id
-                where ar.area_id = $1 and u.role = 'general_user'
-                order by r.created_at
-                limit 1
-                """,
-                incident_id,
+            strike = await _strike_first_report(
+                conn, request, user, incident_id,
+                reason=payload.reason, serious=payload.serious, source="reject",
             )
-            # In a savepoint: the rejection stands even if the strike cannot
-            # be given (a report two Areas share, already marked; or a fault).
-            if first is not None:
-                try:
-                    async with conn.transaction():
-                        strike = await report_strikes.give(
-                            conn,
-                            report_id=first,
-                            reason=payload.reason,
-                            serious=payload.serious,
-                            giver=user,
-                        )
-                        await record_audit(
-                            conn, request, user,
-                            action="report_strike.give", entity_type="report_strike",
-                            entity_id=strike.id, area_id=incident_id,
-                            metadata={
-                                "step": strike.step,
-                                "serious": strike.serious,
-                                "awaiting_check": strike.status == "awaiting_confirmation",
-                                "from": "reject",
-                            },
-                        )
-                except ConflictError:
-                    strike = None
-                except Exception:
-                    strike = None
-                    log.error("reject_strike_failed", incident_id=str(incident_id), exc_info=True)
     log.info("incident_rejected", incident_id=str(incident_id), user_id=str(user.id))
     detail = await finish_incident_change(db, incident_id, "incident_rejected")
+    if strike is not None:
+        await report_strikes.tell(db, strike, "given")
+    return detail
+
+
+@router.post(
+    "/{incident_id}/decline",
+    response_model=IncidentDetail,
+    summary="Decline on scene: no fire found (a unit of a fire team going to it)",
+)
+async def decline_incident(
+    incident_id: UUID,
+    request: Request,
+    user: StaffUser,
+    db: DatabaseDep,
+    storage: StorageClientDep,
+    category: Annotated[
+        DeclineCategory,
+        Form(description="prank, already_extinguished, wrong_address or other"),
+    ],
+    narrative: Annotated[
+        str, Form(min_length=1, max_length=1000, description="What the unit found instead")
+    ],
+    photo: Annotated[
+        UploadFile | None, File(description="Optional photo, JPEG/PNG <=5MB")
+    ] = None,
+) -> IncidentDetail:
+    """Close the incident as Declined: the unit found no fire (Figma RES-15 to 17).
+
+    A unit of a fire team going to it (an active dispatch) decides at the scene,
+    while it is on the way or on scene and before anyone has said what is
+    burning (409 ``fire_confirmed`` after). One transaction: the status, the
+    decline report, every unit's dispatch completed (their location sharing
+    stops), and the audit row with the report's words. Every organisation that
+    saw the incident reads it; the residents who reported hear "No emergency
+    found". A prank gives the first resident's report a strike, as a
+    Coordinator's reject does. No Post-Incident Report and no CIAR follow.
+    """
+    text = " ".join(narrative.split())
+    if len(text) < 3:
+        raise BadRequestError(
+            "Say what you found, in a few words.", error_code="narrative_required"
+        )
+    current = await _load_status(db, incident_id, user)
+    await _assert_visible(db, incident_id, user)
+    if user.agency_type not in FIRE_AGENCIES:
+        raise ForbiddenError(
+            "Only a fire team at the scene can close it as no fire.",
+            error_code="fire_team_only",
+        )
+    if await _active_dispatch_id(db, incident_id, user.id) is None:
+        raise ConflictError(
+            "Tap I am going first: only a unit going to this fire can decline it.",
+            error_code="not_going",
+        )
+    assert_transition(current, "declined")
+    photo_bytes: bytes | None = None
+    photo_type = "image/jpeg"
+    if photo is not None and photo.filename:
+        photo_bytes = await photo.read()
+        if photo.content_type not in ("image/jpeg", "image/png"):
+            raise BadRequestError("Photo must be JPEG or PNG.")
+        if len(photo_bytes) > get_settings().report_max_photo_bytes:
+            raise BadRequestError("Photo exceeds the 5 MB limit.")
+        validate_image(photo_bytes)
+        photo_type = photo.content_type
+    photo_path: str | None = None
+    if photo_bytes is not None:
+        ext = ".png" if photo_type == "image/png" else ".jpg"
+        photo_path = f"{user.id}/decline-{incident_id}{ext}"
+        await storage.upload(
+            bucket="incident-photos",
+            path=photo_path,
+            content=photo_bytes,
+            content_type=photo_type,
+        )
+    strike: report_strikes.Strike | None = None
+    async with db.acquire() as conn, conn.transaction():
+        current = await _lock_status(conn, incident_id)
+        assert_transition(current, "declined")
+        burning = await conn.fetchval(
+            "select to_jsonb(a) ->> 'fire_type' from public.areas a where a.id = $1",
+            incident_id,
+        )
+        if burning is not None:
+            raise ConflictError(
+                "A unit on scene already said what is burning, so it cannot be "
+                "closed as no fire. Talk to your Captain.",
+                error_code="fire_confirmed",
+            )
+        await conn.execute(
+            "update public.areas set status = 'declined' where id = $1", incident_id
+        )
+        await conn.execute(
+            """
+            insert into public.decline_reports
+                (area_id, declined_by, organization_id, category, narrative, photo_path)
+            values ($1, $2, $3, $4, $5, $6)
+            """,
+            incident_id,
+            user.id,
+            user.primary_org_id,
+            category,
+            text,
+            photo_path,
+        )
+        # The unit that declines is at the scene.
+        await _stamp_arrival(conn, incident_id, user.id)
+        completed = await conn.fetch(
+            """
+            update public.dispatch_logs
+               set status = 'completed', completed_at = now()
+             where area_id = $1 and status = 'active'
+            returning id
+            """,
+            incident_id,
+        )
+        await _audit_transition(
+            conn, request, user, incident_id,
+            action="incident.decline", before=current, after="declined",
+            metadata={
+                "category": category,
+                "narrative": text,
+                "photo": photo_path is not None,
+                "responders_completed": len(completed),
+            },
+        )
+        if category == "prank":
+            strike = await _strike_first_report(
+                conn, request, user, incident_id,
+                reason=text, serious=False, source="decline",
+            )
+    log.info(
+        "incident_declined",
+        incident_id=str(incident_id),
+        user_id=str(user.id),
+        category=category,
+    )
+    detail = await finish_incident_change(db, incident_id, "incident_declined")
     if strike is not None:
         await report_strikes.tell(db, strike, "given")
     return detail
@@ -1156,6 +1430,7 @@ async def list_dispatches(
         select d.id, d.area_id, d.responder_id, u.full_name as responder_name,
                d.organization_id, d.dispatch_type::text as dispatch_type, d.dispatched_by,
                d.status::text as status, d.dispatched_at, d.withdrawn_at, d.completed_at,
+               (to_jsonb(d) ->> 'arrived_at')::timestamptz as arrived_at,
                d.vehicle_name, d.crew_role, d.notes
         from public.dispatch_logs d
         left join public.users u on u.id = d.responder_id
@@ -1189,10 +1464,21 @@ async def list_dispatches(
 async def mark_arrived(
     incident_id: UUID, request: Request, user: StaffUser, db: DatabaseDep
 ) -> IncidentDetail:
-    """Advance an en_route incident to arrived (assigned responder or sub-admin)."""
+    """Advance an en_route incident to arrived (assigned responder or sub-admin).
+
+    A unit that gets there after the first (v1.12.56): the incident is already
+    on scene, so only this unit's own arrival is recorded, for its Runs, and
+    the incident comes back unchanged. Without a dispatch of its own that is
+    still the 409 it always was.
+    """
     current = await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     await _assert_responder_or_coordinator(db, incident_id, user)
+    if current == "arrived":
+        async with db.acquire() as conn:
+            if await _stamp_arrival(conn, incident_id, user.id):
+                log.info("unit_arrived", incident_id=str(incident_id), user_id=str(user.id))
+                return await build_incident_detail(db, incident_id)
     assert_transition(current, "arrived")
     async with db.acquire() as conn, conn.transaction():
         current = await _lock_status(conn, incident_id)
@@ -1200,6 +1486,7 @@ async def mark_arrived(
         await conn.execute(
             "update public.areas set status = 'arrived' where id = $1", incident_id
         )
+        await _stamp_arrival(conn, incident_id, user.id)
         await _audit_transition(
             conn, request, user, incident_id,
             action="incident.arrived", before=current, after="arrived",
@@ -1344,10 +1631,14 @@ async def arrive_by_gps(
     async with db.acquire() as conn, conn.transaction():
         current = await _lock_status(conn, incident_id)
         if current != "en_route":
+            # Already on scene: this unit's own arrival, for its Runs (v1.12.56).
+            if current == "arrived":
+                await _stamp_arrival(conn, incident_id, user.id)
             return False
         await conn.execute(
             "update public.areas set status = 'arrived' where id = $1", incident_id
         )
+        await _stamp_arrival(conn, incident_id, user.id)
         await _audit_transition(
             conn, request, user, incident_id,
             action="incident.arrived", before=current, after="arrived",

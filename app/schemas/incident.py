@@ -8,6 +8,7 @@ drive status transitions and the dispatch / responder-GPS writes (Parts 2-4).
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -106,6 +107,8 @@ class IncidentSummary(BaseModel):
     closed_at: datetime | None = None
     rejected_at: datetime | None = None
     merged_at: datetime | None = None
+    # A unit on scene found no fire (v1.12.56).
+    declined_at: datetime | None = None
     updated_at: datetime
     # Agencies the reporters asked for (union over member reports), the ones
     # Admin has routed it to, and the observer agencies that pressed Accept.
@@ -172,6 +175,23 @@ class IncidentAcceptance(BaseModel):
     accepted_at: datetime
 
 
+# What a unit found instead of a fire (Figma RES-15).
+DeclineCategory = Literal["prank", "already_extinguished", "wrong_address", "other"]
+
+
+class DeclineSummary(BaseModel):
+    """Declined on scene (v1.12.56, Figma RES-17): the decline report as every
+    organisation that saw the incident reads it. The photo itself is not sent
+    here; ``has_photo`` says whether one was attached."""
+
+    category: DeclineCategory
+    narrative: str
+    has_photo: bool = False
+    declined_at: datetime
+    declined_by_name: str | None = None
+    declined_by_org: str | None = None
+
+
 class IncidentDetail(IncidentSummary):
     """Full incident with confidence components, accountability, and member reports."""
 
@@ -217,6 +237,8 @@ class IncidentDetail(IncidentSummary):
     reports: list[IncidentReportItem] = Field(default_factory=list)
     # The fire codes pressed on it, newest first (v1.12.46).
     fire_codes: list[IncidentFireCode] = Field(default_factory=list)
+    # Declined on scene (v1.12.56): what the unit found instead of a fire.
+    decline: DeclineSummary | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -320,6 +342,8 @@ class DispatchItem(BaseModel):
     dispatched_at: datetime
     withdrawn_at: datetime | None = None
     completed_at: datetime | None = None
+    # This unit's own arrival (v1.12.56); null if it never arrived.
+    arrived_at: datetime | None = None
     vehicle_name: str | None = None
     crew_role: str | None = None
     notes: str | None = None
@@ -337,3 +361,35 @@ class ResponderLocationItem(BaseModel):
     captured_at: datetime
     created_at: datetime
     dispatch_id: UUID | None = None
+
+
+# --------------------------------------------------------------------------- #
+# Runs (v1.12.56, Figma RES-12)
+# --------------------------------------------------------------------------- #
+class RunItem(BaseModel):
+    """One incident the caller went to (one dispatch of theirs)."""
+
+    dispatch_id: UUID
+    area_id: UUID
+    designation: str
+    place_line: str | None = None
+    # The incident's status now: fire_out, closed, declined, ...
+    status: str
+    is_practice: bool = False
+    fire_type: str | None = None
+    fire_subtype: str | None = None
+    # active, withdrawn (stood down) or completed.
+    dispatch_status: str
+    dispatched_at: datetime
+    # When this unit arrived; null if it never did (stood down before arrival).
+    arrived_at: datetime | None = None
+    ended_at: datetime | None = None
+
+
+class RunsResponse(BaseModel):
+    """The Runs tab: this month's counts (Manila time) and the runs, newest first."""
+
+    this_month: int = 0
+    arrived: int = 0
+    stood_down: int = 0
+    runs: list[RunItem] = Field(default_factory=list)
