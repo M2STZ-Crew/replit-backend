@@ -72,7 +72,7 @@ const EDIT_LAYERS = [
   { key: 'hydrants', get label() { return t('Fire Hydrants'); }, get singular() { return t('Fire Hydrant'); }, path: 'hydrants', icon: 'layers/fire-hydrants', get tagline() { return t('Water supply points'); } },
   { key: 'water', get label() { return t('Bodies of Water'); }, get singular() { return t('Body of Water'); }, path: 'bodies-of-water', icon: 'layers/bodies-of-water', get tagline() { return t('Natural water sources'); } },
   { key: 'cisterns', get label() { return t('Underground Cisterns'); }, get singular() { return t('Cistern'); }, path: 'underground-cisterns', icon: 'layers/underground-cisterns', get tagline() { return t('Underground reserves'); } },
-  { key: 'evac', get label() { return t('Evacuation Sites'); }, get singular() { return t('Evacuation Site'); }, path: 'evacuation-sites', icon: 'layers/evacuation-sites', get tagline() { return t('Safe gathering points — Pasay and beyond'); } },
+  { key: 'evac', get label() { return t('Evacuation Sites'); }, get singular() { return t('Evacuation Site'); }, path: 'evacuation-sites', icon: 'layers/evacuation-sites', get tagline() { return t('Safe gathering points across Metro Manila'); } },
   { key: 'risk', get label() { return t('Risk Areas'); }, get singular() { return t('Risk Area'); }, path: 'risk-zones', icon: 'layers/risk-areas', get tagline() { return t('High-priority zones'); } },
 ];
 const WATER_LAYERS = ['hydrants', 'water', 'cisterns'];
@@ -121,7 +121,7 @@ const FIELDS = {
     { name: 'longitude', get label() { return t('Longitude'); }, type: 'coord', coord: 'lng', required: true },
     // Section 2.4: a fire in Pasay may need a shelter in the next city. Any city
     // other than Pasay is drawn with the distinct outside-Pasay marker.
-    { name: 'city', get label() { return t('City / municipality'); }, type: 'text', required: true, default: 'Pasay City' },
+    { name: 'city', get label() { return t('City / municipality'); }, type: 'text', required: true, default: '' },
     { name: 'capacity', get label() { return t('Capacity'); }, type: 'number' },
     { name: 'address', get label() { return t('Address'); }, type: 'text' },
     { name: 'contact_info', get label() { return t('Contact info'); }, type: 'text' },

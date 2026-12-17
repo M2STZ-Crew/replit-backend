@@ -110,11 +110,11 @@ AccessTokenDep = Annotated[str, Depends(get_access_token)]
 ORGANIZATION_FROZEN = {
     "suspended": (
         "Your organization's RepLiT access is suspended. Ask the central hub "
-        "(Barangay 76) why, and when it will be restored."
+        "why, and when it will be restored."
     ),
     "revoked": (
         "Your organization has been removed from RepLiT. Ask the central hub "
-        "(Barangay 76) if you think this is a mistake."
+        "if you think this is a mistake."
     ),
 }
 

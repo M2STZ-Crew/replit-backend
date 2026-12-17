@@ -46,7 +46,7 @@ _PRICES: dict[str, tuple[float, float, float]] = {
 
 _SYSTEM_PROMPT = (
     "You are a fire-incident reporting assistant for the RepLiT coordination "
-    "platform in Pasay City, Philippines. Given the structured facts of a closed "
+    "platform in Metro Manila, Philippines. Given the structured facts of a closed "
     "incident, write a concise, factual post-incident summary for fire coordinators "
     "and the Bureau of Fire Protection. Use plain professional English in short "
     "paragraphs. First paragraph: where it happened, when it was reported, which "

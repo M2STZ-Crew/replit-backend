@@ -207,7 +207,7 @@ export default function ConsoleShell({ active, onNavigate, children }) {
     return {
       id,
       profile: own ?? null,
-      name: named?.name ?? own?.name ?? t('RepLiT · Pasay City'),
+      name: named?.name ?? own?.name ?? t('RepLiT · Metro Manila'),
       agency: named?.agency_type ?? own?.agency_type ?? null,
       role: roleLine(consoleInfo),
       directory: directory.phase,

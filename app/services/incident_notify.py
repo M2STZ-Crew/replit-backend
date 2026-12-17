@@ -166,6 +166,124 @@ async def notify_staff_new_incident(db: Database, area_id: UUID) -> int:
     )
     return len(staff_ids)
 
+async def notify_help_requested(db: Database, area_id: UUID) -> int:
+    """Inbox + push the team going to a fire that a resident near it said
+    "I need help" (the alert's roll call, v1.12.55; answered "Coordinator and
+    units on scene").
+
+    The team going is everyone with an active dispatch to the fire and the
+    fire agencies' coordinators of their organizations: they see who asked,
+    where and their number on the incident. Before anybody is going, the fire
+    agencies' coordinators who can see the fire hear that someone asked, and
+    see who once their team taps I am going. Each hears their agency's
+    recording. Best-effort; returns the number of staff told.
+    """
+    area = await db.fetchrow(
+        """
+        select a.designation, a.is_practice,
+               array(select distinct unnest(r.selected_agencies)::text
+                     from public.area_reports ar
+                     join public.reports r on r.id = ar.report_id
+                     where ar.area_id = a.id) as asked
+        from public.areas a
+        where a.id = $1
+        """,
+        area_id,
+    )
+    if area is None:
+        return 0
+    staff_rows = await db.fetch(
+        f"""
+        select u.id, u.agency_type::text as agency_type
+        from public.users u
+        where u.is_active
+          and {not_frozen_sql()}
+          and {recipients_sql(is_practice(area), "u")}
+          and (exists (select 1 from public.dispatch_logs d
+                        where d.area_id = $1 and d.status = 'active'
+                          and d.responder_id = u.id)
+               or (u.role = 'sub_admin'
+                   and u.agency_type = any($2::public.agency_type[])
+                   and u.primary_org_id is not null
+                   and exists (select 1 from public.dispatch_logs d
+                                where d.area_id = $1 and d.status = 'active'
+                                  and d.organization_id = u.primary_org_id)))
+        """,
+        area_id,
+        list(COORDINATING_AGENCIES),
+    )
+    going = bool(staff_rows)
+    if not going:
+        fire_agencies = [
+            agency
+            for agency in staff_agencies_for(list(area["asked"] or []))
+            if agency in COORDINATING_AGENCIES
+        ]
+        if not fire_agencies:
+            return 0
+        staff_rows = await db.fetch(
+            f"""
+            select u.id, u.agency_type::text as agency_type
+            from public.users u
+            where u.role = 'sub_admin'
+              and u.is_active
+              and {not_frozen_sql()}
+              and u.agency_type = any($1::public.agency_type[])
+              and {recipients_sql(is_practice(area), "u")}
+            """,
+            fire_agencies,
+        )
+    staff_ids = [r["id"] for r in staff_rows]
+    if not staff_ids:
+        return 0
+
+    data = {"area_id": str(area_id), "event": "help_requested"}
+    languages = await languages_of(db, staff_ids)
+    for language, ids in by_language(languages).items():
+        title, body = staff_copy.help_requested(language, area["designation"], going=going)
+        await record_inbox(db, ids, "help_requested", title, body, data)
+
+    sound_of = {r["id"]: sound_for_agency(r["agency_type"]) for r in staff_rows}
+    token_rows = await db.fetch(
+        "select user_id, fcm_token, app_version from public.device_tokens "
+        "where user_id = any($1::uuid[]) and is_active",
+        staff_ids,
+    )
+    versions = token_versions(token_rows)
+    groups: dict[tuple[Language, SoundCategory], list[str]] = {}
+    for t in token_rows:
+        key = (
+            languages.get(t["user_id"], DEFAULT_LANGUAGE),
+            sound_of.get(t["user_id"], "fire"),
+        )
+        groups.setdefault(key, []).append(t["fcm_token"])
+    push = PushService()
+    for (language, sound), tokens in groups.items():
+        title, body = staff_copy.help_requested(language, area["designation"], going=going)
+        result = await push.send_to_tokens(
+            tokens=tokens,
+            title=title,
+            body=body,
+            data={"type": "help_requested", **data},
+            sound=sound,
+            versions=versions,
+        )
+        if result.invalid_tokens:
+            await db.execute(
+                "update public.device_tokens set is_active = false "
+                "where fcm_token = any($1::text[])",
+                result.invalid_tokens,
+            )
+    log.info(
+        "help_request_notified",
+        area_id=str(area_id),
+        going=going,
+        staff=len(staff_ids),
+        devices=len(token_rows),
+    )
+    return len(staff_ids)
+
+
 # Broadcast event_type -> (title, body) for the citizen who filed the report, in
 # English; citizen_copy.REPORTER_MESSAGES has both languages.
 _REPORTER_MESSAGES: dict[str, tuple[str, str]] = {

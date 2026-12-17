@@ -317,8 +317,8 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
         eyebrow={org?.name ?? tr('Operations')}
         title={tr('Incidents')}
         description={split
-          ? tr('Every active incident in Pasay. You can act on the ones routed to you.')
-          : tr('Every active incident in Pasay. Open one to see it in full and acknowledge it.')}
+          ? tr('Every active incident in Metro Manila. You can act on the ones routed to you.')
+          : tr('Every active incident in Metro Manila. Open one to see it in full and acknowledge it.')}
       />
 
       {overlaps.map((o) => (
@@ -391,7 +391,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
       ) : rows.length === 0 && !filtered && !(fetchError || failed) ? (
         <EmptyState
           icon="requests"
-          title={tab === 'closed' ? tr('Nothing closed yet') : tab === 'routed' ? tr('Nothing routed to you') : tr('No active incidents in Pasay')}
+          title={tab === 'closed' ? tr('Nothing closed yet') : tab === 'routed' ? tr('Nothing routed to you') : tr('No active incidents in Metro Manila')}
         >
           {tab === 'closed'
             ? tr('An incident lands here once its post-incident report is filed.')

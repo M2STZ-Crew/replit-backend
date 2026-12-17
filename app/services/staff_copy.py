@@ -58,6 +58,37 @@ def new_fire(language: Language, designation: str | None) -> tuple[str, str]:
     )
 
 
+def help_requested(
+    language: Language, designation: str | None, *, going: bool
+) -> tuple[str, str]:
+    """A resident within 100 m answered the roll call "I need help" (v1.12.55).
+
+    To the team going to the fire, who see who and where on the incident. With
+    nobody going yet, to the coordinators who can see it: their team sees who
+    and where once it taps I am going."""
+    fire = fire_at(designation, language)
+    if language == "tl":
+        title = "May residenteng humihingi ng tulong"
+        if going:
+            return title, (
+                f"May humingi ng tulong sa loob ng 100 m ng {fire}. "
+                "Buksan ito para makita kung nasaan sila."
+            )
+        return title, (
+            f"May humingi ng tulong sa loob ng 100 m ng {fire}. "
+            "I-tap ang I am going para makita kung nasaan sila."
+        )
+    title = "A resident needs help"
+    if going:
+        return title, (
+            f"Someone within 100 m of {fire} asked for help. Open it to see where they are."
+        )
+    return title, (
+        f"Someone within 100 m of {fire} asked for help. "
+        "Tap I am going to see where they are."
+    )
+
+
 def reminder(language: Language, designation: str | None) -> tuple[str, str]:
     """A coordinator's reminder, until they acknowledge the fire."""
     title = new_fire(language, designation)[0]

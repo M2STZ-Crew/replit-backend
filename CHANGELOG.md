@@ -6,6 +6,54 @@ the mobile app (`replit-android`) carry the same number.
 
 ---
 
+## v1.12.55 — 16 December 2026 — The safety roll call and "Fire looks out?"
+
+Backend only. Goes with app v1.12.70 (the Figma redesign of the Citizen app).
+One migration, `20261216090000_roll_call_and_fire_out_votes.sql`, to apply
+**before** this deploys: the server reads and writes both new tables.
+
+- **The roll call** (Figma CIT-10B–D; PRD §17). The 100 m alert's "Are you
+  safe?" takes three answers: `safe`, `need_help`, `not_in_area`.
+  `GET /notifications/respond/{area_id}` adds `choices`, the answers the
+  server takes now (all three until the resident answers, then none); the app
+  offers only those, so an older server keeps its one "I am safe".
+  - An answer stands against a later Report or Ignore; only another roll-call
+    answer replaces it. Any answer stops further alerts, as before.
+  - Only residents the alert reached may answer, while the fire is live.
+- **"I need help" reaches the team going** (answered "Coordinator and units on
+  scene"). The phone sends where it is (`lat`, `lng`, `accuracy_m`); without
+  them, the last location it sent if under 30 minutes old. Kept in the new
+  `help_requests` table, which only the server reads (staff can read every
+  `neighborhood_notifications` row through the database's own API).
+  - Push + inbox `help_requested` to everyone with an active dispatch to the
+    fire and the fire agencies' coordinators of their organizations. Before
+    anyone is going, the fire agencies' coordinators who can see the fire are
+    told someone asked, and see who once their team taps I am going.
+  - `GET /incidents/{id}/roll-call`: the counts and the fire-out votes for
+    anyone who can see the incident; who asked for help, where and their number
+    only for the team going (`help_visible`).
+- **"Fire looks out?"** (Figma CIT-22). Once responders are on scene,
+  `POST /areas/{id}/fire-out-vote` lets a resident within 100 m (the phone's
+  location, checked by the server) say the fire looks out; one vote each.
+  `GET /areas/{id}/fire-out-vote` says when to offer it. The team sees the
+  votes of the last 10 minutes on the roll call; the Captain still decides.
+- Screens watching an incident get a `roll_call` event on its channel when an
+  answer or a vote comes in, with no names or places in it.
+
+---
+
+- **RepLiT now says Metro Manila, not Pasay City or Barangay 76** (17 Dec
+  2026: "replit is now in metro manila"). The residents' site follows the
+  Figma RES frames' wording ("anywhere in Metro Manila", "For residents of
+  Metro Manila"); the privacy policy and terms say "communities across Metro
+  Manila", name RepLiT's central hub where they said "the barangay", and are
+  effective 17 December 2026 (the contact email stays). Also the APK page's
+  help lines, the admin console's sign-in, header, Incident desk, Register
+  and evacuation-site lines (a new map point no longer defaults to Pasay
+  City), the emails' tagline, the AI narrative's prompt, and the
+  organization-suspended messages. "Outside Pasay" on map points stays: it
+  describes the data and goes with the console redesign.
+
 ## v1.12.54 — 14 December 2026 — Practice fires for Google Play's review
 
 Backend only. Goes with app v1.12.67. One migration,
