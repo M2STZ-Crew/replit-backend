@@ -6,6 +6,59 @@ the mobile app (`replit-android`) carry the same number.
 
 ---
 
+## v1.12.56 — 17 December 2026 — Decline on scene, on-scene requests, Runs
+
+Backend and admin console. Goes with app v1.12.71 (Stage 3: the Figma
+redesign of the Responder and Coordinator app). Two migrations to apply, in
+this order, **before** this deploys (the server reads and writes all of it):
+`20261217090000_declined_status.sql` (the new status; Postgres cannot use a
+new enum value in the transaction that adds it), then
+`20261217090100_field_ops.sql`. Nothing existing is changed or deleted, and
+both are re-runnable. Older apps ignore the new parts.
+
+- **Decline on scene** (PRD v13 §4.5.3; Figma RES-15 to RES-17, COO-21).
+  `POST /incidents/{id}/decline` (form: `category` = prank,
+  already_extinguished, wrong_address or other; `narrative`; optional JPEG or
+  PNG `photo`). Only a unit of a fire team going to the fire (an active
+  dispatch), while it is on the way or on scene, and before anyone has said
+  what is burning (409 `fire_confirmed` after). One transaction: the new
+  `declined` status, the `decline_reports` row, every unit's dispatch
+  completed (their location sharing stops), and the audit row with the
+  report's words.
+  - The residents who reported hear "No emergency found". A prank gives the
+    first resident's report a strike, as a Coordinator's reject does, and
+    a declined fire can be marked like a rejected one.
+  - `declined` is an ending: off the active feed, never versioned, no
+    Post-Incident Report or CIAR. The PDF says "Declined - no fire found".
+  - Area responses carry `declined_at`; the app offers a decline only when
+    the server sends it.
+- **Each unit's own arrival.** `dispatch_logs.arrived_at` is stamped when a
+  unit arrives (its button or its GPS); `areas.arrived_at` stays the first
+  unit's.
+- **Runs** (Figma RES-12). `GET /incidents/runs`: the caller's own runs,
+  newest first, with this month's counts (runs, arrived, stood down).
+- **On-scene requests** (PRD v13 §4.7; Figma RES-18, COO-20). A unit on scene,
+  or a Coordinator of an organisation going to the fire, asks its own
+  organisation's Admins for water (an amount), equipment (what is needed) or
+  backup (an agency), with an urgency: `POST /incidents/{id}/requests`;
+  `GET` lists the organisation's requests for that fire. The Admins get an
+  inbox item and a push; `GET /field-requests?status=` lists them (sent and
+  acknowledged by default) and `POST /field-requests/{id}/answer` marks one
+  seen or done, which tells whoever asked. Screens watching get a
+  `field_request` event. Practice accounts and real ones never see each
+  other's requests.
+- **Water readings** (Figma RES-11, "Used a hydrant?").
+  `POST`/`GET /incidents/{id}/water-readings`: how much a hydrant, cistern or
+  body of water had left after a unit drew from it, in 5% steps, for the
+  CIAR's water record.
+- **Admin console Requests page** (Figma ADM-41, ADM-42): on-scene requests
+  are listed beside alarm escalations, newest first, with their urgency. A
+  request opens its details and history, with Acknowledge and Mark done.
+  New icons: construction and group-add, from the same font. Tagalog
+  follows.
+
+---
+
 ## v1.12.55 — 16 December 2026 — The safety roll call and "Fire looks out?"
 
 Backend only. Goes with app v1.12.70 (the Figma redesign of the Citizen app).

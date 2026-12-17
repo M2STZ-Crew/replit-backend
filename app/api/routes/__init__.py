@@ -18,6 +18,7 @@ from app.api.routes import (
     auth,
     devices,
     equipment,
+    field_requests,
     fire_codes,
     health,
     hydrant_ops,
@@ -54,6 +55,7 @@ api_router.include_router(reports.router)
 api_router.include_router(areas.router)
 api_router.include_router(notifications.router)
 api_router.include_router(incidents.router)
+api_router.include_router(field_requests.router)
 api_router.include_router(post_incident_reports.router)
 api_router.include_router(ws.router)
 api_router.include_router(ai.router)

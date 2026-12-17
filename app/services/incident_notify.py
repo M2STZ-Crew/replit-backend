@@ -299,6 +299,9 @@ _REPORTER_SOUNDS: dict[str, SoundCategory] = {
     "incident_arrived": "on_scene",
     "incident_resolved": "fire_out",
     "incident_rejected": "rejected",
+    # v1.12.56: for the resident a declined report ends like a rejected one,
+    # with the same recording.
+    "incident_declined": "rejected",
 }
 
 
@@ -681,4 +684,128 @@ async def notify_alarm_request_answered(db: Database, request: AlarmRequestRespo
         status=request.status,
         devices=len(tokens),
     )
+    return len(tokens)
+
+
+async def notify_field_request(db: Database, item: dict[str, Any]) -> int:
+    """Inbox + push the asker's organisation's Admins: a unit on scene asked for
+    water, equipment or backup (v1.12.56). Best-effort; returns the Admins told.
+
+    The push names the request and the fire, so a tap opens the console's
+    Requests; its tag is the request's, so a repeat never stacks.
+    """
+    admin_rows = await db.fetch(
+        f"""
+        select u.id from public.users u
+         where u.role = 'admin' and u.primary_org_id = $1 and u.is_active
+           and {not_frozen_sql()} and {recipients_sql(bool(item.get("is_practice")), "u")}
+        """,
+        item["organization_id"],
+    )
+    admin_ids = [r["id"] for r in admin_rows]
+    if not admin_ids:
+        return 0
+    data = {
+        "type": "field_request",
+        "area_id": str(item["area_id"]),
+        "request_id": str(item["id"]),
+        "kind": str(item["kind"]),
+    }
+    languages = await languages_of(db, admin_ids)
+    for language, ids in by_language(languages).items():
+        title, body = staff_copy.field_request_sent(
+            language,
+            kind=item["kind"],
+            requester=item.get("requested_by_name"),
+            designation=item.get("area_designation"),
+            amount=item.get("amount"),
+            equipment=item.get("equipment"),
+            backup_agency=item.get("backup_agency"),
+            urgency=item.get("urgency") or "medium",
+        )
+        await record_inbox(db, ids, "field_request", title, body, dict(data))
+    token_rows = await db.fetch(
+        "select fcm_token, app_version, user_id from public.device_tokens "
+        "where user_id = any($1::uuid[]) and is_active",
+        admin_ids,
+    )
+    push = PushService()
+    for language, tokens in _tokens_by_language(token_rows, languages).items():
+        title, body = staff_copy.field_request_sent(
+            language,
+            kind=item["kind"],
+            requester=item.get("requested_by_name"),
+            designation=item.get("area_designation"),
+            amount=item.get("amount"),
+            equipment=item.get("equipment"),
+            backup_agency=item.get("backup_agency"),
+            urgency=item.get("urgency") or "medium",
+        )
+        result = await push.send_to_tokens(
+            tokens=tokens,
+            title=title,
+            body=body,
+            data=data,
+            sound="fire",
+            tag=f"field-request-{item['id']}",
+            versions=token_versions(token_rows),
+        )
+        if result.invalid_tokens:
+            await db.execute(
+                "update public.device_tokens set is_active = false "
+                "where fcm_token = any($1::text[])",
+                result.invalid_tokens,
+            )
+    log.info(
+        "field_request_notified",
+        request_id=str(item["id"]),
+        kind=item["kind"],
+        admins=len(admin_ids),
+    )
+    return len(admin_ids)
+
+
+async def notify_field_request_answered(db: Database, item: dict[str, Any]) -> int:
+    """Tell whoever asked what their Admin did: seen, or done (v1.12.56).
+    Best-effort; returns the devices sent to."""
+    requester = item.get("requested_by")
+    if requester is None or item.get("status") not in ("acknowledged", "done"):
+        return 0
+    language = (await languages_of(db, [requester])).get(requester, DEFAULT_LANGUAGE)
+    title, body = staff_copy.field_request_answered(
+        language,
+        kind=item["kind"],
+        status=item["status"],
+        designation=item.get("area_designation"),
+    )
+    data = {
+        "type": "field_request_answered",
+        "area_id": str(item["area_id"]),
+        "request_id": str(item["id"]),
+        "status": str(item["status"]),
+    }
+    await record_inbox(db, [requester], "field_request_answered", title, body, data)
+    token_rows = await db.fetch(
+        "select fcm_token, app_version from public.device_tokens "
+        "where user_id = $1 and is_active",
+        requester,
+    )
+    tokens = [t["fcm_token"] for t in token_rows]
+    if not tokens:
+        return 0
+    result = await PushService().send_to_tokens(
+        tokens=tokens,
+        title=title,
+        body=body,
+        data=data,
+        sound="fire",
+        tag=f"field-request-{item['id']}",
+        versions=token_versions(token_rows),
+    )
+    if result.invalid_tokens:
+        await db.execute(
+            "update public.device_tokens set is_active = false "
+            "where fcm_token = any($1::text[])",
+            result.invalid_tokens,
+        )
     return len(tokens)

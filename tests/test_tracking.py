@@ -347,8 +347,11 @@ async def test_gps_arrival_is_the_arrived_transition_with_its_evidence(
 
     assert await incidents.arrive_by_gps(db, None, responder, AREA)  # type: ignore[arg-type]
 
-    update, audit = db.executed
+    update, stamp, audit = db.executed
     assert "set status = 'arrived'" in update[0]
+    # The unit's own arrival time, on its dispatch (v1.12.56).
+    assert "set arrived_at = now()" in stamp[0]
+    assert stamp[1] == (AREA, responder.id)
     assert "insert into public.audit_logs" in audit[0]
     args = audit[1]
     assert args[0] == responder.id and args[3] == "incident.arrived"
@@ -367,7 +370,13 @@ async def test_a_button_pressed_first_wins_quietly(
     db = _TxnDb("arrived")
     responder = AuthenticatedUser(id=uuid4(), role="response_team", agency_type="bfp")
     assert not await incidents.arrive_by_gps(db, None, responder, AREA)  # type: ignore[arg-type]
-    assert db.executed == [] and finished == []
+    # No second transition and no broadcast. Only this unit's own arrival
+    # time is kept on its dispatch, once (v1.12.56: arrivals per unit).
+    (stamp,) = db.executed
+    assert "update public.dispatch_logs set arrived_at = now()" in stamp[0]
+    assert "arrived_at is null" in stamp[0]
+    assert stamp[1] == (AREA, responder.id)
+    assert finished == []
 
 
 async def test_a_failing_arrival_check_does_not_fail_the_fix(

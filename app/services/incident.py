@@ -33,7 +33,8 @@ OBSERVER_AGENCIES = ("police", "medical", "barangay")
 # Statuses nothing leaves (v10 Section 2.5). 'merged' is terminal for the
 # absorbed area only — its reports were moved onto the surviving area (Section
 # 2.3). 'closed' is reached only by filing the Post-Incident Report.
-TERMINAL_STATUSES = ("rejected", "merged", "closed")
+# 'declined' (v1.12.56) is a unit's finding on scene: no fire (PRD v13 §4.5.3).
+TERMINAL_STATUSES = ("rejected", "merged", "closed", "declined")
 
 # Statuses that take an area out of the live feed: it must not cluster new
 # reports, alert neighbors, or count as an active incident. Wider than
@@ -45,8 +46,9 @@ OFF_FEED_STATUSES = ("fire_out", "post_incident_report", *TERMINAL_STATUSES)
 # Statuses that additionally bar an area from seeding a 1 h version chain.
 # The post-fire statuses are deliberately absent: a genuine second fire at the
 # same location within the hour is exactly what "Area 1.2" designates (Section
-# 2.3). A rejected area was never an incident, and a merged one was absorbed.
-UNVERSIONABLE_STATUSES = ("rejected", "merged")
+# 2.3). A rejected area was never an incident, a declined one turned out to be
+# no fire (v1.12.56), and a merged one was absorbed.
+UNVERSIONABLE_STATUSES = ("rejected", "merged", "declined")
 
 # Allowed forward transitions of public.area_status (v12 Section 2.5). Mirrors
 # the DB sequencing CHECK constraints: en_route needs verified, arrived needs
@@ -64,16 +66,21 @@ UNVERSIONABLE_STATUSES = ("rejected", "merged")
 # is only legal before anyone responds — after that it would orphan their
 # assignments. 'fire_out' only ever moves on to the report step, and 'closed' is
 # additionally pinned by a trigger to the existence of a filed report.
+#
+# Decline (v1.12.56, Figma RES-15) is a unit's finding at the scene: open while
+# it is on the way or on scene, before anyone has said what is burning (the
+# route checks that), and it ends the incident without a Post-Incident Report.
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     "reported": {"verified", "rejected", "merged"},
     "verified": {"en_route", "fire_out", "rejected", "merged"},
-    "en_route": {"arrived", "fire_out", "rejected"},
-    "arrived": {"fire_out"},
+    "en_route": {"arrived", "fire_out", "rejected", "declined"},
+    "arrived": {"fire_out", "declined"},
     "fire_out": {"post_incident_report"},
     "post_incident_report": {"closed"},
     "closed": set(),
     "rejected": set(),
     "merged": set(),
+    "declined": set(),
 }
 
 

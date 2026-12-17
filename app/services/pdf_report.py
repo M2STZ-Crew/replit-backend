@@ -73,6 +73,7 @@ _STATUS = {
     "post_incident_report": "Fire out - report due",
     "closed": "Closed",
     "rejected": "Not confirmed",
+    "declined": "Declined - no fire found",
     "merged": "Merged into another incident",
 }
 

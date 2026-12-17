@@ -326,6 +326,17 @@ export const api = {
     request(`/alarm-requests/${id}/cancel`, { method: 'POST', body: { notes: notes || null } }),
   alarmRequestDelete: (id) => request(`/alarm-requests/${id}`, { method: 'DELETE' }),
 
+  // On-scene requests (server v1.12.56): water, equipment and backup asked of
+  // this organization's Admins by its Coordinators and Responders on scene.
+  // Open ones (sent, seen) unless `statuses` says otherwise; the Admin answers
+  // seen ('acknowledged') or 'done', and the asker's phone shows it.
+  fieldRequests: (statuses) =>
+    request(`/field-requests${statuses?.length
+      ? `?${statuses.map((s) => `status=${encodeURIComponent(s)}`).join('&')}`
+      : ''}`),
+  fieldRequestAnswer: (id, status) =>
+    request(`/field-requests/${id}/answer`, { method: 'POST', body: { status } }),
+
   // An Admin's Coordinator accounts (A48, A49), managed like its Responders'
   // since v1.12.51. The sign-in address is made from the name
   // (obryan.fircor@replit.com); the link to set a password goes to their

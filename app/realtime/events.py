@@ -104,3 +104,33 @@ async def broadcast_roll_call(incident_id: UUID) -> None:
         f"incident:{incident_id}",
         {"type": "roll_call", "incident_id": str(incident_id)},
     )
+
+
+async def broadcast_field_request(item: dict[str, Any], event: str) -> None:
+    """An on-scene request was sent or answered (v1.12.56).
+
+    To the incident's channel, so the asker's screen shows the answer, and to
+    the organisation's, so its Admins' Requests page updates without a refresh.
+    ``event`` is sent, acknowledged or done; ``request`` is the request as the
+    API returns it.
+    """
+    message = {
+        "type": "field_request",
+        "event": event,
+        "request_id": item.get("id"),
+        "incident_id": item.get("area_id"),
+        "status": item.get("status"),
+        "request": item,
+    }
+    if item.get("area_id"):
+        await manager.broadcast(f"incident:{item['area_id']}", message)
+    if item.get("organization_id"):
+        await manager.broadcast(f"org:{item['organization_id']}", message)
+
+
+async def broadcast_water_reading(incident_id: UUID, item: dict[str, Any]) -> None:
+    """A unit recorded how much water a source had left (v1.12.56)."""
+    await manager.broadcast(
+        f"incident:{incident_id}",
+        {"type": "water_reading", "incident_id": str(incident_id), "reading": item},
+    )
