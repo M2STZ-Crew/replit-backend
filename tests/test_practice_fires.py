@@ -230,11 +230,11 @@ async def test_incident_actions_load_the_fire_for_the_caller() -> None:
     db = _Recorder(value="reported")
     await incidents._load_status(db, AREA, _user("sub_admin", "bfp", practice_=True))  # type: ignore[arg-type]
     assert "and is_practice is true" in db.queries[0][0]
-    # Every handler passes its caller.
+    # Every handler passes its caller (13 since the roll call, v1.12.55).
     import inspect
 
     source = inspect.getsource(incidents)
-    assert source.count("_load_status(db, incident_id, user)") == 12
+    assert source.count("_load_status(db, incident_id, user)") == 13
     assert "_load_status(db, incident_id)\n" not in source
 
 

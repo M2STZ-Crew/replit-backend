@@ -274,12 +274,14 @@ async def _say(db: _AlertDb, response: str = "safe", area: UUID | None = None) -
     )
 
 
-def test_safe_is_an_answer_and_need_help_is_not_yet() -> None:
+def test_safe_is_an_answer_and_so_are_the_other_two_since_v1_12_55() -> None:
     assert NotificationRespondRequest(area_id=uuid4(), response="safe").response == "safe"
-    # It promises the Coordinator sees where they are; nothing delivers that yet.
-    for not_yet in ("need_help", "not_in_area"):
-        with pytest.raises(ValidationError):
-            NotificationRespondRequest(area_id=uuid4(), response=not_yet)  # type: ignore[arg-type]
+    # "I need help" promised that the team sees where they are; v1.12.55
+    # delivers it (tests/test_roll_call.py), and Not in the area came with it.
+    for answer in ("need_help", "not_in_area"):
+        assert NotificationRespondRequest(area_id=uuid4(), response=answer).response == answer  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        NotificationRespondRequest(area_id=uuid4(), response="unsure")  # type: ignore[arg-type]
 
 
 async def test_a_resident_the_alert_reached_can_say_they_are_safe() -> None:
@@ -322,8 +324,14 @@ async def test_report_and_ignore_stay_open_to_anyone() -> None:
 async def test_safe_stands_once_given() -> None:
     db = _AlertDb()
     await _say(db, "report")
-    query = db.writes[0][0]
-    assert "response::text = 'safe' then public.neighborhood_notifications.response" in query
+    query, args = db.writes[0]
+    # Any roll-call answer, safe among them, stands against Report and Ignore
+    # (v1.12.55).
+    assert "safe" in args[3]
+    assert (
+        "response::text = any($4::text[]) and not excluded.response::text = any($4::text[]) "
+        "then public.neighborhood_notifications.response"
+    ) in query
     assert "then public.neighborhood_notifications.responded_at" in query
 
 

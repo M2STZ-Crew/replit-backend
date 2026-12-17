@@ -5,12 +5,19 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
+from asyncpg import Record
 from fastapi import APIRouter, Request
 
 from app.api.deps import CurrentUser, DatabaseDep, StaffUser
-from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+)
 from app.core.logging import get_logger
 from app.db.session import Database
+from app.realtime.events import broadcast_roll_call
 from app.schemas.area import (
     AreaAgenciesResponse,
     AreaDetail,
@@ -20,11 +27,18 @@ from app.schemas.area import (
 )
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.common import MessageResponse
+from app.schemas.roll_call import (
+    FIRE_OUT_RADIUS_M,
+    FIRE_OUT_WINDOW_MINUTES,
+    FireOutVoteRequest,
+    FireOutVoteState,
+)
 from app.schemas.tracking import TrackingSnapshot
 from app.services import alarm_status
 from app.services.access import DECIDE_OVERLAPS, admin_access
 from app.services.audit import record_audit
 from app.services.clustering import recompute_area
+from app.services.geo import haversine_m
 from app.services.incident import active_area_sql, assert_transition, requested_sql
 from app.services.map_feed import AREA_SUMMARY_COLS, publish_area_change
 from app.services.practice import is_same_kind, same_world_sql
@@ -125,6 +139,98 @@ async def get_area(area_id: UUID, user: CurrentUser, db: DatabaseDep) -> AreaDet
     data = dict(area)
     data["reports"] = [dict(r) for r in reports]
     return AreaDetail.model_validate(data)
+
+
+async def _fire_out_row(db: Database, area_id: UUID, user: AuthenticatedUser) -> Record:
+    """The fire's status and place, the caller's vote and the recent votes."""
+    row = await db.fetchrow(
+        f"""
+        select a.status::text as status, a.centroid_lat, a.centroid_lng, a.arrived_at,
+               (select v.voted_at from public.fire_out_votes v
+                 where v.area_id = a.id and v.user_id = $2) as voted_at,
+               (select count(*) from public.fire_out_votes v
+                 where v.area_id = a.id
+                   and v.voted_at > now() - make_interval(mins => $3::int)) as votes
+        from public.areas a
+        where a.id = $1 and {same_world_sql(user.is_practice, "a")}
+        """,
+        area_id,
+        user.id,
+        FIRE_OUT_WINDOW_MINUTES,
+    )
+    if row is None:
+        raise NotFoundError("Area not found.")
+    return row
+
+
+def _fire_out_state(row: Record, user: AuthenticatedUser) -> FireOutVoteState:
+    return FireOutVoteState(
+        open=row["status"] == "arrived" and user.role == "general_user",
+        voted_at=row["voted_at"],
+        votes=row["votes"] or 0,
+        arrived_at=row["arrived_at"],
+    )
+
+
+@router.get(
+    "/{area_id}/fire-out-vote",
+    response_model=FireOutVoteState,
+    summary="Whether I may say the fire looks out",
+)
+async def my_fire_out_vote(
+    area_id: UUID, user: CurrentUser, db: DatabaseDep
+) -> FireOutVoteState:
+    """Open while responders are on scene, for residents (v1.12.55; Figma
+    CIT-22). The app offers it when its own location is within 100 m."""
+    return _fire_out_state(await _fire_out_row(db, area_id, user), user)
+
+
+@router.post(
+    "/{area_id}/fire-out-vote",
+    response_model=FireOutVoteState,
+    summary="Say the fire looks out",
+)
+async def vote_fire_out(
+    area_id: UUID, payload: FireOutVoteRequest, user: CurrentUser, db: DatabaseDep
+) -> FireOutVoteState:
+    """A resident within 100 m says the fire looks out, once responders are on
+    scene (v1.12.55; Figma CIT-22). One vote each: voting again changes
+    nothing. It is a signal on the team's screen; the Captain still decides."""
+    if user.role != "general_user":
+        raise ForbiddenError(
+            "Residents near the fire say this; the team marks fire out itself.",
+            error_code="not_a_resident",
+        )
+    row = await _fire_out_row(db, area_id, user)
+    if row["status"] != "arrived":
+        raise ConflictError(
+            "You can say this once responders are on scene.", error_code="not_on_scene"
+        )
+    lat, lng = row["centroid_lat"], row["centroid_lng"]
+    if (
+        lat is None
+        or lng is None
+        or haversine_m(payload.lat, payload.lng, lat, lng) > FIRE_OUT_RADIUS_M
+    ):
+        raise ForbiddenError(
+            f"Only residents within {FIRE_OUT_RADIUS_M} m of the fire can say this.",
+            error_code="too_far",
+        )
+    await db.execute(
+        """
+        insert into public.fire_out_votes (area_id, user_id, lat, lng, accuracy_m)
+        values ($1, $2, $3, $4, $5)
+        on conflict (area_id, user_id) do nothing
+        """,
+        area_id,
+        user.id,
+        payload.lat,
+        payload.lng,
+        payload.accuracy_m,
+    )
+    await broadcast_roll_call(area_id)
+    log.info("fire_out_vote_recorded", area_id=str(area_id), user_id=str(user.id))
+    return _fire_out_state(await _fire_out_row(db, area_id, user), user)
 
 
 @router.post(

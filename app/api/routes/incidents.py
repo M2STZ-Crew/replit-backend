@@ -61,6 +61,8 @@ from app.schemas.incident import (
     ResponderLocationItem,
     SelfDispatchRequest,
 )
+from app.schemas.notification import ROLL_CALL_ANSWERS
+from app.schemas.roll_call import FIRE_OUT_WINDOW_MINUTES, HelpRequestItem, RollCall
 from app.schemas.statistics import IncidentStatistics, StatisticsScope
 from app.services import alarm_status, fire_broadcast, report_strikes
 from app.services.access import ACKNOWLEDGE, acting_agency, admin_access
@@ -83,6 +85,7 @@ from app.services.incident import (
     assert_transition,
     can_respond,
     is_coordinator,
+    org_is_going,
     record_responder_location,
     visible_agencies,
 )
@@ -1468,3 +1471,75 @@ async def list_responder_locations(
         own_org,
     )
     return [ResponderLocationItem.model_validate(dict(r)) for r in rows]
+
+
+@router.get(
+    "/{incident_id}/roll-call",
+    response_model=RollCall,
+    summary="The safety roll call and fire-out votes",
+)
+async def get_roll_call(incident_id: UUID, user: StaffUser, db: DatabaseDep) -> RollCall:
+    """What residents within 100 m said (v1.12.55; Figma C11c, C11d).
+
+    Anyone who can see the incident reads the counts and the fire-out votes.
+    Who asked for help, where and their number are for the team going to the
+    fire: its Coordinator and units (answered "Coordinator and units on
+    scene"). A resident who asked and then said something else of themselves
+    is no longer listed.
+    """
+    await _load_status(db, incident_id, user)
+    await _assert_visible(db, incident_id, user)
+    counts = await db.fetchrow(
+        """
+        select count(*) filter (where n.response::text = 'safe') as safe,
+               count(*) filter (where n.response::text = 'need_help') as need_help,
+               count(*) filter (where n.response::text = 'not_in_area') as not_in_area,
+               max(n.responded_at) filter (
+                   where n.response::text = any($2::text[])) as updated_at
+        from public.neighborhood_notifications n
+        where n.area_id = $1
+        """,
+        incident_id,
+        list(ROLL_CALL_ANSWERS),
+    )
+    votes = await db.fetchrow(
+        """
+        select count(*) filter (
+                   where v.voted_at > now() - make_interval(mins => $2::int)) as recent,
+               max(v.voted_at) as last_at
+        from public.fire_out_votes v
+        where v.area_id = $1
+        """,
+        incident_id,
+        FIRE_OUT_WINDOW_MINUTES,
+    )
+    going = await org_is_going(db, incident_id, user)
+    help_items: list[HelpRequestItem] = []
+    if going:
+        rows = await db.fetch(
+            """
+            select h.user_id,
+                   coalesce(nullif(trim(u.full_name), ''), 'A resident') as name,
+                   coalesce(nullif(trim(u.phone), ''), nullif(trim(u.mobile), '')) as phone,
+                   h.lat, h.lng, h.accuracy_m, h.raised_at
+            from public.help_requests h
+            join public.neighborhood_notifications n
+              on n.area_id = h.area_id and n.user_id = h.user_id
+            join public.users u on u.id = h.user_id
+            where h.area_id = $1 and n.response::text = 'need_help'
+            order by h.raised_at desc
+            """,
+            incident_id,
+        )
+        help_items = [HelpRequestItem.model_validate(dict(r)) for r in rows]
+    return RollCall(
+        safe=(counts or {}).get("safe") or 0,
+        need_help=(counts or {}).get("need_help") or 0,
+        not_in_area=(counts or {}).get("not_in_area") or 0,
+        updated_at=(counts or {}).get("updated_at"),
+        help_visible=going,
+        help=help_items,
+        fire_out_votes=(votes or {}).get("recent") or 0,
+        fire_out_window_minutes=FIRE_OUT_WINDOW_MINUTES,
+        fire_out_last_at=(votes or {}).get("last_at"),
+    )

@@ -196,7 +196,7 @@ export default function Register() {
       <div className="lg-panel rg-panel">
         <form className="lg-form rg-form" onSubmit={onSubmit} noValidate>
           <div className="lg-head">
-            <span className="lg-kicker">{t('Join RepLiT · Pasay City')}</span>
+            <span className="lg-kicker">{t('Join RepLiT · Metro Manila')}</span>
             <h2 className="lg-title">{t('Request to join as an organization')}</h2>
             <p className="lg-sub">{t('Tell us who you are and what you bring to a fire. No account is needed to apply. If an admin accepts you, we email your sign-in.')}</p>
           </div>

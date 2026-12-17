@@ -11,7 +11,7 @@
 
   var TEXT = {
     en: {
-      brandSub: 'For residents of Barangay 76',
+      brandSub: 'For residents of Metro Manila',
       kicker: 'For residents',
       title: 'Delete your RepLiT account',
       lede: 'Your account is frozen for 30 days first. In those 30 days you can still restore it; after them it is deleted for good.',
@@ -23,7 +23,7 @@
       step3Title: 'After 30 days',
       step3: 'Your sign-in and profile (name, email, mobile number, birthday, gender, language and last location), your alerts and any National ID photos are deleted for good.',
       step4Title: 'What stays',
-      step4: "The reports you sent stay in the barangay's incident records, without your name.",
+      step4: "The reports you sent stay in RepLiT's incident records, without your name.",
       staffNote: "Staff accounts (coordinators and responders) are removed by their organization's administrator.",
       deleteHeading: 'Delete my account',
       email: 'Email',
@@ -52,7 +52,7 @@
       privacyLink: 'Privacy policy'
     },
     tl: {
-      brandSub: 'Para sa mga residente ng Barangay 76',
+      brandSub: 'Para sa mga residente ng Metro Manila',
       kicker: 'Para sa mga residente',
       title: 'Burahin ang RepLiT account mo',
       lede: 'Ifi-freeze muna ang account mo nang 30 araw. Sa loob ng 30 araw na iyon, puwede mo pa itong ibalik; pagkatapos noon, buburahin na ito nang tuluyan.',
@@ -64,7 +64,7 @@
       step3Title: 'Pagkalipas ng 30 araw',
       step3: 'Buburahin nang tuluyan ang sign-in at profile mo (pangalan, email, mobile number, kaarawan, kasarian, wika at huling lokasyon), ang mga alerto mo at anumang litrato ng National ID.',
       step4Title: 'Ano ang mananatili',
-      step4: 'Mananatili sa talaan ng mga insidente ng barangay ang mga report na ipinadala mo, pero wala na ang pangalan mo.',
+      step4: 'Mananatili sa talaan ng mga insidente ng RepLiT ang mga report na ipinadala mo, pero wala na ang pangalan mo.',
       staffNote: 'Ang mga staff account (coordinator at responder) ay binubura ng administrator ng organisasyon nila.',
       deleteHeading: 'Burahin ang account ko',
       email: 'Email',

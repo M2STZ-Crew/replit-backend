@@ -36,7 +36,7 @@ from html import escape
 # images blocked, its empty alt text leaves the wordmark beside it to read.
 LOGO_URL = "https://reportwhatslit.vercel.app/assets/logo-mark.png"
 
-TAGLINE = "Pasay City's fire reporting and response network"
+TAGLINE = "Metro Manila's fire reporting and response network"
 
 _FONT = "Inter,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 _PAGE = "#F3F1EE"

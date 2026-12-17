@@ -95,3 +95,12 @@ async def broadcast_responder_location(
             **location,
         },
     )
+
+async def broadcast_roll_call(incident_id: UUID) -> None:
+    """Tell screens watching an incident that its roll call or fire-out votes
+    changed (v1.12.55), so they read GET /incidents/{id}/roll-call again. It
+    carries no names or places: who may see those is that endpoint's to say."""
+    await manager.broadcast(
+        f"incident:{incident_id}",
+        {"type": "roll_call", "incident_id": str(incident_id)},
+    )

@@ -1,13 +1,16 @@
 """Neighborhood notification response endpoint (Phase 8, Section 3.5).
 
 Lets a user record their Report/Ignore reply to a 100 m crowdsourced alert, or
-say they are safe (PRD v14 §4.2, §4.11). Recording any response stops further
-alerts for that (area, user): the worker in ``app.workers.neighborhood`` excludes
-recipients whose ``response`` is set.
+answer its roll call (PRD v14 §4.2, §4.11, §17; Figma CIT-10B-D). Recording any
+response stops further alerts for that (area, user): the worker in
+``app.workers.neighborhood`` excludes recipients whose ``response`` is set.
 
-"I am safe" is for a resident the alert reached, while the Area is live, and
-only ever from them saying so. It stands once given: a later Report or Ignore
-does not take it back, and giving it twice changes nothing.
+The roll call (I am safe, I need help, Not in the area) is for a resident the
+alert reached, while the Area is live, and only ever from them saying so. An
+answer stands once given: a later Report or Ignore does not take it back, and
+only another roll-call answer replaces it. "I need help" keeps where the phone
+was in ``help_requests`` and tells the team going to the fire (v1.12.55): its
+Coordinator and units see who asked, where, and their number.
 """
 
 from __future__ import annotations
@@ -19,17 +22,21 @@ from asyncpg import Record
 from fastapi import APIRouter
 
 from app.api.deps import CurrentUser, DatabaseDep
+from app.core.config import get_settings
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.core.logging import get_logger
 from app.db.session import Database
+from app.realtime.events import broadcast_roll_call
 from app.schemas.common import MessageResponse
 from app.schemas.notification import (
+    ROLL_CALL_ANSWERS,
     AlertAnswer,
     NotificationItem,
     NotificationRespondRequest,
     UnreadCount,
 )
 from app.services.incident import OFF_FEED_STATUSES
+from app.services.incident_notify import notify_help_requested
 
 log = get_logger(__name__)
 
@@ -55,6 +62,57 @@ async def _alert_state(db: Database, area_id: UUID, user_id: UUID) -> Record:
     if row is None:
         raise NotFoundError("Area not found.")
     return row
+
+
+def _may_answer_roll_call(state: Record) -> bool:
+    """The alert reached them, the Area is live, and they have not answered."""
+    return (
+        state["alerts_sent"] > 0
+        and state["status"] not in OFF_FEED_STATUSES
+        and state["response"] not in ROLL_CALL_ANSWERS
+    )
+
+
+async def _record_help(
+    db: Database, payload: NotificationRespondRequest, user_id: UUID
+) -> None:
+    """Keep where the resident is: the phone's own fix when it sent one, else
+    the last location it sent if that is recent (the alert's own rule), else
+    unknown. Asking again moves the pin and the time."""
+    lat, lng, accuracy = payload.lat, payload.lng, payload.accuracy_m
+    if lat is None or lng is None:
+        last = await db.fetchrow(
+            """
+            select extensions.ST_Y(u.location::extensions.geometry) as lat,
+                   extensions.ST_X(u.location::extensions.geometry) as lng
+            from public.users u
+            where u.id = $1
+              and u.location is not null
+              and u.location_updated_at > now() - make_interval(mins => $2::int)
+            """,
+            user_id,
+            get_settings().neighborhood_location_max_age_minutes,
+        )
+        lat, lng, accuracy = (
+            (last["lat"], last["lng"], None) if last else (None, None, None)
+        )
+    await db.execute(
+        """
+        insert into public.help_requests
+            (area_id, user_id, lat, lng, accuracy_m, raised_at)
+        values ($1, $2, $3, $4, $5, now())
+        on conflict (area_id, user_id) do update
+           set lat = excluded.lat,
+               lng = excluded.lng,
+               accuracy_m = excluded.accuracy_m,
+               raised_at = excluded.raised_at
+        """,
+        payload.area_id,
+        user_id,
+        lat,
+        lng,
+        accuracy,
+    )
 
 
 @router.get("", response_model=list[NotificationItem], summary="List my notifications")
@@ -128,23 +186,21 @@ async def mark_read(
 async def my_alert_answer(
     area_id: UUID, user: CurrentUser, db: DatabaseDep
 ) -> AlertAnswer:
-    """What the caller answered, and whether they may still say they are safe."""
+    """What the caller answered, and which roll-call answers they may still give."""
     state = await _alert_state(db, area_id, user.id)
+    may_answer = _may_answer_roll_call(state)
     return AlertAnswer(
         response=state["response"],
         responded_at=state["responded_at"],
-        can_say_safe=(
-            state["alerts_sent"] > 0
-            and state["status"] not in OFF_FEED_STATUSES
-            and state["response"] != "safe"
-        ),
+        can_say_safe=may_answer,
+        choices=list(ROLL_CALL_ANSWERS) if may_answer else [],
     )
 
 
 @router.post(
     "/respond",
     response_model=MessageResponse,
-    summary="Respond to a neighborhood alert (Report/Ignore/Safe)",
+    summary="Respond to a neighborhood alert (Report/Ignore, or the roll call)",
 )
 async def respond_to_alert(
     payload: NotificationRespondRequest, user: CurrentUser, db: DatabaseDep
@@ -154,18 +210,21 @@ async def respond_to_alert(
     Upserts ``neighborhood_notifications`` on the ``(area_id, user_id)`` unique key,
     so Report and Ignore are accepted whether or not the user was ever alerted (e.g.
     a user who self-reports before a tick reaches them is still opted out of future
-    pushes). ``safe`` is not: it answers an alert, so the alert must have reached
-    them and the fire must still be live.
+    pushes). The roll call is not: it answers an alert, so the alert must have
+    reached them and the fire must still be live.
     """
     state = await _alert_state(db, payload.area_id, user.id)
-    if payload.response == "safe":
+    roll_call = payload.response in ROLL_CALL_ANSWERS
+    if roll_call:
         if state["status"] in OFF_FEED_STATUSES:
             raise ConflictError("This fire is over, so there is nothing to answer.")
         if state["alerts_sent"] <= 0:
             raise ForbiddenError("Only residents alerted about this fire can answer it.")
 
-    # response::text: comparing to the literal would fail on a database that has
-    # not had migration 20261031090100, and Report and Ignore must keep working.
+    # response::text: comparing to the enum's literals would fail on a database
+    # without the migrations that added them, and Report and Ignore must keep
+    # working. A roll-call answer stands against a later Report or Ignore; only
+    # another roll-call answer replaces it.
     await db.execute(
         """
         insert into public.neighborhood_notifications
@@ -173,18 +232,31 @@ async def respond_to_alert(
         values ($1, $2, $3::public.neighborhood_response, now())
         on conflict (area_id, user_id) do update
            set response = case
-                   when public.neighborhood_notifications.response::text = 'safe'
+                   when public.neighborhood_notifications.response::text = any($4::text[])
+                        and not excluded.response::text = any($4::text[])
                    then public.neighborhood_notifications.response
                    else excluded.response end,
                responded_at = case
-                   when public.neighborhood_notifications.response::text = 'safe'
+                   when public.neighborhood_notifications.response::text = any($4::text[])
+                        and not excluded.response::text = any($4::text[])
                    then public.neighborhood_notifications.responded_at
                    else excluded.responded_at end
         """,
         payload.area_id,
         user.id,
         payload.response,
+        list(ROLL_CALL_ANSWERS),
     )
+    if payload.response == "need_help":
+        await _record_help(db, payload, user.id)
+        try:
+            await notify_help_requested(db, payload.area_id)
+        except Exception:
+            # The answer is kept and the team's screens show it; a failed push
+            # must not tell the resident their call for help was lost.
+            log.error("help_request_push_failed", area_id=str(payload.area_id), exc_info=True)
+    if roll_call:
+        await broadcast_roll_call(payload.area_id)
     log.info(
         "neighborhood_response_recorded",
         user_id=str(user.id),
