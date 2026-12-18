@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Download RepLiT for Android</title>
-<meta name="description" content="Download the latest RepLiT Android app and install it step by step.">
+<title>Get RepLiT for Android</title>
+<meta name="description" content="Install RepLiT for Android from Google Play, or download the APK for a phone without Google Play.">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="icon" href="/assets/logo-mark.png">
 <!--
@@ -15,6 +15,12 @@
   "Check for updates" in the app installs — so it never needs editing for a new
   version: the version, date, size, what's new and the download link are all
   the release's own.
+
+  Google Play first (18 December 2026; 14 Dec, "Move them to Play": the page
+  leads with Google Play but keeps the APK). Google Play has RepLiT for
+  everyone, coordinators and responders too, and keeps it up to date; the APK
+  stays for phones without Google Play. The two copies are signed with
+  different keys, so a phone with this page's copy uninstalls it first.
 -->
 <style>
   @font-face {
@@ -138,6 +144,7 @@
   }
   .alert--warn { border-color: var(--warn); background: var(--warn-tint); margin: 20px 0 0; }
   .alert svg { flex: none; margin-top: 1px; }
+  .alert strong { font-weight: 600; color: var(--text); }
   .download {
     display: inline-flex; align-items: center; justify-content: center; gap: 10px;
     min-height: 52px; padding: 0 28px; border-radius: 12px;
@@ -148,6 +155,13 @@
   @media (max-width: 480px) { .download { width: 100%; } }
   .download:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .download[aria-disabled="true"] { opacity: 0.38; pointer-events: none; }
+  /* The APK, second to Google Play: the same button, outlined. */
+  .download--secondary {
+    background: transparent;
+    border: 1px solid var(--line-strong);
+    color: var(--text);
+  }
+  .card-lede { margin: 0 0 20px; color: var(--text-2); font-size: 14px; }
   .note { margin: 12px 0 0; font-size: 12px; color: var(--text-3); }
   .note strong { color: var(--text-2); font-weight: 600; }
   ul.news { margin: 0; padding: 0; list-style: none; }
@@ -177,35 +191,28 @@
 </head>
 <body>
 <main>
-  <h1>Download RepLiT for Android</h1>
-  <p class="lede">Download the Android app and follow the installation steps below.</p>
+  <h1>Get RepLiT for Android</h1>
+  <p class="lede">Install RepLiT from Google Play, or download the APK for a phone without Google Play.</p>
 
-  <section class="card" aria-labelledby="release-title">
+  <section class="card" aria-labelledby="play-title">
     <div class="app">
       <span class="app-icon"><img src="/assets/logo-mark.png" alt="" width="30" height="42"></span>
       <span>
-        <span class="app-name" id="release-title">RepLiT</span><br>
-        <span class="app-sub">Android app</span>
+        <span class="app-name" id="play-title">RepLiT</span><br>
+        <span class="app-sub">On Google Play</span>
       </span>
     </div>
 
-    <dl class="facts" aria-live="polite">
-      <div><dt>Version</dt><dd id="version"><span class="skeleton" aria-hidden="true"></span><span class="sr-only">Loading</span></dd></div>
-      <div><dt>Release date</dt><dd id="released"><span class="skeleton" aria-hidden="true"></span></dd></div>
-      <div><dt>File size</dt><dd id="size"><span class="skeleton" aria-hidden="true"></span></dd></div>
-    </dl>
-
     <p class="alert" role="note">
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <span>RepLiT comes straight from its own release page, not Google Play. The button always gets the newest version, the same one "Check for updates" in the app installs.</span>
+      <span><strong>Got RepLiT from this page before?</strong> Uninstall it first, then install it from Google Play and sign in with the same email and password. Google Play can't install over the copy from this page.</span>
     </p>
 
-    <a class="download" id="download" href="https://github.com/M2STZ-Crew/replit-android/releases/latest" aria-disabled="true">
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span id="download-label">Download latest APK</span>
+    <a class="download" href="https://play.google.com/store/apps/details?id=com.m2stz.replit">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Install from Google Play</span>
     </a>
-    <p class="note" id="status" aria-live="polite">Looking up the newest version…</p>
-    <p class="note">Android only. After downloading, open the APK to begin installation.</p>
+    <p class="note">For residents, coordinators and responders alike. Google Play keeps it up to date.</p>
   </section>
 
   <section class="card" aria-labelledby="news-title">
@@ -213,12 +220,30 @@
     <ul class="news" id="news"><li class="muted">Loading…</li></ul>
   </section>
 
+  <section class="card" aria-labelledby="release-title">
+    <h2 id="release-title">No Google Play on your phone?</h2>
+    <p class="card-lede">Download the APK instead. It updates through "Check for updates" in the app.</p>
+
+    <dl class="facts" aria-live="polite">
+      <div><dt>Version</dt><dd id="version"><span class="skeleton" aria-hidden="true"></span><span class="sr-only">Loading</span></dd></div>
+      <div><dt>Release date</dt><dd id="released"><span class="skeleton" aria-hidden="true"></span></dd></div>
+      <div><dt>File size</dt><dd id="size"><span class="skeleton" aria-hidden="true"></span></dd></div>
+    </dl>
+
+    <a class="download download--secondary" id="download" href="https://github.com/M2STZ-Crew/replit-android/releases/latest" aria-disabled="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span id="download-label">Download the APK</span>
+    </a>
+    <p class="note" id="status" aria-live="polite">Looking up the newest version…</p>
+    <p class="note">Android only. After downloading, open the APK to begin installation.</p>
+  </section>
+
   <section class="card" aria-labelledby="install-title">
-    <h2 id="install-title">How to install</h2>
+    <h2 id="install-title">How to install the APK</h2>
     <ol class="steps">
       <li>
         <span class="step-title">Download the APK</span>
-        <span class="step-body">Tap "Download latest APK" and wait for the file to finish downloading.</span>
+        <span class="step-body">Tap "Download the APK" and wait for the file to finish downloading.</span>
       </li>
       <li>
         <span class="step-title">Open the downloaded file</span>
