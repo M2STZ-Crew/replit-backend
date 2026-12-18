@@ -6,6 +6,27 @@ the mobile app (`replit-android`) carry the same number.
 
 ---
 
+## APK page — 18 December 2026 — Google Play first
+
+Web only (`apk-web/`, `residents-web/`); the server is unchanged, so it keeps
+v1.12.56. Google Play's open testing serves app v1.12.71 to anyone in the
+Philippines since 18 December 2026, coordinators and responders too (14 Dec:
+"Move them to Play").
+
+- **The download page leads with Google Play.** "Install from Google Play"
+  comes first; the APK stays below it for a phone without Google Play, with
+  its version, size, steps and Play Protect note as before.
+- People with the page's copy are told to uninstall it first, then install
+  from Google Play and sign in with the same email and password: the two
+  copies are signed with different keys, so Google Play can't install over it.
+- The residents' site's "Get the Android app" link says the same.
+- With it, the repository variable `PLAY_SWITCH` is now `true` in
+  `replit-android`, and release 1.12.71's `latest.json` says
+  `switch_to_play: true`: APK copies from 1.12.67 on show "RepLiT is now on
+  Google Play" with "Open Google Play" (and "Update without Google Play").
+
+---
+
 ## v1.12.56 — 17 December 2026 — Decline on scene, on-scene requests, Runs
 
 Backend and admin console. Goes with app v1.12.71 (Stage 3: the Figma
