@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from app.api import deps
 from app.api.deps import get_auth_client, get_database
 from app.api.routes import affiliate_standing
+from app.core.exceptions import ExternalServiceError
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.organization import OrganizationSummary
@@ -243,6 +244,54 @@ def test_an_organization_with_incidents_on_record_is_revoked_not_deleted(
     assert r.status_code == 409
     assert r.json()["error"] == "has_incidents"
     assert auth.deleted == [] and not org.deleted
+
+
+async def test_what_its_people_did_for_another_organization_counts() -> None:
+    """v1.12.58: an account takes its dispatches with it, so someone moved here
+    from another team would cost that team part of its record."""
+    asked: list[str] = []
+
+    class Db:
+        async def fetchval(self, query: str, *args: Any) -> int:
+            asked.append(" ".join(query.split()))
+            return 0
+
+    assert await affiliate_standing.incidents_on_record(Db(), uuid4()) == 0
+    for theirs in (
+        "x.user_id in (select id from people)",
+        "d.responder_id in (select id from people)",
+        "p.filed_by in (select id from people)",
+        "p.driver_user_id in (select id from people)",
+        "r.reporter_id in (select id from people)",
+        # Both would refuse the deletion halfway through.
+        "q.requested_by in (select id from people)",
+        "e.pressed_by in (select id from people)",
+        "l.area_id is not null and l.actor_user_id in (select id from people)",
+    ):
+        assert theirs in asked[0]
+
+
+def test_a_deletion_that_stops_halfway_says_how_far_it_got(
+    client: TestClient, audits: list[dict[str, Any]]
+) -> None:
+    org = _Org()
+
+    class _Refuses(_Auth):
+        async def admin_delete_user(self, *, user_id: str) -> None:
+            if self.deleted:
+                # What Supabase answers when the database refuses it: a 500.
+                raise ExternalServiceError("Supabase Auth error: Database error deleting user")
+            await super().admin_delete_user(user_id=user_id)
+
+    auth = _Refuses()
+    _as(_reviewer(), _Db(org), auth)
+    r = _post(
+        client, org, "delete", reason="organization_request",
+        confirm_name="Pasay Fire Volunteers",
+    )
+    assert r.status_code == 502 and r.json()["error"] == "account_delete_failed"
+    assert f"1 of {len(org.members)} accounts were deleted" in r.json()["message"]
+    assert not org.deleted and audits == []
 
 
 def test_delete_removes_every_account_and_the_organization(

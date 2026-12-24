@@ -27,19 +27,20 @@ async def account_deletion_tick() -> None:
     whose email was never confirmed."""
     if not database.is_connected:
         return
+    deleted = 0
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30.0)) as client:
             auth, storage = SupabaseAuthClient(client), SupabaseStorageClient(client)
-            deleted = await purge_due(database, auth, storage)
+            deleted += await purge_due(database, auth, storage)
             # Residents who never confirmed their email (v1.12.38).
             deleted += await purge_unconfirmed(database, auth, storage)
     except Exception:
         log.error("account_deletion_tick_failed", exc_info=True)
-        return
     if deleted:
         log.info("account_deletion_purged", count=deleted)
     # Prank-report strikes past their 12 months, and overturned ones after 30
-    # days (v1.12.41): kept no longer than they are needed.
+    # days (v1.12.41): kept no longer than they are needed, whatever became of
+    # the accounts above.
     try:
         expired = await report_strikes.purge(database)
     except Exception:

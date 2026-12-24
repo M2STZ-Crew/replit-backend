@@ -7,6 +7,39 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.58 — 25 December 2026 — Deleting an account works
+
+Server only; the app and the console are unchanged. Two migrations to apply, in
+this order, **before** this deploys. The first changes no row; the second moves
+the false entries described below. Both are re-runnable.
+
+- **An account can be deleted.** The audit log refuses every change to an
+  entry, and its link to the account asked for one: deleting an account blanked
+  its id on its own entries. So no account the log named could go, and asking
+  for the deletion is itself an entry. No deletion had ever gone through; no
+  resident had asked for one yet.
+  `20261225090000_deleting_accounts_works.sql` makes the id a plain id. The
+  log's lock is as it was, and an entry is now never rewritten at all. Once the
+  account is gone its id leads to no one.
+- **One account that cannot go no longer holds up the rest.** Supabase answers
+  a deletion the database refused with a 500, which ended the hourly run: every
+  account after it waited, and so did the expiry of prank-report strikes. The
+  residents who signed up from 19 November and never confirmed their email are
+  deleted from now on, as v1.12.38 meant.
+- **"Deleted an account" is written once the account is gone**, by System. It
+  was written before each try, so one resident was recorded as deleted every
+  hour from 20 November while still there.
+  `20261225090100_false_deletion_entries.sql` moves those entries to
+  `backup_20261225`, and the log gains one entry that says so.
+- **Deleting an organization is refused when anyone in it is on an incident's
+  record**, also for a team they were moved from: an account takes its
+  dispatches and acknowledgements with it. A deletion that stops halfway says
+  how many accounts went.
+- **A resident's own entries keep no address or device**, as the privacy page
+  says: they stay in the log after the account is gone.
+
+---
+
 ## v1.12.57 — 24 December 2026 — The Admin console follows the new design; requests between organizations, AFK, the six-part CIAR
 
 Backend and admin console. Goes with app v2.0.2 (Stage 4 of the Figma
