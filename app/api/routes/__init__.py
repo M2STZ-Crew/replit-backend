@@ -16,6 +16,7 @@ from app.api.routes import (
     areas,
     audit,
     auth,
+    ciar,
     devices,
     equipment,
     field_requests,
@@ -57,6 +58,7 @@ api_router.include_router(notifications.router)
 api_router.include_router(incidents.router)
 api_router.include_router(field_requests.router)
 api_router.include_router(post_incident_reports.router)
+api_router.include_router(ciar.router)
 api_router.include_router(ws.router)
 api_router.include_router(ai.router)
 api_router.include_router(ai.summaries_router)

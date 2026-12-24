@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api } from '../api/client.js';
+import { useAuth } from '../auth.jsx';
+import AwayNotice from '../components/AwayNotice.jsx';
 import { useConsole } from '../components/ConsoleShell.jsx';
 import IncidentDetail from '../components/incidents/IncidentDetail.jsx';
 import IncidentTable from '../components/incidents/IncidentTable.jsx';
@@ -8,10 +10,14 @@ import OverlapReview from '../components/incidents/OverlapReview.jsx';
 import AlarmEscalationDialog from '../components/requests/AlarmEscalationDialog.jsx';
 import { EmptyState, PageHeader, Pager, Select, StatePanel, usePager } from '../components/ui/index.js';
 import { useLiveFeed, useSurfaceVisit } from '../live/LiveFeed.jsx';
+import { useIncidentChannel, useLiveEvents } from '../live/socket.js';
 import { acknowledgedByUs, actsOn, splitsIncidents, yourOrg } from '../lib/access.js';
 import { degrees, fireAt, knownAddress, fireName } from '../lib/place.js';
+import { requestItems } from '../lib/requests.js';
 import { t as tr } from '../i18n/i18n.jsx';
 import SearchBox from '../components/ui/SearchBox.jsx';
+import BackButton from '../components/ui/BackButton.jsx';
+import Mark from '../components/ui/Mark.jsx';
 
 /* Incidents (REPLIT (MAIN) 10 · A22 865:2061, A23–A28, A80–A82, A84).
  *
@@ -41,6 +47,10 @@ const CONFIDENCE = [
   { key: 'medium', get label() { return tr('Medium'); } },
   { key: 'low', get label() { return tr('Low'); } },
 ];
+// A water, equipment or backup request on the open incident, answered or not.
+const EVERY_REQUEST = ['sent', 'acknowledged', 'accepted', 'declined', 'done', 'cancelled'];
+const REREAD_MS = 30_000;
+
 // Report due is another list's, read when it is picked: nothing to test here.
 function hasStatus(access, inc, key) {
   if (key === 'all' || key === 'post_incident_report') return true;
@@ -48,9 +58,10 @@ function hasStatus(access, inc, key) {
   return inc.status === key;
 }
 
-export default function IncidentDesk({ focusId = null, initialTab = null }) {
+export default function IncidentDesk({ focusId = null, initialTab = null, onOpenRequest = null, onOpenReport = null }) {
   const { incidents: live, loaded, failed, loadedAt, refresh: refreshFeed, acknowledge } = useLiveFeed();
   const { org, console: access } = useConsole();
+  const me = useAuth()?.user ?? null;
   const lastViewed = useSurfaceVisit('incidents');
   const split = splitsIncidents(access);
   const orgStatus = split ? (inc) => yourOrg(access, inc) : null;
@@ -73,7 +84,8 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
   const [detailState, setDetailState] = useState('idle');
   const [evidence, setEvidence] = useState([]);
   const [dispatches, setDispatches] = useState([]);
-  const [requests, setRequests] = useState([]);
+  const [requests, setRequests] = useState({ alarms: [], fields: [] });
+  const [rollCall, setRollCall] = useState(null);
   const [reports, setReports] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -150,6 +162,37 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
       : source.filter((inc) => matches(inc, c.key) && hasStatus(access, inc, statusKey)).length,
   }));
 
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
+  // What moves while the incident itself stays as it is: the requests for help
+  // on it, and what the residents around it answered (A26).
+  const loadAside = useCallback(async (id) => {
+    const summary = liveRef.current.find((i) => i.id === id);
+    const routed = !summary || actsOn(accessRef.current, summary);
+    const [alarms, fields, answers] = await Promise.all([
+      api.alarmRequests().catch(() => null),
+      routed ? api.fieldRequests(EVERY_REQUEST, { areaId: id }).catch(() => null) : null,
+      routed ? api.rollCall(id).catch(() => null) : null,
+    ]);
+    if (selectedRef.current !== id) return;
+    // One that couldn't be read leaves what was there.
+    setRequests((was) => ({
+      alarms: Array.isArray(alarms) ? alarms.filter((row) => row.area_id === id) : was.alarms,
+      fields: Array.isArray(fields) ? fields : was.fields,
+    }));
+    setRollCall((was) => answers ?? was);
+  }, []);
+  useIncidentChannel(selectedId);
+  useLiveEvents(
+    () => { if (selectedRef.current) loadAside(selectedRef.current); },
+    'roll_call', 'field_request', 'alarm_request',
+  );
+  useEffect(() => {
+    if (!selectedId) return undefined;
+    const timer = setInterval(() => { if (!document.hidden) loadAside(selectedId); }, REREAD_MS);
+    return () => clearInterval(timer);
+  }, [selectedId, loadAside]);
+
   const loadDetail = useCallback(async (id) => {
     if (!id) { setDetail(null); setDetailState('idle'); return; }
     setDetailState((s) => (s === 'ready' ? 'ready' : 'loading'));
@@ -158,16 +201,15 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
       // Area routed elsewhere is opened without it.
       const summary = liveRef.current.find((i) => i.id === id);
       const routed = !summary || actsOn(accessRef.current, summary);
-      const [d, r, x, q] = await Promise.all([
+      const [d, r, x] = await Promise.all([
         api.incident(id),
         routed ? api.incidentReports(id).catch(() => []) : Promise.resolve([]),
         api.incidentDispatches(id).catch(() => []),
-        api.alarmRequests().catch(() => []),
+        loadAside(id),
       ]);
       setDetail(d);
       setEvidence(Array.isArray(r) ? [...r].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)) : []);
       setDispatches(Array.isArray(x) ? x : []);
-      setRequests(Array.isArray(q) ? q.filter((row) => row.area_id === id) : []);
       // One per responding team. An API from before that returns a single one.
       setReports(d?.has_post_incident_report
         ? await api.postIncidentReports(id)
@@ -178,11 +220,13 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
       setDetailState('error');
       setError(e.message || tr('This incident could not be loaded.'));
     }
-  }, []);
+  }, [loadAside]);
 
   useEffect(() => {
     setError(null);
     setConfirming(false);
+    setRequests({ alarms: [], fields: [] });
+    setRollCall(null);
     loadDetail(selectedId);
   }, [selectedId, loadDetail]);
 
@@ -250,7 +294,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
     if (detailState === 'error' && !detail) {
       return (
         <div className="rpl-page">
-          <button type="button" className="rpl-text-button rpl-back" onClick={() => setSelectedId(null)}>{tr('← All incidents')}</button>
+          <BackButton onClick={() => setSelectedId(null)}>{tr('All incidents')}</BackButton>
           <StatePanel kind="error" title={tr('This incident couldn’t load')} description={error} onRetry={() => loadDetail(selectedId)} />
         </div>
       );
@@ -264,7 +308,10 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
           detail={detail}
           evidence={evidence}
           dispatches={dispatches}
-          requests={requests}
+          requests={requestItems(access, me, requests)}
+          rollCall={rollCall}
+          onOpenRequest={onOpenRequest}
+          onOpenReport={onOpenReport}
           reports={reports}
           busy={busy}
           error={error}
@@ -294,7 +341,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
         />
         {notice && (
           <div className="rpl-toast" role="status">
-            <span aria-hidden="true">✓</span>
+            <Mark name="check" />
             {notice}
           </div>
         )}
@@ -321,6 +368,8 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
           : tr('Every active incident in Metro Manila. Open one to see it in full and acknowledge it.')}
       />
 
+      <AwayNotice incidents={live} />
+
       {overlaps.map((o) => (
         <div className="rpl-overlap-alert" key={o.id} role="status">
           <span className="rpl-overlap-alert-mark" aria-hidden="true">!</span>
@@ -334,7 +383,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
 
       {notice && (
         <div className="rpl-toast" role="status">
-          <span aria-hidden="true">✓</span>
+          <Mark name="check" />
           {notice}
         </div>
       )}
@@ -394,7 +443,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null }) {
           title={tab === 'closed' ? tr('Nothing closed yet') : tab === 'routed' ? tr('Nothing routed to you') : tr('No active incidents in Metro Manila')}
         >
           {tab === 'closed'
-            ? tr('An incident lands here once its post-incident report is filed.')
+            ? tr('An incident lands here once its reports are in and its CIAR is attached.')
             : tab === 'routed'
               ? tr('An incident that asks for your agency appears here, with its sound. Every other one is under All active.')
               : tr('New reports appear here with a sound. Closed incidents are under Closed.')}

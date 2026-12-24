@@ -4,6 +4,7 @@ import { riskRadius } from './markers.js';
 import { distanceText, fireName, mapsLink, metresBetween } from '../../lib/place.js';
 import { WATER_STATUS, checkedOf, waterStatusOf, when } from '../../lib/water.js';
 import { t } from '../../i18n/i18n.jsx';
+import Mark from '../ui/Mark.jsx';
 
 /* A place on the live map, opened by a click (v1.12.47; 20 Nov 2026: "in the
  * admin map, make evacuation, hydrants, and things are interactable";
@@ -90,7 +91,7 @@ function factsOf(kind, row) {
         ? t('{count} people', { count: Number(row.capacity).toLocaleString('en-PH') })
         : t('Not recorded'));
       add(t('Contact'), row.contact_info || t('Not recorded'));
-      if (row.outside_pasay) add(t('City'), t('{city}, outside Pasay', { city: row.city || '—' }));
+      if (row.city) add(t('City'), row.city);
       break;
     case 'risk': {
       const level = RISK[row.risk_level];
@@ -142,7 +143,7 @@ export default function PointDetail({ kind, row, incidents, onClose, onOpenIncid
           <h2 className="rpl-detail-title" id="rpl-point-title">{titleOf(kind, row)}</h2>
         </div>
         <button type="button" className="rpl-icon-button" onClick={onClose} aria-label={t('Close details')}>
-          <span aria-hidden="true">✕</span>
+          <Mark name="close" />
         </button>
       </div>
       <PointFacts kind={kind} row={row} incidents={incidents} onOpenIncident={onOpenIncident} />

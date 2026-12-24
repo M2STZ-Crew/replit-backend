@@ -5,13 +5,20 @@
  * the shell's and the redesigned pages'. */
 
 /* ── Pages ────────────────────────────────────────────────────────────── */
-.rpl-scroll { position: relative; padding: 32px; }
+/* The scrollbar lies in the page's right margin (lib/scrollbar.js), so a
+   page is as wide as the design draws it at every window. */
+.rpl-scroll {
+  --page-edge: 32px;
+  position: relative;
+  padding: var(--page-edge);
+  padding-right: max(8px, calc(var(--page-edge) - var(--scrollbar, 0px)));
+}
 /* The containing block for absolutely placed pieces inside a page (the
  * screen-reader-only labels in table rows), so they scroll and clip with it
  * instead of stretching the document. */
 .rpl-content { position: relative; }
-@media (max-width: 1279px) { .rpl-scroll { padding: 24px; } }
-@media (max-width: 899px) { .rpl-scroll { padding: 16px; } }
+@media (max-width: 1279px) { .rpl-scroll { --page-edge: 24px; } }
+@media (max-width: 899px) { .rpl-scroll { --page-edge: 16px; } }
 .rpl-scroll.db-scroll-flush { padding: 0; }
 
 .rpl-page,
@@ -768,9 +775,10 @@
 .rpl-alert--warn { border-color: var(--warn); background: var(--warn-tint); }
 .rpl-alert-mark { width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: var(--text); font-weight: 900; }
 .rpl-alert-text { flex: 1; min-width: 0; }
-.rpl-alert-text p { margin: 0; }
+.rpl-alert p { margin: 0; }
+.rpl-alert p + .rpl-alert-body { margin-top: 2px; }
 .rpl-alert-title { color: var(--text); font-size: 13px; font-weight: 800; letter-spacing: -0.2px; }
-.rpl-alert-body { margin-top: 2px !important; color: var(--text-2); font-size: 13px; line-height: 18px; }
+.rpl-alert-body { color: var(--text-2); font-size: 13px; line-height: 18px; }
 .rpl-alert .rpl-text-button { margin-left: -4px; }
 .web-table-wrap.is-stale tbody { opacity: 0.55; }
 
@@ -850,7 +858,6 @@
 .rpl-strike-actions .rpl-field-help { flex: 1 1 100%; margin: 0; text-align: right; }
 .rpl-evidence-strike { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 .rpl-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; font-size: 14px; line-height: 20px; color: var(--text); cursor: pointer; }
-.rpl-check input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; accent-color: var(--accent); }
 @media (max-width: 767px) {
   .rpl-strike { padding: 14px 16px; }
   .rpl-strike-actions { justify-content: stretch; }

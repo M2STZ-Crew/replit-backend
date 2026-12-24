@@ -2,10 +2,11 @@ import { useState } from 'react';
 
 import { api } from '../../api/client.js';
 import { PERM, acknowledgedByUs, actsOn, can, routedWord } from '../../lib/access.js';
-import { AGENCY_LABEL, FIRE_TYPE, OFF_FEED, alarmLabel, statusOf } from '../../lib/status.js';
+import { AGENCY_LABEL, OFF_FEED, alarmLabel, fireTypeText, statusLabel } from '../../lib/status.js';
 import { nextStep, stepText } from '../../lib/strikes.js';
+import AwayNotice from '../AwayNotice.jsx';
 import Place from '../Place.jsx';
-import { ConfirmDialog, StatusChip } from '../ui/index.js';
+import { ConfirmDialog, Icon, StatusChip } from '../ui/index.js';
 import ZoomablePhoto from '../ui/ZoomablePhoto.jsx';
 import AreaMap from './AreaMap.jsx';
 import { agenciesOf, confidenceOf } from './IncidentTable.jsx';
@@ -13,8 +14,11 @@ import LifecycleChip from './LifecycleChip.jsx';
 import LifecycleProgress from './LifecycleProgress.jsx';
 import { t } from '../../i18n/i18n.jsx';
 import { fireAt, fireName } from '../../lib/place.js';
+import { itemIcon, itemTitle, requestState, senderOf } from '../../lib/requests.js';
 import FireCodesPanel, { codeEntries } from './FireCodesPanel.jsx';
 import { AlarmStatusBanner } from './AlarmStatus.jsx';
+import BackButton from '../ui/BackButton.jsx';
+import Mark from '../ui/Mark.jsx';
 
 /* One Area, in full (REPLIT (MAIN) 10 · A23 867:2193, A24 867:2419, A24b
  * 867:2662, A25 867:2909, A26 868:2888): the map and its progress with the
@@ -26,10 +30,12 @@ import { AlarmStatusBanner } from './AlarmStatus.jsx';
  * routed elsewhere, view only (A25), without the reporters' details. A Fire
  * Volunteer Admin may ask BFP to raise the alarm on scene (A45).
  *
+ * On scene it also shows what the residents within 100 m answered, as counts
+ * alone, and every request for help on this fire (A26).
+ *
  * What is drawn is what the server returns, with the street looked up by
  * the console beside the degrees (components/Place.jsx) until the server
- * stores it. Left out until it serves them: the fire type, the safety roll
- * call and help alerts (A26), and Admin-to-Admin water and backup requests. */
+ * stores it. */
 
 const CLOCK = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 const CLOCK_S = new Intl.DateTimeFormat('en-PH', {
@@ -42,7 +48,7 @@ const clockS = (iso) => (iso ? CLOCK_S.format(new Date(iso)) : '—');
 const ON_SCENE = ['en_route', 'arrived'];
 
 /* What happened, newest first, from the timestamps the Area carries. */
-function timelineOf(d, evidence) {
+function timelineOf(d, evidence, rollCall) {
   const items = [];
   const push = (at, title, sub, tone) => at && items.push({ at, title, sub, tone });
   push(d.reported_at, t('Incident created'), <>{t('First report,')}{' '}<Place lat={d.centroid_lat} lng={d.centroid_lng} /></>, 'live');
@@ -76,42 +82,23 @@ function timelineOf(d, evidence) {
     'live',
   );
   push(d.under_control_at, t('Under control'), [d.under_control_by_name, d.under_control_by_org].filter(Boolean).join(' · ') || null, 'ok');
-  push(d.fire_type_set_at, t('Fire type: {label}', { label: fireTypeOf(d) }), d.fire_type_org_name || t('The fire team on scene'), 'live');
+  push(d.fire_type_set_at, t('Fire type: {label}', { label: fireTypeText(d) }), d.fire_type_org_name || t('The fire team on scene'), 'live');
   push(d.resolved_at, t('Fire out'), d.resolved_by_name ? t('Marked by {resolved_by_name}', { resolved_by_name: d.resolved_by_name }) : t('Marked on scene'), 'ok');
+  const votes = rollCall?.fire_out_votes ?? 0;
+  push(
+    votes > 0 && rollCall.fire_out_last_at,
+    t('Residents say the fire looks out'),
+    votes === 1
+      ? t('{count} vote within 100 m in {minutes} minutes — the Coordinator decides', { count: votes, minutes: rollCall.fire_out_window_minutes })
+      : t('{count} votes within 100 m in {minutes} minutes — the Coordinator decides', { count: votes, minutes: rollCall.fire_out_window_minutes }),
+    'info',
+  );
   push(d.closed_at, t('Closed'), t('Post-incident report filed'), 'neutral');
   push(d.rejected_at, t('Rejected'), d.rejection_reason || (d.rejected_by_name ? t('By {rejected_by_name}', { rejected_by_name: d.rejected_by_name }) : ''), 'neutral');
   push(d.merged_at, t('Merged'), d.merged_by_name ? t('By {merged_by_name}', { merged_by_name: d.merged_by_name }) : t('Into another incident'), 'neutral');
   // Every fire code pressed on it (v1.12.46).
   codeEntries(d).forEach((c) => push(c.at, c.title, c.sub, c.tone));
   return items.sort((a, b) => new Date(b.at) - new Date(a.at));
-}
-
-/* What is burning, as the first fire team on scene said (v1.12.37, 18 Nov
- * 2026: "make all of the user aware in the details of the incident"). The
- * values are the server's (app/services/fire_type.py). */
-const FIRE_SUBTYPE = {
-  get residential() { return t('Residential'); },
-  get commercial() { return t('Commercial'); },
-  get industrial() { return t('Industrial'); },
-  get high_tension_wire() { return t('High-tension wire'); },
-  get transformer() { return t('Transformer'); },
-  get entrance_wire() { return t('Entrance wire'); },
-  get meter() { return t('Meter'); },
-  get motorcycle() { return t('Motorcycle'); },
-  get tricycle() { return t('Tricycle'); },
-  get sedan() { return t('Sedan'); },
-  get suv() { return t('SUV'); },
-  get truck() { return t('Truck'); },
-  get e_bike() { return t('E-bike'); },
-  get e_car() { return t('E-car'); },
-};
-
-/* "Structural — Residential", or null while no fire team has said. */
-function fireTypeOf(d) {
-  if (!d.fire_type) return null;
-  const type = FIRE_TYPE[d.fire_type] ?? d.fire_type;
-  if (!d.fire_subtype) return type;
-  return `${type} — ${FIRE_SUBTYPE[d.fire_subtype] ?? d.fire_subtype.replaceAll('_', ' ')}`;
 }
 
 function Facts({ rows }) {
@@ -152,7 +139,7 @@ function ViewOnly({ d, access, orgName }) {
     <section className="rpl-panel rpl-decision" aria-labelledby="rpl-decision-title">
       <div className="rpl-decision-head">
         <h2 className="rpl-decision-title" id="rpl-decision-title">{orgName}</h2>
-        <LifecycleChip status={d.status} />
+        <LifecycleChip status={d.status} ciarPending={d.ciar_pending} />
       </div>
       <div className="rpl-alert rpl-alert--info">
         <span className="rpl-alert-mark" aria-hidden="true">i</span>
@@ -215,7 +202,7 @@ function Decision({ d, access, orgName, onAcknowledge, busy, acknowledgedNow }) 
           <LifecycleChip status={status} />
         </div>
         <div className="rpl-success" role={acknowledgedNow ? 'status' : undefined}>
-          <span className="rpl-success-check" aria-hidden="true">✓</span>
+          <span className="rpl-success-check"><Mark name="check" /></span>
           <div>
             <p className="rpl-success-title">{mine
                 ? (who ? t('Acknowledged for {org} by {name}', { org: orgName, name: who }) : t('Acknowledged for {org}', { org: orgName }))
@@ -230,40 +217,107 @@ function Decision({ d, access, orgName, onAcknowledge, busy, acknowledgedNow }) 
   return null;
 }
 
-/* On scene (A26): the units this Area has, any alarm escalation raised for
- * it, and — for a Fire Volunteer Admin — asking BFP to raise the alarm. */
-function OnScene({ d, dispatches, requests, onAskAlarm }) {
-  const active = (dispatches ?? []).filter((x) => x.status === 'active');
-  const pending = requests.some((r) => r.status === 'pending');
+/* What the residents within 100 m answered to "Are you safe?" (A26). */
+function RollCall({ counts }) {
+  const tiles = [
+    { key: 'safe', count: counts.safe, label: t('Safe') },
+    { key: 'help', count: counts.need_help, label: t('Need help') },
+    { key: 'away', count: counts.not_in_area, label: t('Not in area') },
+  ];
+  return (
+    <>
+      <section className="rpl-rollcall" aria-labelledby="rpl-rollcall-title">
+        <div className="rpl-rollcall-head">
+          <h3 className="rpl-rollcall-title" id="rpl-rollcall-title">{t('Safety roll call · 100 m')}</h3>
+          <span className="rpl-rollcall-when">
+            {counts.updated_at ? t('Updated {time}', { time: clock(counts.updated_at) }) : t('No answers yet')}
+          </span>
+        </div>
+        <dl className="rpl-rollcall-counts">
+          {tiles.map(({ key, count, label }) => (
+            <div key={key} className={`rpl-rollcall-tile is-${key}`}><dt>{label}</dt><dd>{count}</dd></div>
+          ))}
+        </dl>
+      </section>
+      {counts.need_help > 0 && (
+        <div className="rpl-alert rpl-alert--warn" role="status">
+          <span className="rpl-alert-mark" aria-hidden="true">!</span>
+          <div className="rpl-alert-text">
+            <p className="rpl-alert-title">
+              {counts.need_help === 1
+                ? t('{count} resident needs help', { count: counts.need_help })
+                : t('{count} residents need help', { count: counts.need_help })}
+            </p>
+            <p className="rpl-alert-body">{t('Their details go only to the responding Coordinator and units. You see the count, not the person.')}</p>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/* One request on this fire, opened in Alarm Escalations. */
+function RequestLine({ item, onOpen }) {
+  const { r } = item;
+  const from = item.sent && item.type === 'field'
+    ? t('To {organization}', { organization: r.to_organization_name })
+    : r.to_organization_id
+      ? t('From {organization}', { organization: senderOf(r) })
+      : t('From {name}', { name: senderOf(r) });
+  return (
+    <button type="button" className="rpl-request-line" onClick={() => onOpen(item.key)}>
+      <span className="rpl-request-line-icon" aria-hidden="true"><Icon name={itemIcon(item)} /></span>
+      <span className="rpl-request-line-text">
+        <span className="rpl-request-line-title">{itemTitle(item)}</span>
+        <span className="rpl-request-line-sub">{[from, clock(r.created_at), requestState(item)].join(' · ')}</span>
+      </span>
+      <Icon name="chevron-right" />
+    </button>
+  );
+}
+
+/* Each vehicle once, with who is on it: on route, or on scene since the unit's
+ * own arrival (server v1.12.56). */
+function Units({ active, arrived }) {
+  const units = new Map();
+  active.forEach((x) => {
+    const name = x.vehicle_name || x.responder_name || t('A responder');
+    const unit = units.get(name) ?? { name, there: false, crew: [] };
+    unit.there = unit.there || Boolean(x.arrived_at);
+    if (x.vehicle_name && x.responder_name) unit.crew.push(x.responder_name);
+    units.set(name, unit);
+  });
+  const list = [...units.values()];
+  // An arrival from before units had their own says only that somebody did.
+  const known = !arrived || list.some((u) => u.there);
+  const crew = list.flatMap((u) => u.crew);
+  return (
+    <span className="rpl-place is-stacked">
+      <span>
+        {list.map((u) => (!known ? u.name : u.there
+          ? t('{unit} on scene', { unit: u.name })
+          : t('{unit} on route', { unit: u.name }))).join(' · ')}
+      </span>
+      {crew.length > 0 && <span className="rpl-place-coords">{crew.join(' · ')}</span>}
+    </span>
+  );
+}
+
+/* On scene (A26): the roll call, the requests for help on this fire, and, for
+ * a Fire Volunteer Admin, asking BFP to raise the alarm. */
+function OnScene({ d, units, rollCall, requests, onOpenRequest, onAskAlarm }) {
+  const pending = requests.some((i) => i.type === 'alarm' && i.open);
+  // Passed on, a request shows where that stands: its copy would say it twice.
+  const lines = requests.filter((i) => !(i.r.passes_on && requests.some((o) => o.r.id === i.r.passes_on)));
   return (
     <section className="rpl-panel rpl-decision" aria-labelledby="rpl-onscene-title">
       <div className="rpl-decision-head">
-        <h2 className="rpl-decision-title" id="rpl-onscene-title">{t('On scene')}</h2>
+        <h2 className="rpl-decision-title" id="rpl-onscene-title">{d.status === 'arrived' ? t('On scene') : t('Response')}</h2>
         <LifecycleChip status={d.status} />
       </div>
-      {active.length === 0 ? (
-        <p className="rpl-decision-body">{t('No unit is assigned to this incident right now.')}</p>
-      ) : (
-        <ul className="rpl-units">
-          {active.map((x) => (
-            <li key={x.id}>
-              <span className="rpl-cell-title">{x.vehicle_name || x.responder_name || t('A responder')}</span>
-              <span className="rpl-cell-meta">
-                {[x.responder_name && x.vehicle_name ? x.responder_name : null, x.crew_role, t('since {time}', { time: clock(x.dispatched_at) })].filter(Boolean).join(' · ')}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {requests.map((r) => (
-        <div className="rpl-request-line" key={r.id}>
-          <span className="rpl-cell-title">{t('Alarm escalation ·')}{' '}{alarmLabel(r.requested_alarm_level)}
-          </span>
-          <span className="rpl-cell-meta">
-            {r.requested_by_name ? t('From {requested_by_name} · ', { requested_by_name: r.requested_by_name }) : ''}{clock(r.created_at)} · {r.status === 'pending' ? t('waiting for BFP') : r.status}
-          </span>
-        </div>
-      ))}
+      {units === 0 && <p className="rpl-decision-body">{t('No unit is assigned to this incident right now.')}</p>}
+      {rollCall && <RollCall counts={rollCall} />}
+      {lines.map((item) => <RequestLine key={item.key} item={item} onOpen={onOpenRequest} />)}
       {onAskAlarm && (
         <button type="button" className="rpl-button rpl-button--secondary" onClick={onAskAlarm} disabled={pending}>
           {pending ? t('Waiting for BFP to answer') : t('Ask BFP to raise the alarm')}
@@ -273,8 +327,27 @@ function OnScene({ d, dispatches, requests, onAskAlarm }) {
   );
 }
 
+/* How far its record has come, once the fire is out: the teams' reports, then
+ * the CIAR, which closes the incident (v1.12.57). */
+function recordSays(d, reports) {
+  const filed = Math.max(reports.length, d.pir_teams_filed ?? 0);
+  const waiting = d.pir_waiting_on ?? [];
+  if (!filed) {
+    return t('Fire out. Waiting on the responding team captain’s report. The CIAR is written from it, and the incident closes with the CIAR.');
+  }
+  if (d.ciar_pending) return t('Every team’s report is in. The incident closes when its CIAR is attached.');
+  if (d.status === 'post_incident_report' && waiting.length) {
+    return t('{count} of {total} teams filed. Waiting for {teams}.', {
+      count: filed, total: filed + waiting.length, teams: waiting.join(', '),
+    });
+  }
+  return filed === 1
+    ? t('{count} team filed. Read its report and the CIAR in Reports & CIAR, or download the record.', { count: filed })
+    : t('{count} teams filed. Read their reports and the CIAR in Reports & CIAR, or download the record.', { count: filed });
+}
+
 export default function IncidentDetail({
-  detail: d, evidence, dispatches, requests, reports,
+  detail: d, evidence, dispatches, requests, rollCall = null, reports, onOpenRequest, onOpenReport = null,
   access, orgName = 'your organization',
   busy, error, confirming, acknowledgedNow,
   onAskAcknowledge, onCancelAcknowledge, onConfirmAcknowledge, onBack, onPdf, onAskAlarm,
@@ -316,24 +389,25 @@ export default function IncidentDetail({
     [t('Confidence'), d.report_count === 1
       ? t('{confidence} ({count} report)', { confidence: confidenceOf(d), count: d.report_count })
       : t('{confidence} ({count} reports)', { confidence: confidenceOf(d), count: d.report_count })],
-    ...(d.fire_type ? [[t('Fire type'), [fireTypeOf(d), d.fire_type_org_name].filter(Boolean).join(' · ')]] : []),
-    ...(onScene && routed ? [[t('Units'), active.length ? active.map((x) => x.vehicle_name || x.responder_name).join(' · ') : t('None assigned')]] : []),
+    ...(d.fire_type ? [[t('Fire type'), [fireTypeText(d), d.fire_type_org_name].filter(Boolean).join(' · ')]] : []),
+    ...(onScene && routed ? [[t('Units'), active.length ? <Units active={active} arrived={d.status === 'arrived'} /> : t('None assigned')]] : []),
     [t('Location'), <Place lat={d.centroid_lat} lng={d.centroid_lng} stacked />],
     [t('First report'), `${clock(d.reported_at)}${firstReport ? t(' · {percent}% verified reporter', { percent: firstReport.user_verified_percent ?? 0 }) : ''}`],
     [t('Organizations involved'), involved(d)],
   ];
-  const timeline = timelineOf(d, evidence);
+  const timeline = timelineOf(d, evidence, rollCall);
   const sub = [
     d.arrived_at ? t('Arrived {clock}', { clock: clock(d.arrived_at) }) : t('First report {clock}', { clock: clock(d.reported_at) }),
+    fireTypeText(d),
     d.report_count === 1 ? t('{count} report', { count: d.report_count }) : t('{count} reports', { count: d.report_count }),
-  ].join(' · ');
+  ].filter(Boolean).join(' · ');
   const eyebrow = routed
-    ? `${fireName(d.designation)} · ${statusOf(d.status).label}`
-    : t('{designation} · {label} · not routed to {orgName}', { designation: fireName(d.designation), label: statusOf(d.status).label, orgName });
+    ? `${fireName(d.designation)} · ${statusLabel(d)}`
+    : t('{designation} · {label} · not routed to {orgName}', { designation: fireName(d.designation), label: statusLabel(d), orgName });
 
   return (
     <div className="rpl-page rpl-incident">
-      <button type="button" className="rpl-text-button rpl-back" onClick={onBack}>{t('← All incidents')}</button>
+      <BackButton onClick={onBack}>{t('All incidents')}</BackButton>
       <header className="web-page-header">
         <div className="web-page-header-copy">
           <p className="web-eyebrow">{eyebrow}</p>
@@ -351,6 +425,7 @@ export default function IncidentDetail({
         action={live && routed && d.under_control_at && can(access, PERM.PRESS_CODES) ? t('Withdraw') : null}
         onAction={() => setWithdrawing(true)}
       />
+      {live && <AwayNotice incidents={[d]} here />}
       <ConfirmDialog
         open={withdrawing}
         eyebrow={t('Alarm status')}
@@ -370,7 +445,7 @@ export default function IncidentDetail({
         <div className="rpl-incident-main">
           <AreaMap lat={d.centroid_lat} lng={d.centroid_lng} label={fireName(d.designation)} pulse={live} />
           <section className="rpl-panel">
-            <LifecycleProgress status={d.status} />
+            <LifecycleProgress status={d.status} ciarPending={d.ciar_pending} />
             <Facts rows={facts} />
           </section>
         </div>
@@ -393,8 +468,10 @@ export default function IncidentDetail({
               {onScene && (
                 <OnScene
                   d={d}
-                  dispatches={dispatches}
+                  units={active.length}
+                  rollCall={rollCall}
                   requests={requests}
+                  onOpenRequest={onOpenRequest}
                   onAskAlarm={mayAskAlarm ? onAskAlarm : null}
                 />
               )}
@@ -409,17 +486,16 @@ export default function IncidentDetail({
             <section className="rpl-panel rpl-decision" aria-labelledby="rpl-pir-title">
               <div className="rpl-decision-head">
                 <h2 className="rpl-decision-title" id="rpl-pir-title">{t('Post-incident report')}</h2>
-                <LifecycleChip status={d.status} />
+                <LifecycleChip status={d.status} ciarPending={d.ciar_pending} />
               </div>
-              <p className="rpl-decision-body">
-                {reports.length === 0
-                  ? t('Fire out. Waiting on the responding team captain’s report; the incident closes when it is filed.')
-                  : (reports.length === 1
-                    ? t('{count} team filed. Read them in Reports & CIAR, or download the record.', { count: reports.length })
-                    : t('{count} teams filed. Read them in Reports & CIAR, or download the record.', { count: reports.length }))}
-              </p>
+              <p className="rpl-decision-body">{recordSays(d, reports)}</p>
               {reports.length > 0 && (
-                <button type="button" className="rpl-button rpl-button--secondary" onClick={onPdf} disabled={busy}>{t('Download report (PDF)')}</button>
+                <div className="rpl-record-actions">
+                  {onOpenReport && (
+                    <button type="button" className="rpl-button rpl-button--secondary" onClick={() => onOpenReport(d.id)}>{t('Open report and CIAR')}</button>
+                  )}
+                  <button type="button" className="rpl-button rpl-button--secondary" onClick={onPdf} disabled={busy}>{t('Download PDF')}</button>
+                </div>
               )}
             </section>
           )}

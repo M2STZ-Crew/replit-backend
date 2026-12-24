@@ -8,6 +8,7 @@ import {
 } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
 import { stepText } from '../lib/strikes.js';
+import Mark from '../components/ui/Mark.jsx';
 
 /* Prank reports (v1.12.41; the ladder is app/services/report_strikes.py).
  *
@@ -216,7 +217,7 @@ export default function PrankReports() {
         )}
       </ConfirmDialog>
 
-      {notice && <div className="rpl-toast" role="status"><span aria-hidden="true">✓</span>{notice}</div>}
+      {notice && <div className="rpl-toast" role="status"><Mark name="check" />{notice}</div>}
     </div>
   );
 }

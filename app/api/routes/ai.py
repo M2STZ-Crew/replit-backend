@@ -1,8 +1,9 @@
 """Post-incident AI summary endpoints (Phase 11, Section 3.6).
 
-Generate a DeepSeek 'fire-out' report for a resolved incident and list prior
-summaries. Generation is restricted to sub-admins/admin with agency visibility; the
-incident must be resolved.
+Since v1.12.57 the summary is Part VI of the CIAR (GET /incidents/{id}/ciar);
+these stay for the apps before it. Asking for one writes the CIAR when it is due
+and returns it when it is locked. Asking is restricted to sub-admins/admin with
+agency visibility; the incident must be resolved.
 
 v1.12.5 adds the coordinators' AI summaries list (``GET /ai-summaries``): every
 incident a team has filed a report for, with its newest summary. Summaries are
@@ -29,12 +30,11 @@ from app.services.access import ALL_RECORDS, admin_access
 from app.services.ai_summary import (
     BACKFILL_PER_LOAD,
     claim_summary,
-    generate_incident_summary,
     list_incident_summaries,
     list_summarized_incidents,
-    summarize_in_background,
     summary_state,
 )
+from app.services.ciar import read_ciar, summarize_in_background, write_ciar
 from app.services.incident import (
     assert_coordinator,
     assert_responded,
@@ -118,7 +118,12 @@ async def generate_summary(
                 "waiting_on": list(progress.waiting_names),
             },
         )
-    row = await generate_incident_summary(db, client, incident_id)
+    # A locked CIAR is never written again: asking for it returns it.
+    if (await read_ciar(db, incident_id))["state"] == "ready":
+        return AISummaryResponse.model_validate(
+            (await list_incident_summaries(db, incident_id))[0]
+        )
+    row = await write_ciar(db, client, incident_id)
     log.info("ai_summary_generated", incident_id=str(incident_id), user_id=str(user.id))
     return AISummaryResponse.model_validate(row)
 

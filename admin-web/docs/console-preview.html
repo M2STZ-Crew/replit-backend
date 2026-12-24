@@ -7,6 +7,19 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // ?quiet: every fictional incident counts as answered, so no alarm rings
+      // over the page (for comparing screens with the design frames). Runs
+      // before the module below, which reads the answered list as it loads.
+      if (new URLSearchParams(window.location.search).has('quiet')) {
+        const answered = {};
+        const at = new Date().toISOString();
+        for (let n = 100; n < 140; n += 1) {
+          answered[`00000000-0000-4000-8000-${String(n).padStart(12, '0')}`] = at;
+        }
+        localStorage.setItem('replit.ack.v1', JSON.stringify(answered));
+      }
+    </script>
     <script type="module" src="./console-preview.jsx"></script>
   </body>
 </html>

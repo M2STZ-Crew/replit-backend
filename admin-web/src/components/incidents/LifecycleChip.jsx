@@ -1,4 +1,4 @@
-import { statusOf } from '../../lib/status.js';
+import { statusLabel } from '../../lib/status.js';
 
 /* An Area's status in the PRD's fixed vocabulary (REPLIT (MAIN) 04 ·
  * Lifecycle chip): amber needs a decision or a record, blue is acknowledged,
@@ -18,10 +18,11 @@ const TONE = {
   merged: 'neutral',
 };
 
-export default function LifecycleChip({ status }) {
+/// `ciarPending`: every team's report is in, and only the CIAR is left.
+export default function LifecycleChip({ status, ciarPending = false }) {
   return (
     <span className={`web-chip web-chip--${TONE[status] ?? 'neutral'}`}>
-      {statusOf(status).label}
+      {statusLabel({ status, ciar_pending: ciarPending })}
     </span>
   );
 }

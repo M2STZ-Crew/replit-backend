@@ -1,19 +1,19 @@
 """The incident report PDF, built with reportlab (Phase 14).
 
-Renders the structured incident facts (from app.services.ai_summary) and the
-latest AI summary as a report a fire coordinator or the BFP could file:
+The CIAR as a report a fire coordinator or the BFP could file (six parts since
+v1.12.57):
 
-    title block and key facts
-    1. Summary                  the AI narrative, labelled as such
-    2. Incident details         location, alarm level, citizen reports
-    3. Response timeline        reported -> accepted -> ... -> report filed
-    4. Verification             who accepted it, and who joined
-    5. Post-Incident Reports    one subsection per responding team's report
-    6. Fire codes activated
+    title block and key facts, with the reference
+    corrections on record       beside the CIAR, which they do not change
+    Incident                    the place, and the location
+    Part I to Part VI           app/services/ciar_parts.py, as the console and
+                                the app show them; one subsection of Part V for
+                                each responding team's report
 
-Every responding team files its own Post-Incident Report, so section 5 lists
-them all, in the order they were filed. Times are printed in Philippine time -
-the facts hold UTC, which reads eight hours off to anyone who was at the fire.
+A locked CIAR is printed as it was locked. Before that the parts are built from
+what is on record so far, and the title block says it is not locked yet. Times
+are printed in Philippine time - the facts hold UTC, which reads eight hours off
+to anyone who was at the fire.
 
 Pure and synchronous: build the bytes and hand them to a Response. It reads the
 facts exactly as gather_incident_facts builds them.
@@ -21,6 +21,7 @@ facts exactly as gather_incident_facts builds them.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from io import BytesIO
 from typing import Any
@@ -41,7 +42,9 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from app.schemas.ciar import CiarCorrection
 from app.services.ai_summary import ph_time
+from app.services.ciar_parts import NARRATIVE, build_parts
 
 _ACCENT = colors.HexColor("#C8400A")
 _INK = colors.HexColor("#1A1A1A")
@@ -70,7 +73,7 @@ _STATUS = {
     "en_route": "Responders on the way",
     "arrived": "Responders on scene",
     "fire_out": "Fire out",
-    "post_incident_report": "Fire out - report due",
+    "post_incident_report": "Fire out - report pending",
     "closed": "Closed",
     "rejected": "Not confirmed",
     "declined": "Declined - no fire found",
@@ -81,6 +84,11 @@ _STATUS = {
 def _esc(text: object) -> str:
     """Escape the reportlab Paragraph markup characters."""
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _plain(text: str) -> str:
+    """The built-in fonts have no arrow: "80% \u2192 20%" is "80% to 20%"."""
+    return text.replace("\u2192", "to")
 
 
 def _label(value: str | None) -> str:
@@ -141,7 +149,7 @@ def _kv_table(rows: list[tuple[str, Any]], st: dict[str, ParagraphStyle]) -> Tab
     data = [
         [
             Paragraph(_esc(key), st["key"]),
-            value if not isinstance(value, str) else Paragraph(_esc(value), st["cell"]),
+            value if not isinstance(value, str) else Paragraph(_esc(_plain(value)), st["cell"]),
         ]
         for key, value in rows
     ]
@@ -155,30 +163,6 @@ def _kv_table(rows: list[tuple[str, Any]], st: dict[str, ParagraphStyle]) -> Tab
                 ("TOPPADDING", (0, 0), (-1, -1), 4),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
                 ("LINEBELOW", (0, 0), (-1, -1), 0.4, _RULE),
-            ]
-        )
-    )
-    return table
-
-
-def _grid_table(
-    header: list[str], rows: list[list[str]], widths: list[float], st: dict[str, ParagraphStyle]
-) -> Table:
-    """A ruled table with a shaded header row that repeats across pages."""
-    data = [[Paragraph(_esc(h), st["head"]) for h in header]]
-    data += [[Paragraph(_esc(cell), st["cell"]) for cell in row] for row in rows]
-    table = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
-    table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), _BAND),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-                ("LINEBELOW", (0, 0), (-1, -1), 0.4, _RULE),
-                ("LINEABOVE", (0, 0), (-1, 0), 0.4, _RULE),
             ]
         )
     )
@@ -222,56 +206,69 @@ def _key_facts(facts: dict[str, Any], st: dict[str, ParagraphStyle]) -> Table:
     return table
 
 
-def _team_report(
-    report: dict[str, Any], number: int, st: dict[str, ParagraphStyle]
-) -> list[Any]:
-    """One team's Post-Incident Report: a heading, who filed it, and what they picked."""
-    team = report.get("organization") or "Team with no organization on record"
-    agency = _AGENCY.get(str(report.get("filed_by_agency") or ""), "")
-    units = ", ".join(
-        f"{u['name']} ({u['type']})" if u.get("type") else str(u["name"])
-        for u in report.get("units") or []
-    )
-    roster = report.get("roster") or []
-    crew = ", ".join(
-        f"{m['name']} ({m['role']})" if m.get("role") else str(m["name"]) for m in roster
-    )
-    rows: list[tuple[str, Any]] = [
-        ("Time of the incident", ph_time(report.get("incident_at"))),
-        ("Time the fire was out", ph_time(report.get("fire_out_at"))),
-        ("Units", units or "-"),
-        ("Driver", str(report.get("driver_name") or "-")),
-        (f"Roster ({len(roster)})", crew or "-"),
-        ("Equipment taken", ", ".join(report.get("equipment_taken") or []) or "-"),
+def _part_flow(part: dict[str, Any], st: dict[str, ParagraphStyle]) -> list[Any]:
+    """One of the six parts: its heading, its rows, then each group's."""
+    flow: list[Any] = []
+    heading = [
+        Paragraph(_esc(f"PART {part['numeral']}"), st["eyebrow"]),
+        Paragraph(_esc(part["heading"]), st["h2"]),
     ]
-    if report.get("notes"):
-        rows.append(("Notes", str(report["notes"])))
-    if report.get("false_alarm"):
-        rows.insert(
-            0,
-            (
-                "False alarm",
-                Paragraph(_esc(report.get("false_alarm_note") or "Yes"), st["warn"]),
-            ),
+    rows = [(r["label"], r["text"]) for r in part["rows"]]
+    if rows:
+        flow.append(_section(*heading, _kv_table(rows, st)))
+    else:
+        flow += heading
+    for number, group in enumerate(part["groups"], start=1):
+        # Part V has one for each team's report, numbered as "5.1", "5.2".
+        title = f"5.{number}  {group['title']}" if part["key"] == "resources" else group["title"]
+        flow.append(Spacer(1, 4 * mm))
+        flow.append(
+            _section(
+                Paragraph(_esc(title), st["h3"]),
+                *([Paragraph(_esc(group["sub"]), st["muted"])] if group.get("sub") else []),
+                Spacer(1, 1.5 * mm),
+                _kv_table([(r["label"], r["text"]) for r in group["rows"]], st),
+            )
         )
-    filed = (
-        f"Filed by {report.get('filed_by') or 'the team captain'} "
-        f"on {ph_time(report.get('submitted_at'))}"
-    )
-    # "Bureau of Fire Protection - Pasay ..." already says whose team it is.
-    named = agency and agency.lower() not in str(team).lower()
-    heading = f"5.{number}  {team}" + (f" - {agency}" if named else "")
-    return [
-        KeepTogether(
-            [
-                Paragraph(_esc(heading), st["h3"]),
-                Paragraph(_esc(filed), st["muted"]),
-                Spacer(1, 2 * mm),
-                _kv_table(rows, st),
-            ]
-        ),
-        Spacer(1, 5 * mm),
-    ]
+    return flow
+
+
+def _narrative(text: str | None, model: str | None, st: dict[str, ParagraphStyle]) -> list[Any]:
+    """Part VI: the AI's paragraphs, labelled as such."""
+    if not (text and text.strip()):
+        return [
+            Paragraph(
+                "Not written yet. It is written once every team that joined this incident has "
+                "sent its Post-Incident Report.",
+                st["muted"],
+            )
+        ]
+    flow: list[Any] = []
+    for para in text.split("\n\n"):
+        cleaned = para.replace("\n", " ").strip()
+        if cleaned:
+            flow.append(Paragraph(_esc(_plain(cleaned)), st["body"]))
+            flow.append(Spacer(1, 2 * mm))
+    by = f" ({model})" if model else ""
+    credit = f"Written by AI{by} from parts I to V of this report."
+    flow.append(Paragraph(_esc(credit), st["muted"]))
+    return flow
+
+
+def _corrections(
+    corrections: Sequence[CiarCorrection], st: dict[str, ParagraphStyle]
+) -> list[Any]:
+    """What an Admin has put right, before the document it is about."""
+    flow: list[Any] = [Paragraph("Corrections on record", st["h2"])]
+    rows: list[tuple[str, Any]] = []
+    for c in corrections:
+        who = ", ".join(p for p in (c.by_name, c.organization) if p) or "An Admin"
+        was = f", not {c.was}" if c.was else ""
+        rows.append((ph_time(c.at), f"{c.label} is {c.now}{was}. {c.reason} ({who})"))
+    flow.append(_kv_table(rows, st))
+    flow.append(Paragraph("The CIAR below is unchanged.", st["muted"]))
+    flow.append(Spacer(1, 6 * mm))
+    return flow
 
 
 def build_fire_out_pdf(
@@ -279,16 +276,25 @@ def build_fire_out_pdf(
     summary_text: str | None,
     *,
     summary_model: str | None = None,
+    parts: list[dict[str, Any]] | None = None,
+    locked_at: datetime | None = None,
+    corrections: Sequence[CiarCorrection] = (),
     compress: bool = True,
 ) -> bytes:
     """Build the incident report PDF and return its bytes.
 
-    ``compress=False`` leaves the page text readable in the bytes, which is how
-    the tests check what the report actually says.
+    ``parts`` are the CIAR's as they were locked, at ``locked_at``; without them
+    they are built from ``facts`` and ``summary_text``. ``compress=False`` leaves
+    the page text readable in the bytes, which is how the tests check what the
+    report actually says.
     """
     st = _styles()
     designation = str(facts["designation"])
     generated = ph_time(datetime.now(UTC))
+    parts = parts or build_parts(facts, summary_text)
+    # The report's own reference; before a report is filed, the Area's number
+    # (v1.12.42), kept for this and nowhere on screen.
+    reference = str(facts.get("reference") or facts.get("area_code") or "-")
 
     def _page(canvas: Canvas, doc: SimpleDocTemplate) -> None:
         canvas.saveState()
@@ -320,7 +326,7 @@ def build_fire_out_pdf(
     flow: list[Any] = []
 
     # ------------------------------------------------------------ title ---
-    flow.append(Paragraph("REPLIT - BARANGAY 76, PASAY CITY", st["eyebrow"]))
+    flow.append(Paragraph("REPLIT - METRO MANILA", st["eyebrow"]))
     flow.append(Spacer(1, 1.5 * mm))
     flow.append(Paragraph("Fire Incident Report", st["title"]))
     flow.append(Paragraph(_esc(designation), st["subtitle"]))
@@ -329,165 +335,39 @@ def build_fire_out_pdf(
     flow.append(_key_facts(facts, st))
     flow.append(Spacer(1, 6 * mm))
 
-    # ---------------------------------------------------------- 1 summary ---
-    flow.append(Paragraph("1. Summary", st["h2"]))
-    if summary_text and summary_text.strip():
-        for para in summary_text.split("\n\n"):
-            cleaned = para.replace("\n", " ").strip()
-            if cleaned:
-                flow.append(Paragraph(_esc(cleaned), st["body"]))
-                flow.append(Spacer(1, 2 * mm))
-        by = f" ({summary_model})" if summary_model else ""
-        flow.append(
-            Paragraph(
-                _esc(f"Written by AI{by} from the records in sections 2 to 6 of this report."),
-                st["muted"],
-            )
-        )
-    else:
-        flow.append(
-            Paragraph(
-                "No summary has been written yet. One is written automatically each time a "
-                "team files its Post-Incident Report.",
-                st["muted"],
-            )
-        )
-    flow.append(Spacer(1, 6 * mm))
-
-    # ---------------------------------------------------------- 2 details ---
-    nb = facts["neighborhood"]
-    confidence = facts["confidence"]
-    score = confidence.get("score")
+    # -------------------------------------------- corrections, incident ---
+    if corrections:
+        flow += _corrections(corrections, st)
     flow.append(
         _section(
-            Paragraph("2. Incident details", st["h2"]),
+            Paragraph("Incident", st["h2"]),
             _kv_table(
-            [
-                ("Incident", designation),
-                # Street, barangay, district and city (v1.12.45).
-                ("Place", str(facts.get("place_line") or designation)),
-                # The Area's number (v1.12.42): kept here as the record's
-                # reference, and nowhere on screen.
-                ("Reference", str(facts.get("area_code") or "-")),
-                ("Location", f"{facts['centroid']['lat']}, {facts['centroid']['lng']} (lat, lng)"),
-                ("Alarm level", _label(facts.get("alarm_level"))),
-                ("Citizen reports", str(facts["report_count"])),
-                (
-                    "Confidence",
-                    "-" if score is None
-                    else f"{round(float(score) * 100)}% ({_label(confidence.get('band'))})",
-                ),
-                (
-                    "Neighbours asked",
-                    f"{nb['alerted']} alerted, {nb['responded']} answered, "
-                    f"{nb['confirmed']} confirmed a fire",
-                ),
-            ],
-            st,
-            ),
-        )
-    )
-    flow.append(Spacer(1, 6 * mm))
-
-    # --------------------------------------------------------- 3 timeline ---
-    ts = facts["timestamps"]
-    steps = [
-        ("Reported", "reported_at"),
-        ("Accepted (verified)", "accepted_at"),
-        ("Responders on the way", "en_route_at"),
-        ("Responders on scene", "arrived_at"),
-        ("Fire out", "fire_out_at"),
-        ("First report filed, incident closed", "closed_at"),
-    ]
-    # Only incidents that ran under v10 have a dispatch time.
-    if ts.get("dispatched_at"):
-        steps.insert(2, ("Dispatched", "dispatched_at"))
-    flow.append(
-        _section(
-            Paragraph("3. Response timeline", st["h2"]),
-            _grid_table(
-                ["Step", "Time (Philippine time)"],
-                [[label, ph_time(ts.get(key), missing="Not recorded")] for label, key in steps],
-                [_WIDTH * 0.55, _WIDTH * 0.45],
+                [
+                    ("Reference", reference),
+                    # Street, barangay, district and city (v1.12.45).
+                    ("Place", str(facts.get("place_line") or designation)),
+                    (
+                        "Location",
+                        f"{facts['centroid']['lat']}, {facts['centroid']['lng']} (lat, lng)",
+                    ),
+                    (
+                        "CIAR",
+                        f"Locked {ph_time(locked_at)}, read only"
+                        if locked_at
+                        else "Not locked yet: this is what is on record so far",
+                    ),
+                ],
                 st,
             ),
         )
     )
-    flow.append(Spacer(1, 6 * mm))
 
-    # ----------------------------------------------------- 4 verification ---
-    acceptances = facts.get("acceptances") or []
-    if acceptances:
-        flow.append(
-            _section(
-                Paragraph("4. Verification", st["h2"]),
-                _grid_table(
-                ["Agency", "Team", "Part played", "Time"],
-                [
-                    [
-                        _AGENCY.get(str(a.get("agency") or ""), "Admin"),
-                        str(a.get("organization") or "-"),
-                        "Verified the incident" if a.get("is_first") else "Also took part",
-                        ph_time(a.get("accepted_at")),
-                    ]
-                    for a in acceptances
-                ],
-                [_WIDTH * 0.24, _WIDTH * 0.30, _WIDTH * 0.22, _WIDTH * 0.24],
-                st,
-                ),
-            )
-        )
-    else:
-        flow.append(
-            _section(
-                Paragraph("4. Verification", st["h2"]),
-                Paragraph("No verification is on record.", st["muted"]),
-            )
-        )
-    flow.append(Spacer(1, 6 * mm))
-
-    # ------------------------------------------- 5 post-incident reports ---
-    reports = facts.get("post_incident_reports") or []
-    flow.append(Paragraph("5. Post-Incident Reports", st["h2"]))
-    if reports:
-        flow.append(
-            Paragraph(
-                _esc(
-                    f"{len(reports)} responding team{'s' if len(reports) != 1 else ''} filed "
-                    "a report, listed in the order they were filed. Each captain picked the "
-                    "units, driver, roster and equipment from their own organization."
-                ),
-                st["muted"],
-            )
-        )
-        flow.append(Spacer(1, 4 * mm))
-        for number, report in enumerate(reports, start=1):
-            flow += _team_report(report, number, st)
-    else:
-        flow.append(
-            Paragraph("No team has filed its Post-Incident Report yet.", st["muted"])
-        )
-        flow.append(Spacer(1, 5 * mm))
-    flow.append(Spacer(1, 1 * mm))
-
-    # ------------------------------------------------------- 6 fire codes ---
-    codes = facts.get("fire_codes") or []
-    flow.append(
-        _section(
-            Paragraph("6. Fire codes activated", st["h2"]),
-            _grid_table(
-                ["Code", "Meaning", "Pressed at"],
-                [
-                    [str(c["code"]), str(c["name"]), ph_time(c.get("pressed_at"))]
-                    for c in codes
-                ],
-                [_WIDTH * 0.16, _WIDTH * 0.50, _WIDTH * 0.34],
-                st,
-            )
-            if codes
-            else Paragraph("None.", st["muted"]),
-        )
-    )
+    # --------------------------------------------------------- the parts ---
+    for part in parts:
+        flow.append(Spacer(1, 6 * mm))
+        flow += _part_flow(part, st)
+        if part["key"] == NARRATIVE:
+            flow += _narrative(part["text"], summary_model, st)
 
     doc.build(flow, onFirstPage=_page, onLaterPages=_page)
     return buffer.getvalue()

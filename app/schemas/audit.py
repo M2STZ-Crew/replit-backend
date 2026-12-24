@@ -25,6 +25,10 @@ class AuditLogResponse(BaseModel):
     entity_id: UUID | None = None
     area_id: UUID | None = None
     area_designation: str | None = None
+    # The incident's report reference, IR-2026-00142, once it has one (v1.12.57).
+    area_reference: str | None = None
+    # What was burning, once a fire crew said ("structural").
+    area_fire_type: str | None = None
     before_state: dict[str, Any] | None = None
     after_state: dict[str, Any] | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)

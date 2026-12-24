@@ -366,16 +366,14 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border: 1px solid var(--alarm-tone);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--alarm-tone) 16%, transparent);
   color: var(--text);
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 14px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
   white-space: nowrap;
 }
 .rpl-alarm-badge > svg { color: var(--alarm-tone); }

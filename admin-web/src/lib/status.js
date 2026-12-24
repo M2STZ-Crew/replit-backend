@@ -32,6 +32,13 @@ export function statusOf(status) {
   return STATUS[status] ?? { label: (status || '—').replace(/_/g, ' '), color: '#8a8a8a' };
 }
 
+/// An incident's status in words. Once every team's report is in, it is not
+/// due any more: the incident waits only for its CIAR (v1.12.57).
+export function statusLabel(inc) {
+  if (inc?.status === 'post_incident_report' && inc.ciar_pending) return t('CIAR pending');
+  return statusOf(inc?.status).label;
+}
+
 /// Mirrors OFF_FEED_STATUSES in app/services/incident.py.
 export const OFF_FEED = ['fire_out', 'post_incident_report', 'closed', 'rejected', 'declined', 'merged'];
 
@@ -53,6 +60,30 @@ export const FIRE_TYPE = {
   get grass() { return t('Grass'); },
   get chemical() { return t('Chemical'); },
 };
+
+const FIRE_SUBTYPE = {
+  get residential() { return t('Residential'); },
+  get commercial() { return t('Commercial'); },
+  get industrial() { return t('Industrial'); },
+  get high_tension_wire() { return t('High-tension wire'); },
+  get transformer() { return t('Transformer'); },
+  get entrance_wire() { return t('Entrance wire'); },
+  get meter() { return t('Meter'); },
+  get motorcycle() { return t('Motorcycle'); },
+  get tricycle() { return t('Tricycle'); },
+  get sedan() { return t('Sedan'); },
+  get suv() { return t('SUV'); },
+  get truck() { return t('Truck'); },
+  get e_bike() { return t('E-bike'); },
+  get e_car() { return t('E-car'); },
+};
+
+/// "Structural — Residential", or null while no fire team has said.
+export function fireTypeText({ fire_type: type, fire_subtype: subtype } = {}) {
+  if (!type) return null;
+  const word = FIRE_TYPE[type] ?? type;
+  return subtype ? `${word} — ${FIRE_SUBTYPE[subtype] ?? subtype.replaceAll('_', ' ')}` : word;
+}
 
 /// v11 removed Admin's manual routing (§2.6.2), and routableAgencies with it:
 /// the reporter's selected_agencies already decides which agencies see an

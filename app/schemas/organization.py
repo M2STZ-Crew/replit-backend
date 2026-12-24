@@ -38,6 +38,23 @@ class OrganizationSummary(BaseModel):
     standing_note: str | None = None
     standing_changed_at: datetime | None = None
     restorable_until: datetime | None = None
+    # Admins who could answer a request (v1.12.57): with none, nobody would.
+    admin_count: int = 0
+    # Since when its Admin is away from the console; null while available.
+    away_since: datetime | None = None
+
+
+class AvailabilityUpdate(BaseModel):
+    """The Admin's own switch: away from the console, or back (ADM-71)."""
+
+    away: bool
+
+
+class OrganizationAvailability(BaseModel):
+    """Whether an organisation's Admin is at the console."""
+
+    organization_id: UUID
+    away_since: datetime | None = None
 
 
 class OrganizationMember(BaseModel):

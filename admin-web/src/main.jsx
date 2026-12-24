@@ -18,6 +18,7 @@ import './styles/pass6-access.css';
 import './styles/pass7-responsive.css';
 // The 22 Nov 2026 console (v1.12.50): last.
 import './styles/pass8-console.css';
+import './styles/pass9-refined.css';
 import { installNoEmoji } from './lib/noEmoji.js';
 import { initTheme } from './theme.js';
 

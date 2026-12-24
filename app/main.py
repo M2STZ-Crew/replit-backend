@@ -32,6 +32,7 @@ from app.workers.app_updates import (
     shutdown_app_updates_scheduler,
     start_app_updates_scheduler,
 )
+from app.workers.ciar import shutdown_ciar_scheduler, start_ciar_scheduler
 from app.workers.coordinator_pings import (
     shutdown_coordinator_pings_scheduler,
     start_coordinator_pings_scheduler,
@@ -65,6 +66,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     start_coordinator_pings_scheduler()
     start_keep_awake_scheduler()
     start_app_updates_scheduler()
+    start_ciar_scheduler()
 
     log.info(
         "application_startup",
@@ -75,6 +77,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     yield
 
+    shutdown_ciar_scheduler()
     shutdown_app_updates_scheduler()
     shutdown_keep_awake_scheduler()
     shutdown_coordinator_pings_scheduler()

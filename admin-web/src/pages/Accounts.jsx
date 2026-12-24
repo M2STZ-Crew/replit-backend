@@ -13,6 +13,7 @@ import { PERM, can, governsAll } from '../lib/access.js';
 import { fireAt, fireName } from '../lib/place.js';
 import { t } from '../i18n/i18n.jsx';
 import SearchBox from '../components/ui/SearchBox.jsx';
+import Mark from '../components/ui/Mark.jsx';
 
 /* Accounts (REPLIT (MAIN) 10 · A48 875:7204, A49 875:7435, A49b 875:7722;
  * PRD v13 §4.6.4: Tier 1 creates Tier 2).
@@ -362,7 +363,7 @@ export default function Accounts({ onOpenIncident }) {
 
       {notice && (
         <div className="rpl-toast" role="status">
-          <span aria-hidden="true">✓</span>
+          <Mark name="check" />
           {notice}
         </div>
       )}

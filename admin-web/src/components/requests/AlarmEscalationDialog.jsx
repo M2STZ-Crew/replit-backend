@@ -5,6 +5,7 @@ import FormDialog from '../ui/FormDialog.jsx';
 import Select from '../ui/Select.jsx';
 import { t } from '../../i18n/i18n.jsx';
 import { fireName } from '../../lib/place.js';
+import Mark from '../ui/Mark.jsx';
 
 /* Ask BFP to raise the alarm (REPLIT (MAIN) 10 · A45 874:6513; PRD v13 §4.7:
  * Fire Volunteer Admins request, BFP sets the level). A Fire Volunteer
@@ -108,7 +109,7 @@ export default function AlarmEscalationDialog({ open, areas, bfpName = 'BFP', on
                 onClick={() => setLevel(key)}
                 disabled={busy}
               >
-                {level === key && <span aria-hidden="true">✓</span>}
+                {level === key && <Mark name="check" />}
                 {alarmLabel(key)}
               </button>
             ))}

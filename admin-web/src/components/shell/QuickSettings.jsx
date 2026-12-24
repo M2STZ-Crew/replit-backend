@@ -10,6 +10,7 @@ import { applyTheme, useTheme } from '../../theme.js';
 import { useSoundSettings } from '../SoundSettings.jsx';
 import Icon from '../ui/Icon.jsx';
 import Switch from '../ui/Switch.jsx';
+import Mark from '../ui/Mark.jsx';
 
 /* The header's one button (v1.12.50; 22 Nov 2026: "Tanggalin yung 'Sound on
  * Button' and 'Notification Button' Palitan nalang to ng 'Settings Button'";
@@ -174,7 +175,7 @@ export default function QuickSettings({ access, onAllSettings, onSignOut }) {
                   className={`rpl-chip${theme === key ? ' is-selected' : ''}`}
                   onClick={() => applyTheme(key)}
                 >
-                  {theme === key && <span aria-hidden="true">✓</span>}
+                  {theme === key && <Mark name="check" />}
                   {label}
                 </button>
               ))}

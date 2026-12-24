@@ -44,7 +44,8 @@ class RollCall(BaseModel):
         default=False,
         description=(
             "The caller's team is going to the fire, so ``help`` lists who asked for "
-            "help, where and their number. Anyone else sees the counts only."
+            "help, where and their number. Anyone else, an Admin too, sees the "
+            "counts only."
         ),
     )
     help: list[HelpRequestItem] = Field(default_factory=list)

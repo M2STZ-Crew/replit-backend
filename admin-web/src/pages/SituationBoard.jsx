@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
 
 import { api } from '../api/client.js';
+import AwayNotice from '../components/AwayNotice.jsx';
 import { useConsole } from '../components/ConsoleShell.jsx';
+import OrgConsoles from '../components/OrgConsoles.jsx';
 import StatisticsPanel from '../components/stats/StatisticsPanel.jsx';
 import Icon from '../components/ui/Icon.jsx';
-import { PageHeader } from '../components/ui/index.js';
+import { PageHeader, StatusChip } from '../components/ui/index.js';
 import { useLiveFeed, useSurfaceVisit } from '../live/LiveFeed.jsx';
 import {
   PERM, acknowledgedByUs, actsOn, can, splitsIncidents, variantLabel,
 } from '../lib/access.js';
+import { countWaiting, decidesAlarms } from '../lib/requests.js';
+import { useLiveEvents } from '../live/socket.js';
 import { t } from '../i18n/i18n.jsx';
 
 /* Dashboard (REPLIT (MAIN) 10 · A20 865:1310; PRD v13 §4.6.2, §4.14): this
@@ -25,8 +29,15 @@ import { t } from '../i18n/i18n.jsx';
  *    you" card is gone.
  *  - Statistics replaces Response measures (components/stats).
  *
- * The availability strip (A72) is not drawn: the server stores no AFK state
- * yet. */
+ * v1.12.57 (ADM-72): a warning when a live fire waits for an organization
+ * whose Admin is away from the console, and who else is at theirs. Both stand
+ * above the statistics, where they are seen without scrolling.
+ *
+ * 6 Dec 2026 redesign (ADM-20, Web / Queue card): the title carries the
+ * Admin's variant as a chip, and each card its count and name on one line;
+ * only Incidents, while some wait to be acknowledged, takes the orange edge
+ * and its note. A card still counting shows a skeleton, without its
+ * chevron. */
 
 function QueueCard({ icon, count, label, note, onOpen, loading, attention = false }) {
   const read = loading
@@ -35,23 +46,31 @@ function QueueCard({ icon, count, label, note, onOpen, loading, attention = fals
   return (
     <button
       type="button"
-      className={`rpl-queue${attention ? ' is-attention' : ''}`}
+      className={`rpl-queue${attention ? ' is-attention' : ''}${loading ? ' is-loading' : ''}`}
       onClick={onOpen}
       aria-label={read}
+      aria-busy={loading || undefined}
     >
-      <span className={`rpl-queue-plate${attention ? ' is-attention' : ''}`} aria-hidden="true">
-        <Icon name={icon} />
+      <span className={`rpl-queue-plate${loading ? ' rpl-skel' : ''}`} aria-hidden="true">
+        {!loading && <Icon name={icon} />}
       </span>
       <span className="rpl-queue-text" aria-hidden="true">
-        <span className="rpl-queue-count">
-          {loading ? <span className="rpl-skel rpl-skel-count" /> : count}
-        </span>
-        <span className="rpl-queue-label">{label}</span>
-        {note !== undefined && (
-          <span className={`rpl-queue-note${attention ? ' is-attention' : ''}`}>{loading ? ' ' : note}</span>
+        {loading ? (
+          <>
+            <span className="rpl-skel rpl-skel-count" />
+            <span className="rpl-skel rpl-skel-queue" />
+          </>
+        ) : (
+          <>
+            <span className="rpl-queue-main">
+              <span className="rpl-queue-count">{count}</span>
+              <span className="rpl-queue-label">{label}</span>
+            </span>
+            {note && <span className="rpl-queue-note">{note}</span>}
+          </>
         )}
       </span>
-      <Icon name="chevron-right" size={18} />
+      {!loading && <Icon name="chevron-right" size={24} className="rpl-queue-chevron" />}
     </button>
   );
 }
@@ -60,13 +79,16 @@ export default function SituationBoard({ onNavigate }) {
   // Live incidents come from the console-wide feed, so the card moves with
   // the same poll that drives the badges and sounds.
   const { incidents, loaded } = useLiveFeed();
-  const { org, console: access } = useConsole();
+  const { console: access } = useConsole();
   useSurfaceVisit('dashboard');
   const [queues, setQueues] = useState(null);
+  const [check, setCheck] = useState(0);
+  // A request that arrives or is answered moves its card at once.
+  useLiveEvents(() => setCheck((n) => n + 1), 'field_request', 'alarm_request');
 
-  // What this Admin answers: alarm escalations for whoever sets the level
-  // (BFP, or the system Admin), affiliates and IDs for the hub.
-  const answersAlarms = can(access, PERM.DECIDE_ALARM) || access.variant === 'system';
+  // What this Admin answers: requests, and alarm escalations for whoever sets
+  // the level (BFP, or the system Admin); affiliates and IDs for the hub.
+  const answersAlarms = decidesAlarms(access);
   const reviewsAffiliates = can(access, PERM.REVIEW_AFFILIATES);
   const reviewsIds = can(access, PERM.REVIEW_IDS);
 
@@ -75,17 +97,25 @@ export default function SituationBoard({ onNavigate }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const read = (p) => p.then((rows) => (Array.isArray(rows) ? rows.length : null)).catch(() => null);
+      const rows = (p) => p.then((list) => (Array.isArray(list) ? list : null)).catch(() => null);
       const skip = Promise.resolve(null);
-      const [requests, ids, affiliates] = await Promise.all([
-        answersAlarms ? read(api.alarmRequests('pending')) : skip,
-        reviewsIds ? read(api.pendingVerifications()) : skip,
-        reviewsAffiliates ? read(api.affiliates('pending')) : skip,
+      const [fields, alarms, ids, affiliates] = await Promise.all([
+        rows(api.fieldRequests(['sent'])),
+        answersAlarms ? rows(api.alarmRequests('pending')) : skip,
+        reviewsIds ? rows(api.pendingVerifications()) : skip,
+        reviewsAffiliates ? rows(api.affiliates('pending')) : skip,
       ]);
-      if (!cancelled) setQueues({ requests, ids, affiliates });
+      if (cancelled) return;
+      setQueues({
+        requests: fields || alarms
+          ? countWaiting(access, { fields: fields ?? [], alarms: alarms ?? [] })
+          : null,
+        ids: ids?.length,
+        affiliates: affiliates?.length,
+      });
     })();
     return () => { cancelled = true; };
-  }, [answersAlarms, reviewsIds, reviewsAffiliates]);
+  }, [access, answersAlarms, reviewsIds, reviewsAffiliates, check]);
 
   const split = splitsIncidents(access);
   const routed = incidents.filter((inc) => actsOn(access, inc));
@@ -95,18 +125,17 @@ export default function SituationBoard({ onNavigate }) {
     : routed.length ? t('All acknowledged') : t('None active');
 
   const others = [
-    answersAlarms && { key: 'requests', icon: 'requests', label: t('Alarm Escalations'), count: queues?.requests },
+    { key: 'requests', icon: 'requests', label: t('Requests to answer'), count: queues?.requests },
     reviewsAffiliates && { key: 'affiliates', icon: 'organization', label: t('Affiliate requests'), count: queues?.affiliates },
     reviewsIds && { key: 'idreview', icon: 'verification', label: t('ID reviews'), count: queues?.ids },
   ].filter((q) => q && (queues == null || q.count != null));
 
-  const eyebrow = org?.name ? `${org.name} · ${variantLabel(access)}` : t('Operations');
-
   return (
     <div className="rpl-page rpl-board">
       <PageHeader
-        eyebrow={eyebrow}
+        className="web-page-header--board"
         title={t('Dashboard')}
+        badge={<StatusChip label={variantLabel(access)} />}
         description={t('Your work first, then how responses are going.')}
       />
 
@@ -132,6 +161,9 @@ export default function SituationBoard({ onNavigate }) {
           />
         ))}
       </section>
+
+      <AwayNotice incidents={incidents} />
+      <OrgConsoles />
 
       <StatisticsPanel access={access} />
     </div>

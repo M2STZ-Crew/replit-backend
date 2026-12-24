@@ -274,14 +274,14 @@ def test_actions_that_write_their_own_audit_row_are_not_double_audited(path: str
 
 
 # --------------------------------------------------------------------------- #
-# Evacuation sites beyond Pasay (Section 2.4)
+# Evacuation sites and their cities (Section 2.4)
 # --------------------------------------------------------------------------- #
-def test_a_new_site_defaults_to_pasay() -> None:
+def test_a_new_site_with_no_city_is_in_metro_manila() -> None:
     site = EvacuationSiteCreate(name="Cuneta Astrodome", latitude=14.54, longitude=120.99)
-    assert site.city == "Pasay City"
+    assert site.city == "Metro Manila"
 
 
-def test_a_site_may_be_outside_pasay() -> None:
+def test_a_site_may_be_in_any_city() -> None:
     site = EvacuationSiteCreate(
         name="Parañaque shelter", latitude=14.48, longitude=121.01, city="Parañaque City"
     )

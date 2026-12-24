@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import AgencyPlate from '../ui/AgencyPlate.jsx';
 import Icon from '../ui/Icon.jsx';
 import { GROUPS, SETTINGS } from './nav.js';
 import { t } from '../../i18n/i18n.jsx';
@@ -13,14 +14,6 @@ import { t } from '../../i18n/i18n.jsx';
  *
  * Only the destinations scroll: the toggle, Settings and the account stay in
  * view however many destinations there are. */
-
-const AGENCY_PLATE = {
-  fire_volunteer: { icon: 'fire', tone: 'fire' },
-  bfp: { icon: 'fire', tone: 'fire' },
-  police: { icon: 'organization', tone: 'police' },
-  medical: { icon: 'organization', tone: 'medical' },
-  barangay: { icon: 'barangay', tone: 'barangay' },
-};
 
 function CountBadge({ count, label }) {
   if (!count) return null;
@@ -94,12 +87,7 @@ function Brand({ rail, onToggle, tip }) {
 }
 
 function Organization({ org, rail }) {
-  const plate = AGENCY_PLATE[org.agency] ?? { icon: 'organization', tone: 'neutral' };
-  const tile = (
-    <span className={`rpl-plate rpl-plate--${plate.tone}`} aria-hidden="true">
-      <Icon name={plate.icon} size={16} />
-    </span>
-  );
+  const tile = <AgencyPlate agency={org.agency} />;
   if (rail) {
     return (
       <div className="rpl-org is-rail" title={`${org.name} · ${org.role}`}>

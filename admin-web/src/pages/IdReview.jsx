@@ -7,6 +7,8 @@ import {
 } from '../components/ui/index.js';
 import ZoomablePhoto from '../components/ui/ZoomablePhoto.jsx';
 import { t } from '../i18n/i18n.jsx';
+import BackButton from '../components/ui/BackButton.jsx';
+import Mark from '../components/ui/Mark.jsx';
 
 /* ID reviews (REPLIT (MAIN) 10 · A50 875:7972, A51 875:8156; Section 2.1
  * Tier 2, Section 2.6): National IDs residents sent from the app. The reviewer
@@ -106,7 +108,7 @@ export default function IdReview() {
     return (
       <>
         <Review item={open} onBack={() => setOpenId(null)} onDecided={decided} />
-        {notice && <div className="rpl-toast" role="status"><span aria-hidden="true">✓</span>{notice}</div>}
+        {notice && <div className="rpl-toast" role="status"><Mark name="check" />{notice}</div>}
       </>
     );
   }
@@ -158,7 +160,7 @@ export default function IdReview() {
         </div>
       )}
 
-      {notice && <div className="rpl-toast" role="status"><span aria-hidden="true">✓</span>{notice}</div>}
+      {notice && <div className="rpl-toast" role="status"><Mark name="check" />{notice}</div>}
     </div>
   );
 }
@@ -265,7 +267,7 @@ function Review({ item, onBack, onDecided }) {
 
   return (
     <div className="rpl-page rpl-incident">
-      <button type="button" className="rpl-text-button rpl-back" onClick={onBack}>{t('← All ID reviews')}</button>
+      <BackButton onClick={onBack}>{t('All ID reviews')}</BackButton>
       <PageHeader
         eyebrow={t('ID review · Resident account')}
         title={name}

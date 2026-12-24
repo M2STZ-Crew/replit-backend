@@ -56,6 +56,20 @@ _RESPONDER_COLS = """
     u.id, u.full_name, u.email, u.mobile, u.agency_type::text as agency_type,
     u.is_active, u.created_at, u.deactivated_at, u.personal_email,
     (u.personal_email_verified_at is not null) as personal_email_verified,
+    (
+        select r.title from public.org_roster r
+        where r.organization_id = u.primary_org_id and r.user_id = u.id
+    ) as title,
+    (
+        select d.vehicle_name from public.dispatch_logs d
+        where d.responder_id = u.id and d.vehicle_name is not null
+        order by d.dispatched_at desc
+        limit 1
+    ) as last_vehicle,
+    exists (
+        select 1 from auth.users s
+        where s.id = u.id and s.last_sign_in_at is not null
+    ) as signed_in,
     exists (
         select 1 from public.dispatch_logs d
         where d.responder_id = u.id and d.status = 'active'
@@ -162,6 +176,7 @@ async def create_responder(
         else None
     )
     full_name = f"{first} {last}"
+    title = (payload.title or "").strip() or None
     password = temporary_password()
 
     new_id, email = await lifecycle.make_sign_in(
@@ -170,6 +185,11 @@ async def create_responder(
 
     try:
         async with db.acquire() as conn, conn.transaction():
+            # The roster keeps what they do; the account's row is read after it.
+            if title and user.primary_org_id is not None:
+                await lifecycle.put_on_roster(
+                    conn, lifecycle.RESPONDER, user.primary_org_id, new_id, title
+                )
             row = await conn.fetchrow(
                 f"""
                 update public.users u
@@ -211,6 +231,7 @@ async def create_responder(
                     "organization_id": (
                         str(user.primary_org_id) if user.primary_org_id else None
                     ),
+                    "title": title,
                 },
             )
     except Exception:

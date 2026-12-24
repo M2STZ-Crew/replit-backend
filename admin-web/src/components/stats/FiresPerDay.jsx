@@ -6,10 +6,13 @@ import { t } from '../../i18n/i18n.jsx';
 /* Fires per day (v1.12.50): one series, so one colour and no legend. A
  * pointer anywhere over a day, or the arrow keys, read that day; the table
  * has every one. Labelled where it counts: the busiest day. Days before the
- * records (production was reset 13 Nov 2026) say No records, not zero. */
+ * records (production was reset 13 Nov 2026) say No records, not zero.
+ *
+ * ADM-20 (6 Dec 2026): 262 high, the unit over the counts, 64 px a fire on
+ * the 30 days' 0–3 scale, 12 px labels. */
 
-const HEIGHT = 206;
-const TOP = 22; // room for the busiest day's label
+const HEIGHT = 262;
+const TOP = 44; // room for the unit and the busiest day's label
 const FOOT = 26; // the dates
 const AXIS = 28; // the counts
 const WIDEST = 24;
@@ -137,6 +140,7 @@ export default function FiresPerDay({ days, since = null }) {
       >
         {width > 0 && (
           <svg width={width} height={HEIGHT} aria-hidden="true" focusable="false">
+            <text className="rpl-axis-unit" x={0} y={12}>{t('Fires')}</text>
             {ticks.map((tick) => {
               const y = base - heightOf(tick);
               return (
@@ -168,7 +172,7 @@ export default function FiresPerDay({ days, since = null }) {
               <text
                 className="rpl-column-label"
                 x={Math.min(width - 8, middle(busiest))}
-                y={base - heightOf(most) - 6}
+                y={base - heightOf(most) - 10}
                 textAnchor="middle"
               >
                 {most}
@@ -177,11 +181,17 @@ export default function FiresPerDay({ days, since = null }) {
             {days.map((d, i) => {
               if ((n - 1 - i) % every !== 0) return null;
               const x = middle(i);
+              // At either end a date keeps inside the plot (ADM-86).
               const last = x > width - LABEL_ROOM / 2 + 8;
-              // One that would run into the counts is left to the tooltip.
-              if (!last && x < AXIS + LABEL_ROOM / 2 - 12) return null;
+              const begins = !last && x < AXIS + LABEL_ROOM / 2 - 12;
               return (
-                <text key={`date-${d.day}`} className="rpl-axis-text" x={last ? width : x} y={base + 18} textAnchor={last ? 'end' : 'middle'}>
+                <text
+                  key={`date-${d.day}`}
+                  className="rpl-axis-text"
+                  x={last ? width : begins ? AXIS : x}
+                  y={base + 20}
+                  textAnchor={last ? 'end' : begins ? 'start' : 'middle'}
+                >
                   {shortDay(d.day)}
                 </text>
               );
@@ -194,7 +204,12 @@ export default function FiresPerDay({ days, since = null }) {
             <span>{longDay(days[shownAt].day)}</span>
           </div>
         )}
-        {total === 0 && unknown < n && <p className="rpl-chart-none">{t('No fires in this period.')}</p>}
+        {/* No fires, said over the days that have records. Where those are
+            too few to hold the line, the band's No records and the Fires
+            tile say it (ADM-12: a new organization, records from today). */}
+        {total === 0 && (n - unknown) * band >= 160 && (
+          <p className="rpl-chart-none" style={{ left: AXIS + unknown * band }}>{t('No fires in this period.')}</p>
+        )}
       </div>
       <span id={hintId} className="web-sr-only">{t('Left and Right arrows read each day.')}</span>
       <span className="web-sr-only" aria-live="polite">

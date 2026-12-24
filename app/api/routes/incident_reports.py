@@ -1,11 +1,11 @@
 """Incident PDF report endpoint (Phase 14).
 
-Streams the incident report PDF (visibility-checked staff): the incident, its
-timeline, every responding team's Post-Incident Report, and the latest AI
-summary. Reuses the structured facts from app.services.ai_summary.
+Streams the incident report PDF (visibility-checked staff): the CIAR in its six
+parts as it was locked, or what is on record so far, with the corrections beside
+it (app.services.ciar).
 
 The PDF is built at each download, never stored, so it always carries every
-report filed so far and the newest summary.
+report filed so far and every correction.
 
 v1.12.5: the app downloads it in the phone's browser, which cannot send the
 sign-in token. The app asks for a five-minute link first (``report-link``) and
@@ -27,7 +27,9 @@ from app.core.logging import get_logger
 from app.db.session import Database
 from app.schemas.ai import ReportLinkResponse
 from app.schemas.auth import AuthenticatedUser
-from app.services.ai_summary import PH_TIME, gather_incident_facts
+from app.services.ai_summary import PH_TIME
+from app.services.ciar import document
+from app.services.corrections import list_corrections
 from app.services.incident import assert_responded, visible_agencies
 from app.services.pdf_report import build_fire_out_pdf
 from app.services.practice import same_world_sql
@@ -100,22 +102,16 @@ async def incident_report_pdf(
 
 async def _build_pdf(db: Database, incident_id: UUID) -> tuple[bytes, str]:
     """The PDF, and a file name a person can find in Downloads."""
-    facts = await gather_incident_facts(db, incident_id)
-    # The newest summary: it is rewritten each time another team files, so the
-    # latest is the one that covers every report in the facts.
-    summary = await db.fetchrow(
-        """
-        select summary_text, model from public.ai_summaries
-        where area_id = $1 order by generated_at desc limit 1
-        """,
-        incident_id,
-    )
+    ciar = await document(db, incident_id)
     pdf_bytes = build_fire_out_pdf(
-        facts.structured,
-        summary["summary_text"] if summary else None,
-        summary_model=summary["model"] if summary else None,
+        ciar["facts"],
+        None,
+        summary_model=ciar["model"],
+        parts=ciar["parts"],
+        locked_at=ciar["locked_at"],
+        corrections=await list_corrections(db, incident_id),
     )
-    return pdf_bytes, _file_name(facts.structured)
+    return pdf_bytes, _file_name(ciar["facts"])
 
 
 def _file_name(structured: dict[str, object]) -> str:

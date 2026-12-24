@@ -1,6 +1,6 @@
 # RepLiT Backend
 
-Production backend for **RepLiT** — the Pasay City Fire Volunteer Coordination
+Production backend for **RepLiT** — Metro Manila's Fire Volunteer Coordination
 Platform (M2STZ Capstone, v8). FastAPI + Supabase (PostgreSQL/PostGIS),
 built and managed with [uv](https://docs.astral.sh/uv/).
 

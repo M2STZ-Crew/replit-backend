@@ -8,6 +8,7 @@ fan out to the per-incident channel only.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -16,6 +17,9 @@ from app.schemas.incident import IncidentDetail
 from app.services.practice import world_channel
 
 _FIRE_AGENCIES = ("fire_volunteer", "bfp")
+
+# Every signed-in Admin console listens here (admin-web/src/live/socket.js).
+ADMIN_CHANNEL = "role:admin"
 
 
 def _incident_agencies(detail: IncidentDetail) -> set[str]:
@@ -106,13 +110,21 @@ async def broadcast_roll_call(incident_id: UUID) -> None:
     )
 
 
-async def broadcast_field_request(item: dict[str, Any], event: str) -> None:
-    """An on-scene request was sent or answered (v1.12.56).
+async def _note_to_admins(message: dict[str, Any], practice: bool) -> None:
+    """Every Admin's console hears that something changed, never what: each
+    screen reads again what it may show (v1.12.57)."""
+    await manager.broadcast(world_channel(ADMIN_CHANNEL, practice), message)
 
-    To the incident's channel, so the asker's screen shows the answer, and to
-    the organisation's, so its Admins' Requests page updates without a refresh.
-    ``event`` is sent, acknowledged or done; ``request`` is the request as the
-    API returns it.
+
+async def broadcast_field_request(item: dict[str, Any], event: str) -> None:
+    """A request was sent, answered or passed on (v1.12.56, v1.12.57).
+
+    An on-scene request goes to the incident's channel, so the asker's screen
+    shows the answer, and to their organisation's, so its Admins' Requests page
+    updates without a refresh. One between organisations goes to the two of
+    them alone. The central hub and the system account, who follow every
+    organisation's, hear only that something changed. ``event`` is sent,
+    passed_on or the answer; ``request`` is the request as the API returns it.
     """
     message = {
         "type": "field_request",
@@ -122,10 +134,28 @@ async def broadcast_field_request(item: dict[str, Any], event: str) -> None:
         "status": item.get("status"),
         "request": item,
     }
-    if item.get("area_id"):
+    asked = item.get("to_organization_id")
+    if item.get("area_id") and not asked:
         await manager.broadcast(f"incident:{item['area_id']}", message)
-    if item.get("organization_id"):
-        await manager.broadcast(f"org:{item['organization_id']}", message)
+    for organization in (item.get("organization_id"), asked):
+        if organization:
+            await manager.broadcast(f"org:{organization}", message)
+    await _note_to_admins(
+        {k: v for k, v in message.items() if k != "request"}, bool(item.get("is_practice"))
+    )
+
+
+async def broadcast_availability(organization_id: UUID, away_since: datetime | None) -> None:
+    """An organisation's Admin went away from the console, or came back
+    (v1.12.57): every Admin's console greys it out or lights it up again."""
+    await _note_to_admins(
+        {
+            "type": "organization_availability",
+            "organization_id": str(organization_id),
+            "away_since": away_since.isoformat() if away_since else None,
+        },
+        False,
+    )
 
 
 async def broadcast_water_reading(incident_id: UUID, item: dict[str, Any]) -> None:

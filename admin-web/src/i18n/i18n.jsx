@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import { TAGALOG } from './tagalog.js';
+import Mark from '../components/ui/Mark.jsx';
 
 /* The Admin console in English or in Tagalog at CEFR B1 (Tagalog everywhere,
  * 1.3), the same two languages as the app, with the same rule: the English
@@ -143,7 +144,7 @@ export function LanguageSwitch({ className = '' }) {
           className={`rpl-chip${language === code ? ' is-selected' : ''}`}
           onClick={() => setLanguage(code)}
         >
-          {language === code && <span aria-hidden="true">✓</span>}
+          {language === code && <Mark name="check" />}
           {name}
         </button>
       ))}

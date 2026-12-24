@@ -1,4 +1,4 @@
-import { t } from '../i18n/i18n.jsx';
+import { currentLanguage, t } from '../i18n/i18n.jsx';
 /* What this Admin may do in the console (ARBAC; PRD v13/v14 §4.6; REPLIT
  * (MAIN) 10 · A00 "Four permission variants").
  *
@@ -108,9 +108,13 @@ export function splitsIncidents(access) {
   return access?.act_agencies != null;
 }
 
+// "Fire" the agency is also the fire itself in English; Tagalog has a word
+// for each.
+const fireWord = () => (currentLanguage() === 'tl' ? 'Bumbero' : 'Fire');
+
 const AGENCY_WORD = {
-  get fire_volunteer() { return t('Fire'); },
-  get bfp() { return t('Fire'); },
+  get fire_volunteer() { return fireWord(); },
+  get bfp() { return fireWord(); },
   get police() { return t('Police'); },
   get medical() { return t('Medical'); },
   get barangay() { return t('Barangay'); },
@@ -126,9 +130,25 @@ const VARIANT_LABEL = {
   get barangay() { return t('Barangay'); },
 };
 
-/// What this Admin answers for, in a word: "Fire", "Police" …
+/// What an agency is asked for, in a word: "Fire", "Police" …
+export function agencyWord(agency) {
+  return AGENCY_WORD[agency] ?? t('your agency');
+}
+
+/// What this Admin answers for, in the same word.
 export function routedWord(access) {
-  return AGENCY_WORD[access?.organization?.agency_type] ?? t('your agency');
+  return agencyWord(access?.organization?.agency_type);
+}
+
+/// The agencies a team of [agency] answers for: Fire Volunteer and BFP both
+/// answer Fire.
+export function answersFor(agency) {
+  return FIRE.includes(agency) ? FIRE : [agency];
+}
+
+/// What kind of organization it is, written out: "Bureau of Fire Protection".
+export function teamName(agency) {
+  return VARIANT_LABEL[agency] ?? t('Organization');
 }
 
 /// The sidebar's line under the organisation's name (A00): "Police · Admin".

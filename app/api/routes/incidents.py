@@ -100,7 +100,7 @@ from app.services.incident_notify import (
 )
 from app.services.incident_statistics import PERIODS, incident_statistics
 from app.services.map_feed import publish_area_change
-from app.services.pir_queue import pir_progress
+from app.services.pir_queue import ciar_pending_sql, pir_progress, report_due_sql
 from app.services.practice import recipients_sql, same_world_sql
 from app.services.tracking import gps_arrival_distance, publish_tracking
 from app.services.verifier import fetch_verifier
@@ -163,7 +163,9 @@ _SUMMARY_COLS = """
     to_jsonb(a) ->> 'place_line' as place_line,
     -- The alarm status (v1.12.49).
     a.alarm_level_set_by, a.alarm_level_set_at,
-""" + f"    {alarm_status.under_control_at_sql('a')} as under_control_at\n"
+""" + f"""    {alarm_status.under_control_at_sql('a')} as under_control_at,
+    {ciar_pending_sql('a')} as ciar_pending
+"""
 
 
 # --------------------------------------------------------------------------- #
@@ -538,8 +540,8 @@ async def incident_stats(user: StaffUser, db: DatabaseDep) -> IncidentStats:
             f"select count(*) from public.areas where status = 'reported' and {world}"
         )
         pending_reports = await db.fetchval(
-            "select count(*) from public.areas "
-            f"where status = 'post_incident_report' and {world}"
+            f"select count(*) from public.areas a where {report_due_sql('a')} "
+            f"and {same_world_sql(user.is_practice, 'a')}"
         )
     elif not agencies:
         active = 0
@@ -562,8 +564,7 @@ async def incident_stats(user: StaffUser, db: DatabaseDep) -> IncidentStats:
             agencies,
         )
         pending_reports = await db.fetchval(
-            f"select count(*) from public.areas a "
-            f"where a.status = 'post_incident_report' and {visible}",
+            f"select count(*) from public.areas a where {report_due_sql('a')} and {visible}",
             agencies,
         )
 
@@ -1775,7 +1776,8 @@ async def get_roll_call(incident_id: UUID, user: StaffUser, db: DatabaseDep) -> 
     Anyone who can see the incident reads the counts and the fire-out votes.
     Who asked for help, where and their number are for the team going to the
     fire: its Coordinator and units (answered "Coordinator and units on
-    scene"). A resident who asked and then said something else of themselves
+    scene"). An Admin reads the count, never the person (v1.12.57; Figma
+    ADM-26p). A resident who asked and then said something else of themselves
     is no longer listed.
     """
     await _load_status(db, incident_id, user)
@@ -1804,7 +1806,7 @@ async def get_roll_call(incident_id: UUID, user: StaffUser, db: DatabaseDep) -> 
         incident_id,
         FIRE_OUT_WINDOW_MINUTES,
     )
-    going = await org_is_going(db, incident_id, user)
+    going = user.role != "admin" and await org_is_going(db, incident_id, user)
     help_items: list[HelpRequestItem] = []
     if going:
         rows = await db.fetch(

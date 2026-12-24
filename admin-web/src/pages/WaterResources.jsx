@@ -18,7 +18,9 @@ import BaseTiles from '../map/BaseTiles.jsx';
 import WaterRequests, { WATER_REQUEST_LAYERS } from '../components/water/WaterRequests.jsx';
 import MapManagement from './MapManagement.jsx';
 import { t } from '../i18n/i18n.jsx';
+import { TILE_ATTRIBUTION } from '../map/tiles.js';
 import SearchBox from '../components/ui/SearchBox.jsx';
+import Mark from '../components/ui/Mark.jsx';
 
 /* Water resources (REPLIT (MAIN) 10 · A32 871:4044 list, A33 871:4382 map
  * and detail, A34 delete, A34b deleted; PRD v13 §4.9.6): every hydrant,
@@ -89,7 +91,7 @@ function Detail({ row, onClose, onDelete, floating = false }) {
           <h2 className="rpl-detail-title" id="rpl-water-detail-title">{row.name || row.address || nameOf(row)}</h2>
         </div>
         <button type="button" className="rpl-icon-button" onClick={onClose} aria-label={t('Close details')}>
-          <span aria-hidden="true">✕</span>
+          <Mark name="close" />
         </button>
       </div>
       <dl className="rpl-facts">
@@ -222,7 +224,7 @@ export default function WaterResources({ onOpenIncident, initialEdit = null }) {
       />
 
       {notice && (
-        <div className="rpl-toast" role="status"><span aria-hidden="true">✓</span>{notice}</div>
+        <div className="rpl-toast" role="status"><Mark name="check" />{notice}</div>
       )}
 
       <div className="rpl-tabs rpl-tabs--page" role="tablist" aria-label={t('View')}>
@@ -295,6 +297,8 @@ export default function WaterResources({ onOpenIncident, initialEdit = null }) {
               />
             ))}
           </MapContainer>
+          {/* The tiles' licence asks for this credit (Leaflet's own box is off). */}
+          <span className="rpl-map-credit">{TILE_ATTRIBUTION}</span>
           {selected && (
             <Detail row={selected} floating onClose={() => setSelectedId(null)} onDelete={() => setDeleting(selected)} />
           )}

@@ -2,6 +2,7 @@ import { useId, useRef } from 'react';
 
 import Icon from './Icon.jsx';
 import { t } from '../../i18n/i18n.jsx';
+import Mark from './Mark.jsx';
 
 /* The console's one search box (v1.12.48; 22 Nov 2026: "Kapag pinindot yung
  * Search ang weird ng Design niya parang naka Default"): one ring around the
@@ -24,7 +25,7 @@ export default function SearchBox({ label, placeholder, value, onChange }) {
       />
       {value && (
         <button type="button" className="rpl-search-clear" onClick={() => onChange('')} aria-label={t('Clear search')}>
-          <span aria-hidden="true">✕</span>
+          <Mark name="close" />
         </button>
       )}
     </div>

@@ -26,6 +26,25 @@ FIRE_SUBTYPES: dict[str, tuple[str, ...]] = {
     "chemical": (),
 }
 
+# How each is written, as the app and the console write it.
+_SUBTYPE_NAME = {
+    "high_tension_wire": "High-tension wire",
+    "suv": "SUV",
+    "e_bike": "E-bike",
+    "e_car": "E-car",
+}
+
+
+def fire_type_text(fire_type: str | None, subtype: str | None) -> str | None:
+    """"Structural — Residential", "Grass", or None while nobody has said."""
+    if not fire_type:
+        return None
+    kind = fire_type.replace("_", " ").capitalize()
+    if not subtype:
+        return kind
+    return f"{kind} — {_SUBTYPE_NAME.get(subtype, subtype.replace('_', ' ').capitalize())}"
+
+
 # Where a fire type can be set: on scene, and afterwards to correct it before
 # the Area closes.
 ON_SCENE_STATUSES = frozenset({"arrived", "fire_out", "post_incident_report"})

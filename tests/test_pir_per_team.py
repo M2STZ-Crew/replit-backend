@@ -7,8 +7,12 @@ team files twice; and each captain's tray lists what their own team still owes.
 
 Since v1.12.27 (12 Nov 2026): only a fire team that joined the incident files;
 the incident stays at "To file" until every joined team has, so one team's
-report no longer clears it for the others; the last report closes it, and only
-then is the CIAR started. With no fire team joined, the first report closes it.
+report no longer clears it for the others, and only the last one starts the
+CIAR. With no fire team joined, the first report is the last.
+
+Since v1.12.57 (24 Dec 2026) the CIAR closes the incident when it is attached
+(tests/test_ciar.py). With no AI key there is none to wait for, so the last
+report closes it, as before: ``events`` is that server, ``ai_events`` the other.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -23,9 +28,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_current_user, get_database
-from app.api.routes import post_incident_reports
+from app.api.routes import incidents, post_incident_reports
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
+from app.schemas.incident import IncidentSummary
+from app.services import pir_queue
 
 _AREA = uuid4()
 _HERCULES, _BFP = uuid4(), uuid4()
@@ -54,6 +61,7 @@ class _State:
         self.joined: list[UUID] = joined or []  # the fire teams that joined
         self.teams: list[UUID] = []  # who has filed, in order
         self.closes = 0
+        self.inserted: tuple[Any, ...] = ()  # the last report, as it was stored
 
 
 class _Tx:
@@ -79,6 +87,7 @@ class _Conn:
             return 1 if args[1] in self.s.teams else None
         if "insert into public.post_incident_reports" in q:
             self.s.teams.append(args[5] or args[1])  # organization_id, else filed_by
+            self.s.inserted = args
             return uuid4()
         return None
 
@@ -178,7 +187,23 @@ def events(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(post_incident_reports, "finish_incident_change", _finish)
     monkeypatch.setattr(post_incident_reports, "summarize_in_background", _summarize)
     monkeypatch.setattr(post_incident_reports, "record_audit", _audit)
+    monkeypatch.setattr(
+        post_incident_reports,
+        "get_settings",
+        lambda: SimpleNamespace(deepseek_configured=False),
+    )
     return seen
+
+
+@pytest.fixture
+def ai_events(events: list[str], monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The same, on a server that writes CIARs."""
+    monkeypatch.setattr(
+        post_incident_reports,
+        "get_settings",
+        lambda: SimpleNamespace(deepseek_configured=True),
+    )
+    return events
 
 
 @pytest.fixture
@@ -233,6 +258,34 @@ def test_one_teams_report_leaves_the_incident_to_file_for_the_others(
     assert state.status == "closed" and state.closes == 1, "the last report closes it"
     assert events[-2:] == ["incident_closed", "summary_scheduled"]
     assert response.json()["organization_id"] == str(_BFP)
+
+
+def test_the_last_report_leaves_the_closing_to_the_ciar(
+    client: TestClient, ai_events: list[str]
+) -> None:
+    """Figma COO-14: "Incident closes - when the CIAR is attached"."""
+    state = _State("post_incident_report", joined=[_HERCULES, _BFP])
+    db = _Db(state)
+    _as(_captain(_HERCULES), db)
+    assert _file(client).status_code == 201
+    assert ai_events == ["post_incident_report_added"], "BFP has still to file: no CIAR yet"
+
+    _as(_captain(_BFP, "bfp"), db)
+    assert _file(client).status_code == 201
+
+    assert state.status == "post_incident_report" and state.closes == 0
+    assert ai_events[1:] == ["post_incident_report_added", "summary_scheduled"]
+
+
+def test_a_report_after_it_closed_keeps_it_closed(
+    client: TestClient, ai_events: list[str]
+) -> None:
+    state = _State("closed", joined=[_HERCULES, _BFP])
+    state.teams = [_HERCULES]
+    _as(_captain(_BFP, "bfp"), _Db(state))
+    assert _file(client).status_code == 201
+    assert state.status == "closed" and state.closes == 0
+    assert ai_events == ["post_incident_report_added", "summary_scheduled"]
 
 
 def test_a_team_that_did_not_join_cannot_file(client: TestClient, events: list[str]) -> None:
@@ -330,6 +383,12 @@ def test_the_tray_is_what_my_team_still_owes(client: TestClient) -> None:
     assert "d.status <> 'withdrawn'" in query
     assert "not exists ( select 1 from public.post_incident_reports p" in query
     assert args == (["fire_volunteer", "bfp"], _BFP, captain.id)
+    # One nobody joined needs one report. With it in, the incident only waits
+    # for its CIAR, and no captain is asked for another.
+    assert (
+        "and not exists ( select 1 from public.post_incident_reports p2 "
+        "where p2.area_id = a.id )"
+    ) in query.replace("-- One report is enough: it waits only for its CIAR now. ", "")
 
 
 @pytest.mark.parametrize(
@@ -346,6 +405,41 @@ def test_only_a_team_captain_owes_a_report(client: TestClient, user: Authenticat
     response = client.get("/post-incident-reports/owed")
     assert response.status_code == 200 and response.json() == []
     assert db.fetches == []
+
+
+# --------------------------------------------------------- counting them ---
+@pytest.mark.parametrize("role", ["admin", "sub_admin"])
+def test_one_that_waits_only_for_its_ciar_is_not_a_report_due(
+    client: TestClient, role: str
+) -> None:
+    """Every report is in: nobody has anything to send (v1.12.57)."""
+    asked: list[str] = []
+
+    class _Count(_Db):
+        async def fetchval(self, query: str, *args: Any) -> int:
+            asked.append(" ".join(query.split()))
+            return 3
+
+    user = AuthenticatedUser(
+        id=uuid4(), role=role, agency_type=None if role == "admin" else "fire_volunteer"
+    )
+    _as(user, _Count(_State("closed")))
+    response = client.get("/incidents/stats")
+
+    assert response.status_code == 200 and response.json()["pending_reports"] == 3
+    due = " ".join(pir_queue.report_due_sql("a").split())
+    assert due.startswith("(a.status = 'post_incident_report' and not (exists (select 1 from")
+    assert len([q for q in asked if due in q]) == 1
+    assert not [q for q in asked if "a.status = 'post_incident_report'" in q and due not in q]
+
+
+def test_a_list_says_which_incidents_wait_only_for_their_ciar() -> None:
+    summary = " ".join(incidents._SUMMARY_COLS.split())
+    assert summary.endswith("else false end as ciar_pending")
+    # Only worked out where it can be true: the lists carry hundreds of others.
+    assert "case when a.status = 'post_incident_report' then (exists" in summary
+    # A row without it (nothing written before v1.12.57 has it) reads as no.
+    assert IncidentSummary.model_fields["ciar_pending"].default is False
 
 
 # -------------------------------------------------------------- database ---

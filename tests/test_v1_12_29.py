@@ -97,6 +97,9 @@ def test_a_phone_before_the_release_is_behind_it() -> None:
     # An app before 1.12.37 registered with its build number too.
     assert is_older("1.12.36 (58)", "1.12.37")
     assert is_older("1.9.0", "1.12.37"), "compared as numbers, not text"
+    # The app's version 2, its new design, follows 1.12.71 (24 Dec 2026).
+    assert is_older("1.12.71 play", "2.0.2")
+    assert not is_older("2.0.2", "1.12.71")
     # A phone that never said is told.
     assert is_older(None, "1.12.37")
     assert is_older("", "1.12.37")

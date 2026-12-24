@@ -73,7 +73,8 @@ class IncidentStats(BaseModel):
     pending_verify: int = 0
     units_deployed: int = 0
     units_standby: int = 0
-    # Fire out, Post-Incident Report not yet filed — the captain's tray (v10 §2.5).
+    # Fire out, and a team still owes its Post-Incident Report — the captain's
+    # tray (v10 §2.5). Not the ones that only wait for their CIAR (v1.12.57).
     pending_reports: int = 0
 
 
@@ -129,6 +130,9 @@ class IncidentSummary(BaseModel):
     # The full place for detail screens (v1.12.45): "Near F. Victor Street,
     # Barangay 76 Zone 10, Pasay"; designation is the short form alerts use.
     place_line: str | None = None
+    # At post_incident_report with every report in: nobody owes one, and the
+    # incident closes when its CIAR is attached (v1.12.57).
+    ciar_pending: bool = False
 
 
 class IncidentRoute(BaseModel):

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 
-import AuthBrand from '../components/AuthBrand.jsx';
+import AuthBrand, { MobileBrand } from '../components/AuthBrand.jsx';
 import { t } from '../i18n/i18n.jsx';
+import Mark from '../components/ui/Mark.jsx';
 
 /* Set up an organisation's Admin account from its one-time link (REPLIT
- * (MAIN) 10 · A07 862:1013 available, A08 taken, A09 not allowed, A10 link
- * expired, A11 already used). Routed at /admin-registration since v1.12.53
+ * (MAIN) 10 · ADM-07 862:1013 available, 07e empty, 07s creating, 07m phone,
+ * ADM-08 taken, ADM-09 not allowed, ADM-10 link expired, ADM-11 already
+ * used). Routed at /admin-registration since v1.12.53
  * (pages/AdminRegistrationPage.jsx, which reads the link from the server).
  *
  *   link        { state: 'valid' | 'expired' | 'used', organization, expiresAt? }
@@ -18,17 +20,30 @@ import { t } from '../i18n/i18n.jsx';
  * decide; none is assumed here. */
 
 const STATUS = {
-  available: { tone: 'ok', mark: '✓', get text() { return t('Available'); } },
-  taken: { tone: 'danger', mark: '✕', get text() { return t('Already taken — try another'); } },
-  not_allowed: { tone: 'danger', mark: '✕', get text() { return t('Not allowed — choose another'); } },
+  available: { tone: 'ok', mark: <Mark name="check" />, get text() { return t('Available'); } },
+  taken: { tone: 'danger', mark: '!', get text() { return t('Already taken — try another'); } },
+  not_allowed: { tone: 'danger', mark: '!', get text() { return t('Not allowed — choose another'); } },
   invalid: { tone: 'danger', mark: '!', text: null },
-  checking: { tone: 'quiet', mark: '…', get text() { return t('Checking…'); } },
+  checking: { tone: 'quiet', mark: null, get text() { return t('Checking…'); } },
 };
+
+/* Every Admin registration state: the brand panel and, like sign-in, a form
+ * that stands on the panel with no card. Each form starts with <MobileBrand />,
+ * which shows only on a phone (ADM-07m). */
+export function AuthPanel({ children }) {
+  return (
+    <div className="lg lg--plain">
+      <AuthBrand />
+      <div className="lg-panel">{children}</div>
+    </div>
+  );
+}
 
 function Ended({ link }) {
   const used = link.state === 'used';
   return (
     <div className="lg-form">
+      <MobileBrand />
       <div className="lg-head">
         <span className="lg-kicker">{link.organization}</span>
         <h2 className="lg-title">{used ? t('This link was already used') : t('This link has expired')}</h2>
@@ -55,21 +70,16 @@ export default function AdminRegistration({ link, domain, rule, checkPrefix, onC
     if (rule && !rule.test(value)) { setStatus('invalid'); return undefined; }
     let alive = true;
     setStatus('checking');
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       Promise.resolve(checkPrefix(value))
         .then((s) => { if (alive) setStatus(STATUS[s] ? s : null); })
         .catch(() => { if (alive) setStatus(null); });
     }, 300);
-    return () => { alive = false; clearTimeout(t); };
+    return () => { alive = false; clearTimeout(timer); };
   }, [prefix, rule, checkPrefix]);
 
   if (link.state !== 'valid') {
-    return (
-      <div className="lg">
-        <AuthBrand />
-        <div className="lg-panel"><Ended link={link} /></div>
-      </div>
-    );
+    return <AuthPanel><Ended link={link} /></AuthPanel>;
   }
 
   const email = `${prefix.trim()}${domain}`;
@@ -90,45 +100,63 @@ export default function AdminRegistration({ link, domain, rule, checkPrefix, onC
   }
 
   return (
-    <div className="lg">
-      <AuthBrand />
-      <div className="lg-panel">
-        <form className="lg-form" onSubmit={submit} noValidate>
-          <div className="lg-head">
-            <span className="lg-kicker">{link.organization}{' '}{t('· Accepted')}</span>
-            <h2 className="lg-title">{t('Set up your Admin account')}</h2>
-            <p className="lg-sub">{t('Choose the first part of your Admin email. The ending {domain} is fixed.', { domain })}</p>
+    <AuthPanel>
+      <form className="lg-form" onSubmit={submit} noValidate aria-busy={busy || undefined}>
+        <MobileBrand />
+        <div className="lg-head">
+          <div className="lg-kicker-row">
+            <span className="lg-kicker">{link.organization}</span>
+            <span className="rf-status is-ok">{t('Accepted')}</span>
           </div>
+          <h2 className="lg-title">{t('Set up your Admin account')}</h2>
+          <p className="lg-sub">{t('Choose the first part of your Admin email. The ending {domain} is fixed.', { domain })}</p>
+        </div>
 
-          <label className="lg-field">
-            <span className="dc-eyebrow">{t('Prefix')}</span>
-            <span className="lg-prefix">
-              <input value={prefix} onChange={(e) => setPrefix(e.target.value.toLowerCase())} autoComplete="off" spellCheck="false" disabled={busy} aria-describedby="lg-prefix-help" />
-              <span className="lg-prefix-domain"><span aria-hidden="true">🔒</span> {domain}</span>
-            </span>
-            {rule?.help && <span className="lg-help" id="lg-prefix-help">{rule.help}</span>}
-          </label>
+        {/* The answer to a prefix shows in the card below; the field keeps
+            its edge, as ADM-08 and ADM-09 draw it, and points to the answer. */}
+        <label className="lg-field">
+          <span className="dc-eyebrow">{t('Prefix')}</span>
+          <span className="lg-prefix">
+            <input
+              value={prefix}
+              onChange={(e) => setPrefix(e.target.value.toLowerCase())}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck="false"
+              disabled={busy}
+              aria-describedby="lg-prefix-help lg-prefix-status"
+            />
+            <span className="lg-prefix-domain">{domain}</span>
+          </span>
+          {rule?.help && <span className="lg-help" id="lg-prefix-help">{rule.help}</span>}
+        </label>
 
-          {prefix.trim() && (
-            <div className="lg-preview" aria-live="polite">
-              <span className="dc-eyebrow">{t('Your Admin sign-in')}</span>
-              <span className="lg-preview-email">{email}</span>
-              {shown && (
-                <span className={`lg-preview-status is-${shown.tone}`}>
-                  <span aria-hidden="true">{shown.mark}</span> {shown.text ?? rule?.help}
-                </span>
-              )}
-            </div>
-          )}
+        {prefix.trim() && (
+          <div className="lg-preview" aria-live="polite">
+            <span className="dc-eyebrow">{t('Your Admin sign-in')}</span>
+            <span className="lg-preview-email">{email}</span>
+            {shown && (
+              <span className={`lg-preview-status is-${shown.tone}`} id="lg-prefix-status">
+                {shown.mark && <span className="rf-mark" aria-hidden="true">{shown.mark}</span>}
+                {shown.text ?? rule?.help}
+              </span>
+            )}
+          </div>
+        )}
 
-          {error && <div className="lg-error" role="alert">{error}</div>}
+        {error && (
+          <div className="lg-error" role="alert">
+            <span className="lg-alert-mark" aria-hidden="true">!</span>
+            <span>{error}</span>
+          </div>
+        )}
 
-          <button type="submit" className="lg-submit" disabled={busy || status !== 'available'}>
-            {busy ? t('Creating…') : t('Create Admin account')}
-          </button>
-          {link.expiresAt && <p className="lg-help">{t('This link works once and expires')}{' '}{link.expiresAt}.</p>}
-        </form>
-      </div>
-    </div>
+        <button type="submit" className={`lg-submit${busy ? ' is-busy' : ''}`} disabled={busy || status !== 'available'}>
+          {busy && <span className="lg-spinner" aria-hidden="true" />}
+          {busy ? t('Creating…') : t('Create Admin account')}
+        </button>
+        {link.expiresAt && <p className="lg-help">{t('This link works once and expires')}{' '}{link.expiresAt}.</p>}
+      </form>
+    </AuthPanel>
   );
 }

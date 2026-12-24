@@ -1,4 +1,4 @@
-import { statusOf } from '../../lib/status.js';
+import { statusLabel } from '../../lib/status.js';
 import { t } from '../../i18n/i18n.jsx';
 
 /* How far an Area has come (REPLIT (MAIN) 10 · A23, A26): six steps, the
@@ -19,9 +19,9 @@ function stepOf(status) {
   return STEPS.findIndex((s) => s.key === status || s.also?.includes(status));
 }
 
-export default function LifecycleProgress({ status }) {
+export default function LifecycleProgress({ status, ciarPending = false }) {
   const at = stepOf(status);
-  const label = statusOf(status).label;
+  const label = statusLabel({ status, ciar_pending: ciarPending });
   return (
     <div className="rpl-progress">
       <div className="rpl-progress-head">

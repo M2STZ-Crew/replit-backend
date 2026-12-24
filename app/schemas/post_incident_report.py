@@ -1,9 +1,10 @@
-"""Post-Incident Report schemas (v10 Section 2.5).
+"""Post-Incident Report schemas (v10 Section 2.5; v1.12.57's scene profile).
 
-Filed once by the responding team captain after fire out: when it happened and
-when the fire was out, the units that went, the driver, everyone who went, and
-what came off the trucks. Every answer is a selection - the app offers the
-organisation's units, members and equipment to pick from, so nothing is typed.
+Filed once by the responding team captain after fire out: what the team saw and
+the water it used, the backup that arrived, the units that went, the driver,
+everyone who went, what came off the trucks, and the captain's own words. The
+app fills in what the system already knows - the times, the water readings, who
+arrived - and the captain changes what is off (Figma COO-13).
 
 The form is single-submit with no draft state, so the create model is the whole
 validation: a report that passes it is complete, and one that does not is
@@ -13,10 +14,17 @@ refused outright.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal, get_args
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas.field_request import WaterSourceType
+
+# What the team saw (COO-13 "Tick what you saw"). The values are the database's
+# checks (supabase/migrations/20261224090000_console_features.sql).
+SmokeColour = Literal["thick_black", "grey_white", "other"]
+SceneSign = Literal["lpg_explosion", "electrical_arcing", "other"]
 
 # A phone's clock is rarely exact; this much "in the future" is tolerated.
 _CLOCK_SKEW = timedelta(minutes=5)
@@ -63,8 +71,37 @@ class RosterMember(BaseModel):
         return value or None
 
 
+class WaterUsed(BaseModel):
+    """One water source the team drew from, and what was in it before and after.
+
+    Filled in from the readings the units recorded at the fire
+    (``water_readings``); either level may be unknown."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    source_type: WaterSourceType
+    source_id: UUID | None = None
+    name: str = Field(min_length=1, max_length=200, description="e.g. 'H-074 - Taft Avenue'.")
+    before_pct: int | None = Field(default=None, ge=0, le=100, multiple_of=5)
+    after_pct: int | None = Field(default=None, ge=0, le=100, multiple_of=5)
+    recorded_by: str | None = Field(default=None, max_length=200)
+    recorded_at: datetime | None = None
+
+
+class BackupArrived(BaseModel):
+    """Another organisation that came to the fire, and how many of its units."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    organization_id: UUID | None = None
+    name: str = Field(min_length=1, max_length=200)
+    agency: str | None = Field(default=None, max_length=40)
+    units: int | None = Field(default=None, ge=1, le=200)
+
+
 class PostIncidentReportCreate(BaseModel):
-    """The captain's report. Everything but the two times is required.
+    """The captain's report. The times, the scene profile (smoke, signs, water,
+    backup) and the narrative may be left out; the rest is required.
 
     The times default to what the system recorded - when the first report came
     in and when fire out was declared - so the captain only changes them if the
@@ -90,9 +127,19 @@ class PostIncidentReportCreate(BaseModel):
     equipment_taken: list[str] = Field(
         min_length=1, max_length=100, description="Items taken off the units."
     )
-    # Not asked for any more (the form is selection-only). Accepted so an app
-    # build from before the change can still file.
-    notes: str | None = Field(default=None, max_length=4000)
+    # The scene profile (v1.12.57). Optional, so an app from before it can
+    # still file.
+    smoke_colours: list[SmokeColour] = Field(
+        default_factory=list, max_length=20, description="The smoke seen; empty if not said."
+    )
+    scene_signs: list[SceneSign] = Field(
+        default_factory=list, max_length=20, description="Sound and visual signs."
+    )
+    water_used: list[WaterUsed] = Field(default_factory=list, max_length=50)
+    backup_arrived: list[BackupArrived] = Field(default_factory=list, max_length=100)
+    notes: str | None = Field(
+        default=None, max_length=4000, description="The narrative, in the captain's own words."
+    )
     false_alarm: bool = Field(
         default=False,
         description=(
@@ -145,6 +192,13 @@ class PostIncidentReportCreate(BaseModel):
                 seen.add(key)
                 kept.append(unit)
         return kept
+
+    @field_validator("smoke_colours", "scene_signs")
+    @classmethod
+    def _each_tick_once(cls, ticks: list[Any], info: Any) -> list[Any]:
+        """Each choice once, in the form's order."""
+        order = get_args(SmokeColour if info.field_name == "smoke_colours" else SceneSign)
+        return [value for value in order if value in ticks]
 
     @field_validator("equipment_taken")
     @classmethod
@@ -212,12 +266,35 @@ class PostIncidentReportCreate(BaseModel):
         return ", ".join(types)
 
 
+class BackupOption(BackupArrived):
+    """An organisation that answered the fire, for the captain to tick."""
+
+    arrived: bool = Field(description="A unit of it arrived on scene; ticked at first.")
+
+
+class PostIncidentReportPrefill(BaseModel):
+    """What the system already knows for a team's report (v1.12.57; COO-13b)."""
+
+    water_used: list[WaterUsed] = Field(
+        description="The sources this team recorded a level for, from its readings."
+    )
+    backup: list[BackupOption] = Field(
+        description="The other organisations that answered, those on scene first."
+    )
+
+
 class PostIncidentReportResponse(BaseModel):
     """A filed Post-Incident Report, with the incident it closed."""
 
     id: UUID
     area_id: UUID
     area_designation: str
+    # The incident's report reference and place, and what was burning (v1.12.57).
+    reference: str | None = None
+    place_line: str | None = None
+    area_status: str | None = None
+    fire_type: str | None = None
+    fire_subtype: str | None = None
     resolved_at: datetime | None = None
     incident_at: datetime | None = None
     fire_out_at: datetime | None = None
@@ -236,6 +313,11 @@ class PostIncidentReportResponse(BaseModel):
     driver_user_id: UUID | None = None
     roster: list[RosterMember]
     equipment_taken: list[str]
+    # The scene profile (v1.12.57); empty on reports filed before it.
+    smoke_colours: list[SmokeColour] = Field(default_factory=list)
+    scene_signs: list[SceneSign] = Field(default_factory=list)
+    water_used: list[WaterUsed] = Field(default_factory=list)
+    backup_arrived: list[BackupArrived] = Field(default_factory=list)
     notes: str | None = None
     false_alarm: bool = False
     false_alarm_note: str | None = None

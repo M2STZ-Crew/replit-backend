@@ -1,8 +1,78 @@
 # Changelog
 
 Versions follow `MAJOR.MINOR.PATCH`. MINOR tracks the Master Context generation
-(1.12.x implements `MASTER_CONTEXT_v12.md`); the backend, both web consoles and
-the mobile app (`replit-android`) carry the same number.
+(1.12.x implements `MASTER_CONTEXT_v12.md`). The backend and both web consoles
+carry the same number; the mobile app (`replit-android`) did too until its new
+design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
+
+---
+
+## v1.12.57 — 24 December 2026 — The Admin console follows the new design; requests between organizations, AFK, the six-part CIAR
+
+Backend and admin console. Goes with app v2.0.2 (Stage 4 of the Figma
+overhaul). One migration, `20261224090000_console_features.sql`, to apply
+**before** this deploys: the server reads and writes all of it. It only adds
+columns, a small counter table and a trigger, and gives a reference to the
+incidents that already have a report (their "updated" time stays). Older apps
+ignore the new parts.
+
+**Admin console**
+
+- **Every screen is redrawn from Figma page 10 (Admin Web Experience)**, in
+  dark and light, English and Tagalog, on a computer, a tablet and a phone:
+  signing in, the affiliate request and its review, Admin registration, the
+  start-up screens, Dashboard, Incidents and an incident's page, Overlap,
+  Live map, Map settings, Alarm Escalations, Reports & CIAR, Audit log,
+  Organization, Accounts, ID review, Prank reports and Settings.
+- **Alarm Escalations is one inbox** (ADM-40 to ADM-46): alarm requests, what
+  Coordinators ask from the scene, and what other organizations ask, with
+  Inbox, Sent and History. An on-scene request can be passed on.
+- **Away from keyboard** (ADM-71, ADM-72): an Admin's own switch in Settings.
+  Others see the organization greyed out with "AFK", and a notice on a fire
+  that waits for it. Nothing is blocked.
+- **An incident's page** (ADM-26) shows the safety roll call, on-scene
+  requests, the help asked of others and which reports are still owed.
+- **Reports & CIAR** (ADM-60 to ADM-66): the six parts, corrections, and the
+  audit trail of one incident. The Audit log says things in sentences.
+- **The live map opens on the fires that are burning**, else on all of Metro
+  Manila; Map settings opens where that browser last left it.
+- "Outside Pasay" is gone: a map point says its own city. The Tagalog follows
+  the app's words.
+
+**Server**
+
+- **Requests between organizations** (Figma ADM-41 to ADM-44).
+  `POST /field-requests` asks one organization for water or equipment, or every
+  Admin of an agency for backup, on an incident routed to the caller's; with
+  `passes_on` it passes an on-scene request on and tells whoever asked. An
+  answer is acknowledged, accepted, declined or taken back, with a note.
+- **`PUT /organizations/mine/availability`** is the AFK switch.
+  `GET /organizations` adds `away_since` and `admin_count`.
+- **The six-part CIAR.** Once every team that joined has sent its
+  Post-Incident Report, the server writes the CIAR and attaching it closes the
+  incident, in one transaction. Parts I to V are built from the records; the
+  AI writes only the narrative, Part VI. It is never edited or rewritten. A
+  try that fails is made again every ten minutes (`app/workers/ciar.py`).
+  Without an AI key the last report closes the incident, as before.
+  `GET /incidents/{id}/ciar` gives the parts and where it stands.
+- **Corrections** (`POST /incidents/{id}/corrections`, Admins only): what the
+  CIAR says, what is right and why, kept in the audit log beside it, and shown
+  with it on the console, in the app and in the PDF.
+- **The Post-Incident Report's scene profile**: `smoke_colours`,
+  `scene_signs`, `water_used` and `backup_arrived`, all optional.
+  `GET /incidents/{id}/post-incident-report/prefill` fills in the water and
+  the backup from the records.
+- **Report references** ("IR-2026-00142"), given when an incident's first
+  report is filed. Practice fires count on their own.
+- `GET /incidents/{id}/nearest-water`: the closest usable source within 2 km.
+- `GET /map/hydrants`, `/map/bodies-of-water` and `/map/underground-cisterns`
+  give staff the last level a crew recorded; residents get none.
+  `GET /team/responders` adds each one's position, last vehicle and whether
+  they have signed in. `GET /audit-logs` adds the incident's reference and what
+  was burning.
+- **"I need help" goes to the Coordinator and the units on scene only**; an
+  Admin sees the counts, on the server too.
+- `DEEPSEEK_MAX_TOKENS` now defaults to 2048, so a long narrative is not cut.
 
 ---
 

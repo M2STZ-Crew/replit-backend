@@ -18,13 +18,21 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.api.deps import AdminUser, DatabaseDep, StaffUser
-from app.core.exceptions import ForbiddenError, NotFoundError
+from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.core.logging import get_logger
-from app.schemas.organization import OrganizationMember, OrganizationSummary
+from app.realtime.events import broadcast_availability
+from app.schemas.organization import (
+    AvailabilityUpdate,
+    OrganizationAvailability,
+    OrganizationMember,
+    OrganizationSummary,
+)
 from app.services.access import ALL_ORGANIZATIONS, admin_access
+from app.services.audit import record_audit
+from app.services.practice import recipients_sql
 
 log = get_logger(__name__)
 
@@ -47,7 +55,9 @@ _ORG_COLS = (
     "(to_jsonb(o) ->> 'standing_changed_at')::timestamptz as standing_changed_at, "
     "case when to_jsonb(o) ->> 'standing' = 'revoked' "
     "     then (to_jsonb(o) ->> 'standing_changed_at')::timestamptz + interval '30 days' "
-    "end as restorable_until"
+    "end as restorable_until, "
+    # Away from the console (v1.12.57): null without migration 20261224090000.
+    "(to_jsonb(o) ->> 'away_since')::timestamptz as away_since"
 )
 
 
@@ -59,9 +69,74 @@ _ORG_COLS = (
 async def list_organizations(
     admin: AdminUser, db: DatabaseDep
 ) -> list[OrganizationSummary]:
-    """List every affiliate organization with personnel + equipment counts."""
-    rows = await db.fetch(f"select {_ORG_COLS} from public.organizations o order by o.name")
+    """List every affiliate organization with personnel + equipment counts, how
+    many of its Admins could answer a request, and whether it is away."""
+    rows = await db.fetch(
+        f"select {_ORG_COLS}, "
+        "(select count(*) from public.users au where au.primary_org_id = o.id "
+        "and au.role = 'admin' and au.is_active "
+        f"and {recipients_sql(admin.is_practice, 'au')}) as admin_count "
+        "from public.organizations o order by o.name"
+    )
     return [OrganizationSummary.model_validate(dict(r)) for r in rows]
+
+
+@router.put(
+    "/mine/availability",
+    response_model=OrganizationAvailability,
+    summary="Admin: say my organization is away from the console, or back",
+)
+async def set_my_availability(
+    payload: AvailabilityUpdate, request: Request, admin: AdminUser, db: DatabaseDep
+) -> OrganizationAvailability:
+    """Away from keyboard (ADM-71): only the Admin's own switch sets it.
+
+    Other Admins see the organisation greyed out with an AFK chip. Nothing is
+    blocked: requests still reach it, and its Coordinators still acknowledge.
+    """
+    access = admin_access(admin)
+    if access is None or access.organization_id is None:
+        raise ConflictError(
+            "The system account belongs to no organization, so it is never away.",
+            error_code="no_organization",
+        )
+    if admin.is_practice:
+        raise ForbiddenError(
+            "A practice account can't change what other organizations see.",
+            error_code="practice_account",
+        )
+    org_id = access.organization_id
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow(
+            "select away_since from public.organizations where id = $1 for update", org_id
+        )
+        if row is None:
+            raise NotFoundError("Organization not found.")
+        since = row["away_since"]
+        changed = (since is not None) != payload.away
+        if changed:
+            since = await conn.fetchval(
+                """
+                update public.organizations
+                   set away_since = case when $2 then now() end,
+                       away_by = case when $2 then $3::uuid end
+                 where id = $1
+                returning away_since
+                """,
+                org_id,
+                payload.away,
+                admin.id,
+            )
+            await record_audit(
+                conn, request, admin,
+                action="organization.away" if payload.away else "organization.available",
+                entity_type="organization", entity_id=org_id,
+                metadata={"organization": access.organization_name},
+            )
+    if changed:
+        log.info("organization_availability", organization_id=str(org_id), away=payload.away)
+        await broadcast_availability(org_id, since)
+    return OrganizationAvailability(organization_id=org_id, away_since=since)
 
 
 # A name to show for every member: accounts made before names were required

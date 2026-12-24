@@ -15,10 +15,17 @@ append-only action record.
 One report per responding team. A fire is often fought by more than one team,
 and each captain records their own units, crew and equipment. Since v1.12.27
 (12 Nov 2026) only a fire team that joined the incident files, the incident
-stays at "To file" until every one of them has, and the last report closes
-it and starts the CIAR (app/services/pir_queue.py). An incident no fire team
-joined is closed by the first report, as before. /post-incident-reports/owed
-is each captain's tray of the ones their team has still to file.
+stays at "To file" until every one of them has (app/services/pir_queue.py). An
+incident no fire team joined needs one report. /post-incident-reports/owed is
+each captain's tray of the ones their team has still to file.
+
+Since v1.12.57 the last report starts the CIAR, and the CIAR closes the
+incident when it is attached (Figma COO-14 "Incident closes - when the CIAR is
+attached"; app/services/ciar.py). A server with no AI key has no CIAR to wait
+for, so there the last report closes it, as before. The report also carries the
+scene profile: the smoke and signs the team saw, the water it used and the
+backup that arrived, filled in from the readings and arrivals on record
+(/post-incident-report/prefill).
 """
 
 from __future__ import annotations
@@ -32,18 +39,22 @@ from fastapi import APIRouter, BackgroundTasks, Query, Request, status
 
 from app.api.deps import DatabaseDep, StaffUser
 from app.api.routes.incidents import _SUMMARY_COLS, finish_incident_change
+from app.core.config import get_settings
 from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.logging import get_logger
 from app.db.session import Database
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.incident import IncidentSummary
 from app.schemas.post_incident_report import (
+    BackupOption,
     PostIncidentReportCreate,
+    PostIncidentReportPrefill,
     PostIncidentReportResponse,
+    WaterUsed,
 )
 from app.services.access import ALL_RECORDS, admin_access
-from app.services.ai_summary import summarize_in_background
 from app.services.audit import record_audit
+from app.services.ciar import summarize_in_background
 from app.services.incident import (
     COORDINATING_AGENCIES,
     assert_incident_visible,
@@ -56,6 +67,7 @@ from app.services.incident import (
     visible_agencies,
     visible_area_sql,
 )
+from app.services.incident_records import ANSWERED_SQL, water_used_sql
 from app.services.pir_queue import PirProgress, expected_teams_sql, pir_progress
 from app.services.practice import same_world_sql
 
@@ -68,6 +80,8 @@ router = APIRouter(tags=["post_incident_reports"])
 # back in one shape.
 _REPORT_SELECT = """
     select p.id, p.area_id, a.designation as area_designation, a.resolved_at,
+           a.report_ref as reference, a.place_line, a.status::text as area_status,
+           a.fire_type, a.fire_subtype,
            coalesce(p.incident_at, a.reported_at) as incident_at,
            coalesce(p.fire_out_at, a.resolved_at) as fire_out_at,
            p.filed_by, p.filed_by_name, p.filed_by_role::text as filed_by_role,
@@ -75,6 +89,7 @@ _REPORT_SELECT = """
            p.organization_id, o.name as organization_name,
            p.units, p.truck_equipment_id, p.truck_label, p.truck_type,
            p.driver_name, p.driver_user_id, p.roster, p.equipment_taken, p.notes,
+           p.smoke_colours, p.scene_signs, p.water_used, p.backup_arrived,
            p.false_alarm, p.false_alarm_note, p.submitted_at
     from public.post_incident_reports p
     join public.areas a on a.id = p.area_id
@@ -91,8 +106,11 @@ _NOT_JOINED = (
 
 def _to_response(row: Any) -> PostIncidentReportResponse:
     data = dict(row)
-    if isinstance(data.get("roster"), str):
-        data["roster"] = json.loads(data["roster"])
+    for key in ("roster", "water_used", "backup_arrived"):
+        if isinstance(data.get(key), str):
+            data[key] = json.loads(data[key])
+    for key in ("smoke_colours", "scene_signs", "water_used", "backup_arrived"):
+        data[key] = list(data.get(key) or [])
     units = data.get("units")
     if isinstance(units, str):
         units = json.loads(units)
@@ -118,6 +136,15 @@ def _team_of(user: AuthenticatedUser) -> UUID:
     return user.primary_org_id or user.id
 
 
+def _assert_may_file(progress: PirProgress, team: UUID) -> None:
+    if not progress.may_file(team):
+        raise ForbiddenError(
+            _NOT_JOINED,
+            error_code="not_joined",
+            details={"waiting_on": list(progress.waiting_names)},
+        )
+
+
 async def _load_reports(db: Database, incident_id: UUID) -> list[PostIncidentReportResponse]:
     """Every team's report on one incident, in the order they were filed."""
     rows = await db.fetch(
@@ -139,7 +166,7 @@ async def _load_team_report(
     "/incidents/{incident_id}/post-incident-report",
     response_model=PostIncidentReportResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="File my team's Post-Incident Report; the first one closes the incident",
+    summary="File my team's Post-Incident Report; the last one starts the CIAR",
 )
 async def file_post_incident_report(
     incident_id: UUID,
@@ -153,12 +180,13 @@ async def file_post_incident_report(
 
     Only a fire team that joined the incident files (a 403 ``not_joined``
     otherwise), once (409). The incident stays post_incident_report until the
-    last joined team has filed; that report closes it. One team's report no
-    longer clears the incident for the others. With no fire team joined, the
-    first report closes it, as before.
+    last joined team has filed: one team's report does not clear it for the
+    others. With no fire team joined, one report is enough.
 
-    The AI post-incident summary (the CIAR) is scheduled only once every
-    joined team has filed, so it covers all of them (12 Nov 2026).
+    The CIAR is started only once every joined team has filed, so it covers all
+    of them (12 Nov 2026), and it closes the incident when it is attached
+    (v1.12.57). With no AI key there is none to wait for: the last report
+    closes the incident itself.
     """
     assert_team_captain(user)
     await assert_incident_visible(db, incident_id, user)
@@ -199,18 +227,18 @@ async def file_post_incident_report(
         if current != "closed":
             assert_transition(current, "closed")
         before = await pir_progress(conn, incident_id)
-        if not before.may_file(team):
-            raise ForbiddenError(
-                _NOT_JOINED,
-                error_code="not_joined",
-                details={"waiting_on": list(before.waiting_names)},
-            )
+        _assert_may_file(before, team)
         if team in before.filed:
             raise ConflictError(_ALREADY_FILED)
         after = PirProgress(before.expected, before.filed | {team})
-        # The last joined team's report closes it; until then it stays "To
-        # file" for the others.
-        closing = current != "closed" and after.complete
+        # Until the last joined team has filed it stays "To file" for the
+        # others. Then the CIAR closes it, or this report does when the server
+        # writes none.
+        closing = (
+            current != "closed"
+            and after.complete
+            and not get_settings().deepseek_configured
+        )
         try:
             report_id = await conn.fetchval(
                 """
@@ -218,10 +246,12 @@ async def file_post_incident_report(
                     (area_id, filed_by, filed_by_name, filed_by_role, filed_by_agency,
                      organization_id, truck_equipment_id, truck_label, truck_type,
                      driver_name, driver_user_id, roster, equipment_taken, notes,
-                     false_alarm, false_alarm_note, incident_at, fire_out_at, units)
+                     false_alarm, false_alarm_note, incident_at, fire_out_at, units,
+                     smoke_colours, scene_signs, water_used, backup_arrived)
                 values ($1, $2, $3, $4::public.user_role, $5::public.agency_type,
                         $6, $7, $8, $9, $10, $11, $12::jsonb, $13::text[], $14,
-                        $15, $16, $17, $18, $19::jsonb)
+                        $15, $16, $17, $18, $19::jsonb,
+                        $20::text[], $21::text[], $22::jsonb, $23::jsonb)
                 returning id
                 """,
                 incident_id,
@@ -245,6 +275,10 @@ async def file_post_incident_report(
                 incident_at,
                 fire_out_at,
                 json.dumps(units),
+                list(payload.smoke_colours),
+                list(payload.scene_signs),
+                json.dumps([w.model_dump(mode="json") for w in payload.water_used]),
+                json.dumps([b.model_dump(mode="json") for b in payload.backup_arrived]),
             )
         except asyncpg.UniqueViolationError as exc:
             raise ConflictError(_ALREADY_FILED) from exc
@@ -281,17 +315,52 @@ async def file_post_incident_report(
         report_id=str(report_id),
         user_id=str(user.id),
     )
-    # Only the first report changes what a reporter sees; a later one is news to
-    # staff alone.
+    # A report is news to staff alone, unless it closed the incident.
     await finish_incident_change(
         db, incident_id, "incident_closed" if closing else "post_incident_report_added"
     )
-    # The CIAR, once every team that joined has filed.
+    # The CIAR, once every team that joined has filed. It closes the incident.
     if after.complete:
         background.add_task(summarize_in_background, incident_id)
     report = await _load_team_report(db, incident_id, team)
     assert report is not None
     return report
+
+
+# This team's own readings, whoever of it wrote them down.
+_WATER_USED_SQL = water_used_sql("(w.organization_id = $2 or w.recorded_by = $3)")
+
+
+@router.get(
+    "/incidents/{incident_id}/post-incident-report/prefill",
+    response_model=PostIncidentReportPrefill,
+    summary="What is already on record for my team's Post-Incident Report",
+)
+async def prefill_post_incident_report(
+    incident_id: UUID, user: StaffUser, db: DatabaseDep
+) -> PostIncidentReportPrefill:
+    """The water this team recorded and the organisations that came, for the
+    captain to check and change before sending (Figma COO-13b "From hydrant
+    updates - editable", "From the audit log - editable"). A captain whose team
+    did not join hears it here (403 ``not_joined``), before filling it in."""
+    assert_team_captain(user)
+    await assert_incident_visible(db, incident_id, user)
+    _assert_may_file(await pir_progress(db, incident_id), _team_of(user))
+    water = await db.fetch(_WATER_USED_SQL, incident_id, user.primary_org_id, user.id)
+    backup = await db.fetch(ANSWERED_SQL, incident_id, user.primary_org_id)
+    return PostIncidentReportPrefill(
+        water_used=[WaterUsed.model_validate(dict(w)) for w in water],
+        backup=[
+            BackupOption(
+                organization_id=b["organization_id"],
+                name=b["name"],
+                agency=b["agency"],
+                units=b["arrived"] or b["went"] or None,
+                arrived=bool(b["arrived"]),
+            )
+            for b in backup
+        ],
+    )
 
 
 @router.get(
@@ -367,7 +436,13 @@ async def list_owed_post_incident_reports(
               a.status = 'post_incident_report'
               and (
                 exists (select 1 from ({expected_teams_sql('a.id')}) e where e.team = $2)
-                or not exists (select 1 from ({expected_teams_sql('a.id')}) e2)
+                or (
+                  not exists (select 1 from ({expected_teams_sql('a.id')}) e2)
+                  -- One report is enough: it waits only for its CIAR now.
+                  and not exists (
+                    select 1 from public.post_incident_reports p2 where p2.area_id = a.id
+                  )
+                )
               )
             )
             or (

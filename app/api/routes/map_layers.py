@@ -100,6 +100,38 @@ _CISTERN_COLS = (
 )
 
 
+# The last three levels recorded at each source of one kind. A practice fire's
+# stay among the practice accounts.
+_LEVELS_SQL = """
+    select source_id, level_pct, recorded_at, organization_name
+      from (
+        select w.source_id, w.level_pct, w.created_at as recorded_at,
+               o.name as organization_name,
+               row_number() over (
+                   partition by w.source_id order by w.created_at desc
+               ) as newest
+          from public.water_readings w
+          join public.areas a on a.id = w.area_id
+          left join public.organizations o on o.id = w.organization_id
+         where w.source_type = $1 and a.is_practice = $2
+      ) latest
+     where newest <= 3
+     order by source_id, newest
+"""
+
+
+async def _with_levels(
+    user: AuthenticatedUser, db: Database, source_type: str, rows: list[Any]
+) -> list[dict[str, Any]]:
+    """The rows with the water levels recorded at each source (v1.12.57). They
+    say whether a source is any use, so a resident's copy carries none."""
+    found: dict[UUID, list[dict[str, Any]]] = {}
+    if user.role != "general_user" and rows:
+        for level in await db.fetch(_LEVELS_SQL, source_type, user.is_practice):
+            found.setdefault(level["source_id"], []).append(dict(level))
+    return [{**dict(r), "levels": found.get(r["id"], [])} for r in rows]
+
+
 def _active_only(user: AuthenticatedUser, include_inactive: bool) -> str:
     """The ``where`` for a list: active rows, unless the map's editor asks for all."""
     access = admin_access(user)
@@ -120,7 +152,10 @@ async def list_hydrants(
         f"select {_HYDRANT_COLS} from public.hydrants "
         f"{_active_only(user, include_inactive)} order by code nulls last"
     )
-    return [HydrantResponse.model_validate(_for_resident(user, dict(r))) for r in rows]
+    return [
+        HydrantResponse.model_validate(_for_resident(user, r))
+        for r in await _with_levels(user, db, "hydrant", rows)
+    ]
 
 
 @router.get(
@@ -222,7 +257,10 @@ async def list_bodies_of_water(
         rows = await db.fetch(
             f"select {_WATER_COLS_BEFORE_1_12_43} from public.bodies_of_water order by name"
         )
-    return [BodyOfWaterResponse.model_validate(dict(r)) for r in rows]
+    return [
+        BodyOfWaterResponse.model_validate(r)
+        for r in await _with_levels(user, db, "body_of_water", rows)
+    ]
 
 
 @router.get(
@@ -265,7 +303,10 @@ async def list_cisterns(
         f"select {_CISTERN_COLS} from public.underground_cisterns "
         f"{_active_only(user, include_inactive)} order by code nulls last"
     )
-    return [CisternResponse.model_validate(_for_resident(user, dict(r))) for r in rows]
+    return [
+        CisternResponse.model_validate(_for_resident(user, r))
+        for r in await _with_levels(user, db, "cistern", rows)
+    ]
 
 
 @router.get(

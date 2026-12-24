@@ -1,4 +1,4 @@
-import { AGENCY_LABEL, ago, statusOf } from '../../lib/status.js';
+import { AGENCY_LABEL, ago, statusLabel } from '../../lib/status.js';
 import Place from '../Place.jsx';
 import { RAIL_BELOW, useMedia } from '../../lib/useMedia.js';
 import Icon from '../ui/Icon.jsx';
@@ -56,7 +56,7 @@ function IncidentCards({
         // With no column heading, the organization's chip says whose it is,
         // and stays out where it would only repeat the status.
         const ours = yourOrg?.(inc);
-        const oursSays = ours && ours.label !== statusOf(inc.status).label;
+        const oursSays = ours && ours.label !== statusLabel(inc);
         const stats = [
           [t('Reports'), inc.report_count],
           [t('Confidence'), confidenceOf(inc)],
@@ -65,7 +65,7 @@ function IncidentCards({
         return (
           <li key={inc.id} className={`rpl-incident-card${unread ? ' is-unread' : ''}${inc.id === selectedId ? ' is-selected' : ''}`}>
             <span className="rpl-incident-card-chips">
-              <LifecycleChip status={inc.status} />
+              <LifecycleChip status={inc.status} ciarPending={inc.ciar_pending} />
               <AlarmBadge incident={inc} />
               {oursSays && <StatusChip tone={ours.tone} label={t('Your org: {status}', { status: ours.label })} />}
             </span>
@@ -155,7 +155,7 @@ export default function IncidentTable({
                 </th>
                 <td>
                   <span className="rpl-cell-chips">
-                    <LifecycleChip status={inc.status} />
+                    <LifecycleChip status={inc.status} ciarPending={inc.ciar_pending} />
                     <AlarmBadge incident={inc} />
                   </span>
                 </td>

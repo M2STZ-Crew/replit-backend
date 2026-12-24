@@ -256,15 +256,20 @@ async def test_following_crews_is_for_a_fire_of_ones_kind() -> None:
 # --------------------------------------------------------------------------- #
 # Live feeds: the shared ones are one per kind
 # --------------------------------------------------------------------------- #
-def test_a_practice_account_hears_the_practice_map_and_agency_feeds() -> None:
+def test_a_practice_account_hears_the_practice_feeds() -> None:
     trainee = _user("sub_admin", "bfp", practice_=True)
     assert ws_route._heard_on(map_feed.MAP_CHANNEL, trainee) == "practice|map:areas"
     assert ws_route._heard_on("agency:bfp", trainee) == "practice|agency:bfp"
-    # A fire's own channel is already one fire; a role's carries no fires.
+    # The Admins' channel carries what organizations ask each other for at a
+    # fire (v1.12.57), so it too is one per kind.
+    assert ws_route._heard_on("role:admin", _user("admin", practice_=True)) == (
+        "practice|role:admin"
+    )
+    # A fire's own channel is already one fire.
     assert ws_route._heard_on(f"incident:{AREA}", trainee) == f"incident:{AREA}"
-    assert ws_route._heard_on("role:sub_admin", trainee) == "role:sub_admin"
     real = _user("sub_admin", "bfp")
     assert ws_route._heard_on(map_feed.MAP_CHANNEL, real) == "map:areas"
+    assert ws_route._heard_on("role:admin", _user("admin")) == "role:admin"
 
 
 async def test_nobody_follows_a_fire_of_the_other_kind_live() -> None:

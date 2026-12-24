@@ -157,7 +157,7 @@ export default function Organization({ onNavigate }) {
               <p className="rpl-empty-line">{t('No equipment on record.')}</p>
             ) : (
               <div className="web-table-wrap">
-                <table className="web-table">
+                <table className="web-table rpl-org-equipment">
                   <caption className="web-sr-only">{t('Equipment')}</caption>
                   <thead>
                     <tr>

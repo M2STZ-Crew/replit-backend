@@ -1,0 +1,405 @@
+{
+ "parts": [
+  {
+   "key": "timeline",
+   "numeral": "I",
+   "title": "Timeline and confidence",
+   "heading": "Timeline and confidence",
+   "summary": "Confidence 0.86 · High",
+   "rows": [
+    {
+     "key": null,
+     "label": "Date",
+     "text": "November 28, 2026"
+    },
+    {
+     "key": null,
+     "label": "First report",
+     "text": "9:38:51 PM · green check"
+    },
+    {
+     "key": null,
+     "label": "Peak report volume",
+     "text": "9:43:10 PM · 7 clustered reports"
+    },
+    {
+     "key": "first_acknowledge",
+     "label": "First acknowledge",
+     "text": "9:41:12 PM · Example Captain, Example Fire Volunteers"
+    },
+    {
+     "key": "arrived",
+     "label": "Arrived on scene",
+     "text": "9:49:40 PM · Example Captain, Example Tanker 1"
+    },
+    {
+     "key": null,
+     "label": "Alarm level",
+     "text": "2nd alarm"
+    },
+    {
+     "key": "under_control",
+     "label": "Under control",
+     "text": "10:02:30 PM"
+    },
+    {
+     "key": "fire_out",
+     "label": "Fire out confirmed",
+     "text": "10:11:02 PM"
+    },
+    {
+     "key": null,
+     "label": "Final confidence",
+     "text": "0.86 · High"
+    }
+   ],
+   "groups": [],
+   "text": null
+  },
+  {
+   "key": "scene",
+   "numeral": "II",
+   "title": "Scene profile",
+   "heading": "Scene profile — Coordinator observations",
+   "summary": "Structural — Residential · grey-white smoke",
+   "rows": [
+    {
+     "key": "fire_type",
+     "label": "Fire type",
+     "text": "Structural — Residential"
+    },
+    {
+     "key": "smoke_colour",
+     "label": "Smoke colour",
+     "text": "Grey-white (wood, paper)"
+    },
+    {
+     "key": "scene_signs",
+     "label": "Sound and visual signs",
+     "text": "Electrical arcing"
+    },
+    {
+     "key": null,
+     "label": "Agencies requested",
+     "text": "Fire, Medical"
+    },
+    {
+     "key": "report1.narrative",
+     "label": "Narrative",
+     "text": "Fire started in the ground floor kitchen and reached the second floor before we arrived. Two lines were laid from the hydrant at the corner. The families next door left before the unit came."
+    }
+   ],
+   "groups": [],
+   "text": null
+  },
+  {
+   "key": "evidence",
+   "numeral": "III",
+   "title": "Evidence trail",
+   "heading": "Crowdsourced evidence trail",
+   "summary": "7 reports · 12 safe, 0 need help",
+   "rows": [
+    {
+     "key": null,
+     "label": "Reports",
+     "text": "7 · 3 photos, 1 video"
+    },
+    {
+     "key": null,
+     "label": "Reporters' badges",
+     "text": "1 green check, 1 green, 1 light green, 4 yellow"
+    },
+    {
+     "key": null,
+     "label": "Residents asked nearby",
+     "text": "21 residents · 15 answered, 6 saw it too"
+    },
+    {
+     "key": null,
+     "label": "Safety roll call",
+     "text": "12 safe, 0 need help, 3 not in the area"
+    },
+    {
+     "key": null,
+     "label": "Said the fire looked out",
+     "text": "3 residents"
+    }
+   ],
+   "groups": [
+    {
+     "title": "Reports in the order they came in",
+     "sub": null,
+     "rows": [
+      {
+       "key": null,
+       "label": "Report 1",
+       "text": "9:38:51 PM · green check · photo"
+      },
+      {
+       "key": null,
+       "label": "Report 2",
+       "text": "9:39:40 PM · yellow badge"
+      },
+      {
+       "key": null,
+       "label": "Report 3",
+       "text": "9:40:22 PM · light green badge · photo"
+      },
+      {
+       "key": null,
+       "label": "Report 4",
+       "text": "9:41:03 PM · yellow badge"
+      },
+      {
+       "key": null,
+       "label": "Report 5",
+       "text": "9:41:55 PM · green badge · video"
+      },
+      {
+       "key": null,
+       "label": "Report 6",
+       "text": "9:42:30 PM · yellow badge · photo"
+      },
+      {
+       "key": null,
+       "label": "Report 7",
+       "text": "9:43:10 PM · yellow badge"
+      }
+     ]
+    }
+   ],
+   "text": null
+  },
+  {
+   "key": "command",
+   "numeral": "IV",
+   "title": "Command audit log",
+   "heading": "Command audit log",
+   "summary": "9 entries, append-only",
+   "rows": [
+    {
+     "key": null,
+     "label": "Acknowledged",
+     "text": "9:41:12 PM · Example Captain, Example Fire Volunteers"
+    },
+    {
+     "key": null,
+     "label": "First unit on the way",
+     "text": "9:43:30 PM · Example Captain, Example Fire Volunteers"
+    },
+    {
+     "key": null,
+     "label": "Arrived on scene",
+     "text": "9:49:40 PM · Example Captain, Example Fire Volunteers · by GPS, 18 m from the fire"
+    },
+    {
+     "key": null,
+     "label": "Set the fire type",
+     "text": "9:50:44 PM · Example Captain, Example Fire Volunteers · Structural — Residential"
+    },
+    {
+     "key": null,
+     "label": "Asked for help on scene",
+     "text": "9:54:12 PM · Example Captain, Example Fire Volunteers · Water 2,000 L"
+    },
+    {
+     "key": null,
+     "label": "Answered a request",
+     "text": "9:56:20 PM · Sample Admin, Example BFP Station · Water: accepted (tender on the way)"
+    },
+    {
+     "key": null,
+     "label": "Raised the alarm",
+     "text": "9:58:30 PM · Sample Inspector, Example BFP Station · 2nd alarm. Strong wind"
+    },
+    {
+     "key": null,
+     "label": "Declared under control",
+     "text": "10:02:30 PM · Example Captain, Example Fire Volunteers"
+    },
+    {
+     "key": null,
+     "label": "Marked fire out",
+     "text": "10:11:02 PM · Example Captain, Example Fire Volunteers"
+    }
+   ],
+   "groups": [],
+   "text": null
+  },
+  {
+   "key": "resources",
+   "numeral": "V",
+   "title": "Resources and logistics",
+   "heading": "Resources and logistics",
+   "summary": "2 hydrants · 3 agencies on scene",
+   "rows": [
+    {
+     "key": "on_scene",
+     "label": "On scene",
+     "text": "Example Fire Volunteers (3 units), Example BFP Station (2 units), Example Medical Team (1 unit)"
+    },
+    {
+     "key": "water_used",
+     "label": "Water used",
+     "text": "EX-074, 80% → 20%; EX-091, 40% → 10%"
+    },
+    {
+     "key": "backup",
+     "label": "Backup that arrived",
+     "text": "Example BFP Station (2 units), Example Medical Team (1 unit)"
+    },
+    {
+     "key": null,
+     "label": "Water requested",
+     "text": "9:54:12 PM · 2,000 L, asked by Example Fire Volunteers, high urgency · Example BFP Station: accepted"
+    },
+    {
+     "key": null,
+     "label": "Fire code",
+     "text": "9:52:05 PM · 10-4 Example code: water needed"
+    }
+   ],
+   "groups": [
+    {
+     "title": "Example Fire Volunteers",
+     "sub": "Reported by Example Captain, 10:24:08 PM",
+     "rows": [
+      {
+       "key": "report1.incident_at",
+       "label": "Time of the incident",
+       "text": "9:38 PM"
+      },
+      {
+       "key": "report1.fire_out_at",
+       "label": "Time the fire was out",
+       "text": "10:11 PM"
+      },
+      {
+       "key": "report1.units",
+       "label": "Units",
+       "text": "Example Tanker 1 (Tanker)"
+      },
+      {
+       "key": "report1.driver",
+       "label": "Driver",
+       "text": "Example Driver"
+      },
+      {
+       "key": "report1.crew",
+       "label": "Crew",
+       "text": "Example Driver (Driver), Example Lieutenant (Nozzle)"
+      },
+      {
+       "key": "report1.equipment",
+       "label": "Equipment taken",
+       "text": "2 hoses, 1 nozzle"
+      }
+     ]
+    }
+   ],
+   "text": null
+  },
+  {
+   "key": "narrative",
+   "numeral": "VI",
+   "title": "Formal narrative",
+   "heading": "Formal narrative",
+   "summary": "Written by AI from parts I–V",
+   "rows": [],
+   "groups": [],
+   "text": "At 9:38 PM on November 28, 2026, residents near Example Street reported a structural fire in a residential building. Seven reports came in within five minutes, and Example Fire Volunteers acknowledged the fire at 9:41 PM.\n\nThe first unit arrived at 9:49 PM. Example BFP Station raised the alarm to the 2nd alarm at 9:58 PM and sent two units and a water tender. The fire was under control at 10:02 PM and out at 10:11 PM.\n\nTwelve residents answered the roll call as safe, and nobody asked for help."
+  }
+ ],
+ "correctable": [
+  {
+   "field": "first_acknowledge",
+   "label": "First acknowledge",
+   "value": "9:41:12 PM · Example Captain, Example Fire Volunteers"
+  },
+  {
+   "field": "arrived",
+   "label": "Arrived on scene",
+   "value": "9:49:40 PM · Example Captain, Example Tanker 1"
+  },
+  {
+   "field": "under_control",
+   "label": "Under control",
+   "value": "10:02:30 PM"
+  },
+  {
+   "field": "fire_out",
+   "label": "Fire out confirmed",
+   "value": "10:11:02 PM"
+  },
+  {
+   "field": "fire_type",
+   "label": "Fire type",
+   "value": "Structural — Residential"
+  },
+  {
+   "field": "smoke_colour",
+   "label": "Smoke colour",
+   "value": "Grey-white (wood, paper)"
+  },
+  {
+   "field": "scene_signs",
+   "label": "Sound and visual signs",
+   "value": "Electrical arcing"
+  },
+  {
+   "field": "report1.narrative",
+   "label": "Narrative",
+   "value": "Fire started in the ground floor kitchen and reached the second floor before we arrived. Two lines were laid from the hydrant at the corner. The families next door left before the unit came."
+  },
+  {
+   "field": "on_scene",
+   "label": "On scene",
+   "value": "Example Fire Volunteers (3 units), Example BFP Station (2 units), Example Medical Team (1 unit)"
+  },
+  {
+   "field": "water_used",
+   "label": "Water used",
+   "value": "EX-074, 80% → 20%; EX-091, 40% → 10%"
+  },
+  {
+   "field": "backup",
+   "label": "Backup that arrived",
+   "value": "Example BFP Station (2 units), Example Medical Team (1 unit)"
+  },
+  {
+   "field": "report1.incident_at",
+   "label": "Time of the incident",
+   "value": "9:38 PM"
+  },
+  {
+   "field": "report1.fire_out_at",
+   "label": "Time the fire was out",
+   "value": "10:11 PM"
+  },
+  {
+   "field": "report1.units",
+   "label": "Units",
+   "value": "Example Tanker 1 (Tanker)"
+  },
+  {
+   "field": "report1.driver",
+   "label": "Driver",
+   "value": "Example Driver"
+  },
+  {
+   "field": "report1.crew",
+   "label": "Crew",
+   "value": "Example Driver (Driver), Example Lieutenant (Nozzle)"
+  },
+  {
+   "field": "report1.equipment",
+   "label": "Equipment taken",
+   "value": "2 hoses, 1 nozzle"
+  },
+  {
+   "field": "narrative",
+   "label": "Formal narrative",
+   "value": null
+  }
+ ]
+}

@@ -1,26 +1,19 @@
+import AvailabilityChip from '../ui/AvailabilityChip.jsx';
 import QuickSettings from './QuickSettings.jsx';
-import { t } from '../../i18n/i18n.jsx';
 
 /* The pass 6 top bar (REPLIT (MAIN) 04 · Top bar): 64 px on the opaque ground
  * with one hairline — which organisation this is and what this Admin may act
- * on, availability, and since v1.12.50 one Settings button in place of the
- * sound and notification ones (22 Nov 2026; QuickSettings.jsx). Restrained:
- * it carries state, never the page's title. */
+ * on, since v1.12.50 one Settings button in place of the sound and
+ * notification ones (22 Nov 2026; QuickSettings.jsx), and since v1.12.57
+ * whether this Admin is at the console (ADM-71, ADM-72). Restrained: it
+ * carries state, never the page's title. */
 
-export function AvailabilityChip({ afk, since }) {
-  return (
-    <span className={`rpl-availability${afk ? ' is-afk' : ''}`}>
-      <span className="rpl-availability-dot" aria-hidden="true" />
-      {afk ? (since ? t('AFK since {since}', { since }) : 'AFK') : t('Available')}
-    </span>
-  );
-}
-
-/* `availability` is `{ afk, since }` once the server reports it (PRD v13
- * §4.6.5); until then it is null and the chip is not drawn — a state the
- * console cannot honour is not shown. */
+/* `away` is since when this organisation is away from the console, null while
+ * it is available, and undefined where nobody can be (the system account) or
+ * the server hasn't said. A phone has room only for the state that matters:
+ * "AFK". */
 export default function TopBar({
-  organization, scope, access, availability = null, onAllSettings, onSignOut,
+  organization, scope, access, away, phone = false, onAllSettings, onSignOut,
 }) {
   return (
     <header className="rpl-topbar">
@@ -34,9 +27,10 @@ export default function TopBar({
         )}
       </p>
 
-      {availability && <AvailabilityChip afk={availability.afk} since={availability.since} />}
-
       <QuickSettings access={access} onAllSettings={onAllSettings} onSignOut={onSignOut} />
+      {away !== undefined && (away || !phone) && (
+        <AvailabilityChip since={away} short={phone} onClick={onAllSettings} />
+      )}
     </header>
   );
 }

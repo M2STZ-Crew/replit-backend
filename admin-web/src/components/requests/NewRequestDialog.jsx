@@ -1,61 +1,138 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import FormDialog from '../ui/FormDialog.jsx';
 import { t } from '../../i18n/i18n.jsx';
+import { fireName } from '../../lib/place.js';
+import { BACKUP, FIELD_ICON, URGENCIES, urgencyOf } from '../../lib/requests.js';
+import FormDialog from '../ui/FormDialog.jsx';
+import Icon from '../ui/Icon.jsx';
+import Mark from '../ui/Mark.jsx';
+import Select from '../ui/Select.jsx';
 
-/* A request from one Admin to another (REPLIT (MAIN) 10 · A43 873:6098 water,
- * A44 874:6104 backup; PRD v13 §4.6.3). UI READY — the server has no
- * Admin-to-Admin requests yet, so this is shown only in docs/console-ready.html.
+/* Ask other organizations for help on a fire (REPLIT (MAIN) 10 · A43 873:6098
+ * water, A44 874:6104 backup; PRD v13 §4.6.3): water or equipment from one of
+ * them, or backup from every Admin of an agency (server v1.12.57).
  *
- *   kind          'water' | 'backup'
- *   areas         [{ id, label }]           Areas the request can be about
- *   organizations [{ id, name }]            who it can go to
- *   roles         ['Firefighter', …]        backup roles to offer (backup only)
- *   onSend({ kind, areaId, toOrganizationId, amount?, role?, count?, urgency })
- *     -> Promise; a rejection shows its message in the dialog.
- *
- * Units, roles and who may answer are the integrator's to supply; nothing
- * here decides them. */
+ *   start         { kind?, amount?, equipment?, backupAgency?, urgency?,
+ *                 passesOn? }: what is known already. Without a kind the
+ *                 dialog asks for it first; `passesOn` is the on-scene request
+ *                 this passes on to somebody else.
+ *   areas         [{ id, designation }] the incidents it can be about
+ *   organizations who could answer (lib/requests.js askable)
+ *   onAskBfp      set when this Admin may ask BFP to raise the alarm: the
+ *                 fourth choice, which has a dialog of its own (A45)
+ *   onSend({ areaId, kind, amount?, equipment?, backupAgency?, urgency,
+ *            toOrganizationId?, passesOn? }) -> Promise; a rejection shows its
+ *                 message in the dialog. */
 
-const URGENCY = [
-  { key: 'low', get label() { return t('Low'); } },
-  { key: 'medium', get label() { return t('Medium'); } },
-  { key: 'high', get label() { return t('High'); } },
-];
-
-const COPY = {
-  water: { get eyebrow() { return t('New request · Need water'); }, get title() { return t('Ask another organization for water'); }, get submit() { return t('Send request'); } },
-  backup: { get eyebrow() { return t('New request · Need backup'); }, get title() { return t('Ask another organization for backup'); }, get submit() { return t('Send request'); } },
+const FORM = {
+  water: {
+    get eyebrow() { return t('New request · Need water'); },
+    get title() { return t('Ask another organization for water'); },
+  },
+  equipment: {
+    get eyebrow() { return t('New request · Need equipment'); },
+    get title() { return t('Ask another organization for equipment'); },
+  },
+  backup: {
+    get eyebrow() { return t('New request · Need backup'); },
+    get title() { return t('Ask for backup'); },
+  },
 };
 
-export default function NewRequestDialog({ open, kind = 'water', areas = [], organizations = [], roles = [], onSend, onClose }) {
+const KINDS = [
+  { key: 'water', icon: FIELD_ICON.water, get label() { return t('Water'); }, get help() { return t('From one organization'); } },
+  { key: 'equipment', icon: FIELD_ICON.equipment, get label() { return t('Equipment'); }, get help() { return t('From one organization'); } },
+  { key: 'backup', icon: FIELD_ICON.backup, get label() { return t('Backup'); }, get help() { return t('From every Admin of an agency'); } },
+];
+
+function Choice({ icon, label, help, children, ...props }) {
+  return (
+    <button type="button" className="rpl-option" {...props}>
+      <span className="rpl-plate rpl-plate--request" aria-hidden="true"><Icon name={icon} /></span>
+      <span className="rpl-option-text">
+        <span className="rpl-option-title">{label}</span>
+        <span className="rpl-option-help">{help}</span>
+      </span>
+      {children}
+    </button>
+  );
+}
+
+export default function NewRequestDialog({
+  open, start = null, areas = [], organizations = [], onAskBfp = null, onSend, onClose,
+}) {
+  const [kind, setKind] = useState(null);
   const [areaId, setAreaId] = useState('');
   const [to, setTo] = useState('');
-  const [amount, setAmount] = useState('');
-  const [role, setRole] = useState('');
-  const [count, setCount] = useState('1');
+  const [what, setWhat] = useState('');
+  const [agency, setAgency] = useState('');
   const [urgency, setUrgency] = useState('medium');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const fields = useRef(null);
+
+  // Who answers a call for backup, by agency (A44): each with how many
+  // organizations have an Admin for it.
+  const agencies = BACKUP.map((b) => ({
+    ...b, asked: organizations.filter((o) => b.agencies.includes(o.agency_type)),
+  }));
 
   useEffect(() => {
     if (!open) return;
-    setAreaId(areas[0]?.id ?? '');
-    setTo(organizations[0]?.id ?? '');
-    setAmount(''); setRole(roles[0] ?? ''); setCount('1'); setUrgency('medium');
-    setTried(false); setError(null);
-  }, [open]);
+    setKind(start?.kind ?? null);
+    // One incident is the one; several are picked from, not guessed.
+    setAreaId(areas.length === 1 ? areas[0].id : '');
+    setTo('');
+    setWhat(start?.amount ?? start?.equipment ?? '');
+    setAgency(BACKUP.find((b) => b.agencies.includes(start?.backupAgency))?.key ?? '');
+    setUrgency(start?.urgency ?? 'medium');
+    setTried(false);
+    setError(null);
+    // On opening alone: the lists are new at every poll (see
+    // AlarmEscalationDialog).
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const copy = COPY[kind] ?? COPY.water;
-  const toName = organizations.find((o) => o.id === to)?.name ?? t('They');
+  // The form replaces the choice that was pressed: go on from its first field.
+  useEffect(() => {
+    if (open && kind) fields.current?.querySelector('[role="combobox"], input, textarea')?.focus();
+  }, [open, kind]);
+
+  if (!kind) {
+    return (
+      <FormDialog open={open} eyebrow={t('New request')} title={t('What do you need?')} onClose={onClose} onSubmit={() => {}}>
+        <div className="rpl-options">
+          {KINDS.map(({ key, ...k }) => (
+            <Choice
+              key={key}
+              {...k}
+              help={organizations.length ? k.help : t('No other organization has an Admin who could answer.')}
+              disabled={!organizations.length}
+              onClick={() => setKind(key)}
+            >
+              <Icon name="chevron-right" className="rpl-option-go" />
+            </Choice>
+          ))}
+          {onAskBfp && (
+            <Choice icon="escalate" label={t('A higher alarm level')} help={t('From BFP, which sets the alarm level')} onClick={onAskBfp}>
+              <Icon name="chevron-right" className="rpl-option-go" />
+            </Choice>
+          )}
+        </div>
+      </FormDialog>
+    );
+  }
+
+  const asked = organizations.find((o) => o.id === to) ?? null;
   const missing = {
     area: !areaId ? t('Choose the incident this is for.') : null,
-    to: !to ? t('Choose who to ask.') : null,
-    amount: kind === 'water' && !amount.trim() ? t('Say roughly how much water.') : null,
-    role: kind === 'backup' && !role ? t('Choose who you need.') : null,
-    count: kind === 'backup' && !(Number(count) >= 1) ? t('Ask for at least one.') : null,
+    to: kind !== 'backup' && !to ? t('Choose who to ask.') : null,
+    what: kind === 'water' && !what.trim()
+      ? t('Say roughly how much water.')
+      : kind === 'equipment' && !what.trim() ? t('Say what you need.') : null,
+    agency: kind === 'backup' && !agency ? t('Choose which agency to ask.') : null,
   };
+  const wrong = (key) => (tried ? missing[key] : null);
 
   async function submit() {
     setTried(true);
@@ -64,11 +141,13 @@ export default function NewRequestDialog({ open, kind = 'water', areas = [], org
     setError(null);
     try {
       await onSend({
-        kind,
         areaId,
-        toOrganizationId: to,
-        ...(kind === 'water' ? { amount: amount.trim() } : { role, count: Number(count) }),
+        kind,
+        ...(kind === 'water' ? { amount: what.trim() } : {}),
+        ...(kind === 'equipment' ? { equipment: what.trim() } : {}),
+        ...(kind === 'backup' ? { backupAgency: agency } : { toOrganizationId: to }),
         urgency,
+        passesOn: start?.passesOn ?? null,
       });
     } catch (e) {
       setError(e?.message || t('The request was not sent. Try again.'));
@@ -77,71 +156,119 @@ export default function NewRequestDialog({ open, kind = 'water', areas = [], org
     }
   }
 
-  const show = (key) => tried && missing[key] && <span className="rpl-field-error">{missing[key]}</span>;
+  const incident = (
+    <Select
+      label={t('Incident')}
+      value={areaId}
+      onChange={setAreaId}
+      options={areas.map((a) => ({ key: a.id, label: fireName(a.designation) || t('Location not recorded') }))}
+      disabled={busy || Boolean(start?.passesOn)}
+    />
+  );
 
   return (
     <FormDialog
       open={open}
-      eyebrow={copy.eyebrow}
-      title={copy.title}
+      eyebrow={FORM[kind].eyebrow}
+      title={FORM[kind].title}
       onClose={onClose}
       onSubmit={submit}
       busy={busy}
       error={error}
-      note={t('{toName} can accept, decline or acknowledge it.', { toName })}
-      submitLabel={copy.submit}
+      note={kind === 'backup'
+        ? t('Goes to every Admin of the agency you pick.')
+        : t('{toName} can accept, decline or acknowledge it.', { toName: asked?.name ?? t('They') })}
+      submitLabel={t('Send request')}
       busyLabel={t('Sending…')}
     >
-      <div className="rpl-form-row">
-        <label className="rpl-select">
-          <span className="rpl-select-label">{t('Incident')}</span>
-          <select value={areaId} onChange={(e) => setAreaId(e.target.value)} disabled={busy}>
-            {areas.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-          </select>
-        </label>
-        <label className="rpl-select">
-          <span className="rpl-select-label">{t('Send to')}</span>
-          <select value={to} onChange={(e) => setTo(e.target.value)} disabled={busy}>
-            {organizations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
-        </label>
-      </div>
-      {show('area')}{show('to')}
+      <div className="rpl-form-fields" ref={fields}>
+        {kind === 'backup' ? (
+          <div className="rpl-form-pick">
+            {incident}
+            {wrong('area') && <span className="rpl-field-error">{wrong('area')}</span>}
+          </div>
+        ) : (
+          <div className="rpl-form-pick">
+            <div className="rpl-form-row">
+              {incident}
+              <Select
+                label={t('Send to')}
+                value={to}
+                onChange={setTo}
+                options={organizations.map((o) => ({
+                  key: o.id, label: o.away_since ? t('{name} · away', { name: o.name }) : o.name,
+                }))}
+                disabled={busy}
+              />
+            </div>
+            {(wrong('area') || wrong('to')) && (
+              <span className="rpl-field-error">{[wrong('area'), wrong('to')].filter(Boolean).join(' ')}</span>
+            )}
+            {asked?.away_since && (
+              <span className="rpl-field-help">{t('{organization}’s Admin is away from the console and may answer late.', { organization: asked.name })}</span>
+            )}
+          </div>
+        )}
 
-      {kind === 'water' ? (
-        <label className="rpl-field">
-          <span className="rpl-field-label">{t('Estimated amount')}</span>
-          <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={t('e.g. 2,000 litres')} disabled={busy} aria-invalid={!!(tried && missing.amount)} />
-          {show('amount') || <span className="rpl-field-help">{t('Litres or gallons')}</span>}
-        </label>
-      ) : (
-        <div className="rpl-form-row">
-          <label className="rpl-select">
-            <span className="rpl-select-label">{t('Need')}</span>
-            <select value={role} onChange={(e) => setRole(e.target.value)} disabled={busy}>
-              {roles.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
-          </label>
+        {kind === 'water' && (
           <label className="rpl-field">
-            <span className="rpl-field-label">{t('How many')}</span>
-            <input type="number" min="1" value={count} onChange={(e) => setCount(e.target.value)} disabled={busy} aria-invalid={!!(tried && missing.count)} />
+            <span className="rpl-field-label">{t('Estimated amount')}</span>
+            <input value={what} onChange={(e) => setWhat(e.target.value)} maxLength={80} placeholder={t('e.g. 2,000 litres')} disabled={busy} aria-invalid={Boolean(wrong('what'))} />
+            {wrong('what')
+              ? <span className="rpl-field-error">{wrong('what')}</span>
+              : <span className="rpl-field-help">{t('Litres or gallons')}</span>}
           </label>
-        </div>
-      )}
-      {kind === 'backup' && (show('role') || show('count'))}
+        )}
+        {kind === 'equipment' && (
+          <label className="rpl-field">
+            <span className="rpl-field-label">{t('What you need')}</span>
+            <textarea rows={2} value={what} onChange={(e) => setWhat(e.target.value)} maxLength={500} placeholder={t('e.g. An extension ladder')} disabled={busy} aria-invalid={Boolean(wrong('what'))} />
+            {wrong('what') && <span className="rpl-field-error">{wrong('what')}</span>}
+          </label>
+        )}
+        {kind === 'backup' && (
+          <fieldset className="rpl-field" aria-invalid={Boolean(wrong('agency'))}>
+            <legend className="rpl-field-label">{t('Which agency?')}</legend>
+            <div className="rpl-options">
+              {agencies.map((b) => (
+                <label key={b.key} className={`rpl-option${agency === b.key ? ' is-on' : ''}${b.asked.length ? '' : ' is-off'}`}>
+                  <input type="radio" name="agency" className="web-sr-only" checked={agency === b.key} onChange={() => setAgency(b.key)} disabled={busy || !b.asked.length} />
+                  <span className="rpl-plate rpl-plate--request" aria-hidden="true"><Icon name={b.icon} /></span>
+                  <span className="rpl-option-text">
+                    <span className="rpl-option-title">{b.label}</span>
+                    <span className="rpl-option-help">
+                      {b.asked.length === 0
+                        ? t('No Admin on RepLiT yet')
+                        : b.asked.length === 1 ? t('{organization} Admin', { organization: b.asked[0].name }) : b.whose}
+                    </span>
+                  </span>
+                  <span className="rpl-option-mark" aria-hidden="true">{agency === b.key && <Mark name="check" />}</span>
+                </label>
+              ))}
+            </div>
+            {wrong('agency') && <span className="rpl-field-error">{wrong('agency')}</span>}
+          </fieldset>
+        )}
 
-      <fieldset className="rpl-choice">
-        <legend className="rpl-field-label">{t('Urgency')}</legend>
-        <div className="rpl-choice-options">
-          {URGENCY.map((u) => (
-            <label key={u.key} className={`rpl-choice-option${urgency === u.key ? ' is-on' : ''}`}>
-              <input type="radio" name="urgency" value={u.key} checked={urgency === u.key} onChange={() => setUrgency(u.key)} disabled={busy} />
-              {urgency === u.key && <span aria-hidden="true">✓</span>}
-              {u.label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+        <fieldset className="rpl-field">
+          <legend className="rpl-field-label">{t('Urgency')}</legend>
+          <div className="rpl-segment">
+            {URGENCIES.map((key) => (
+              <button
+                key={key}
+                type="button"
+                className={`rpl-chip${urgency === key ? ' is-selected' : ''}`}
+                aria-pressed={urgency === key}
+                onClick={() => setUrgency(key)}
+                disabled={busy}
+              >
+                {urgency === key && <Mark name="check" />}
+                {urgencyOf(key).label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      </div>
     </FormDialog>
   );
 }

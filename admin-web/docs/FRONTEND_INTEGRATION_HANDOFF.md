@@ -18,12 +18,18 @@ organisation's console at `/docs/console-preview.html?as=police` (or `bfp`,
 `20261023180000_admin_console_access.sql` adds `organizations.is_central_hub`
 and lets the BFP Admin set the alarm level; the API runs without it.
 
+**Update, 24 Dec 2026 — v1.12.57.** The console matches the refined Figma page
+10, in dark and light, and nothing is left waiting for the server: requests
+between organisations, the safety roll call, AFK, the six-part CIAR and
+corrections run on real endpoints. Rows marked *(1.12.57)* changed with it.
+Migration `20261224090000_console_features.sql` must be applied first.
+
 ## Statuses used below
 
 - **INTEGRATED** — in the live console, on real endpoints, with loading,
   empty, failed and success states.
-- **UI READY** — built and shown in `/docs/console-ready.html` with fictional
-  data; not reachable from the console's navigation. Needs a server contract.
+- **UI READY** — built, but not reachable from the console's navigation: it
+  needs a server contract. None is left since v1.12.57.
 - **NEEDS DECISION** — a product decision is open before it can be built or
   wired.
 - **BLOCKED** — excluded on purpose (the brief, or no server support and no
@@ -40,7 +46,7 @@ and lets the BFP Admin set the alarm level; the API runs without it.
 | A05 | Affiliate requests | INTEGRATED | Waiting, Accepted, Declined, plus "On the network" (every organisation, opens its people and equipment). |
 | A06, A06b | Accept, accepted | INTEGRATED | Copy says what the server does: creates the organisation and a **Coordinator** account, emails a password link. Shows `invite_email_sent` / `account_provisioned` / `detail` as returned. No 48-hour claim. |
 | A06c | Decline | INTEGRATED | Reason required (kept from the old console). Says the server sends no email. |
-| A07–A11 | Admin registration link | UI READY | `pages/AdminRegistration.jsx`. Needs: token validation, prefix check, account creation. |
+| A07–A11 | Admin registration link | INTEGRATED | `pages/AdminRegistrationPage.jsx` at `/admin-registration`: `GET` and `POST /affiliates/admin-registration`, and its `/check` for the prefix. |
 | A12 | First sign-in, new organisation | BLOCKED | No first-sign-in state on the server. |
 | A20, A21 | Dashboard | INTEGRATED *(ARBAC)* | Queues this Admin answers. An organisation's Admin gets "Routed to <org>" with the Your org chip, then "Other organisations' incidents", view only. |
 | A21 | New-incident alarm cards | INTEGRATED | Opening stops the sound and does not acknowledge. |
@@ -49,26 +55,27 @@ and lets the BFP Admin set the alarm level; the API runs without it.
 | A25 | View only (not routed to you) | INTEGRATED *(ARBAC)* | An Area that did not ask for the Admin's agency. Reporters' names, photos and positions are withheld (server 403). |
 | A26 | On scene | INTEGRATED | Units from `/dispatches`, alarm escalations for the Area. |
 | A27, A27b | Possible duplicate, merge | INTEGRATED | `/areas/overlaps/pending`, `/merge`, `/keep-separate`; 120 s window; B is absorbed into A. |
-| A28 | Declined on scene | BLOCKED | Server has no `declined` status. Drawn as "Declined" only if it ever arrives; `rejected` is never relabelled. |
+| A26 phone | Safety roll call | INTEGRATED *(1.12.57)* | `GET /incidents/{id}/roll-call`: counts only for an Admin; who needs help, and where, goes to the Coordinator and the units on scene. |
+| A28 | Declined on scene | INTEGRATED | `declined` since API v1.12.56, with the team's reason. `rejected` is never relabelled. |
 | A30, A31 | Live map, selected incident | INTEGRATED | 300 m Area radius (the server's `_CLUSTER_RADIUS_M`, not v13's 100 m). Units not drawn: the server cannot scope them to the Admin's organisation. |
 | A32, A33 | Water resources list and map | INTEGRATED | Hydrants, bodies of water, cisterns. No level percentages (not stored). |
 | A34, A34b | Resource detail, delete | INTEGRATED | Admin `DELETE /map/{type}/{id}`. |
 | A35 | Add or update a resource | INTEGRATED | In Map settings, for Fire Volunteer, BFP and central hub Admins (`map.manage`). |
-| A40, A41 | Requests, request detail | INTEGRATED | Alarm escalations only (`GET /alarm-requests`), read only. Answer card says a BFP Coordinator decides on mobile. |
-| A42 | Sent requests | BLOCKED | An Admin cannot raise a request, so Sent is always empty. |
-| A43, A44 | New water or backup request | UI READY | `components/requests/NewRequestDialog.jsx`. Needs Admin-to-Admin requests. |
+| A40, A41 | Requests, request detail | INTEGRATED *(1.12.57)* | Alarm escalations (`GET /alarm-requests`) and water, equipment and backup requests (`GET /field-requests`) in one inbox; accept, decline or acknowledge with a note. |
+| A42 | Sent requests | INTEGRATED *(1.12.57)* | What this organisation asked for, and each answer. |
+| A43, A44 | New water or backup request | INTEGRATED *(1.12.57)* | `components/requests/NewRequestDialog.jsx`: `POST /field-requests` to another organisation, or passing on what a team on scene asked for. |
 | A45, A46, A46b | Alarm escalation, BFP decides, set level | INTEGRATED *(ARBAC)* | Fire Volunteer Admin asks (Requests › New request, or on scene in the incident); BFP Admin sets the level or declines. Setting needs migration 20261023180000. Task Force levels are not offered (none on the server). |
 | A47 | Organisation | INTEGRATED | The Admin's own organisation (`primary_org_id`): profile, people counts, equipment. |
 | A48 | Accounts | INTEGRATED *(ARBAC)* | Own organisation's Coordinators (email, title, status, created by) and Responders, view only. Turn off / on. |
 | A49, A49b | Create a Coordinator | INTEGRATED *(ARBAC)* | `POST /admin/coordinators`: own organisation, emailed a set-password link. |
 | A50, A51 | ID reviews | INTEGRATED | Photos hidden until Show; PhilSys Check steps and QR download; approve needs its Verified result; ask to try again (reason required, filled in for a failed check). Deciding deletes the photos. |
-| A60, A61 | Reports, filed report | INTEGRATED | PIR list and detail, AI summary tab, PDF download. |
-| A62, A63, A63b | CIAR six parts, generating, failed | UI READY | `components/reports/CiarView.jsx`. The server writes a narrative summary, shown on A61's AI summary tab. |
-| A64 | Audit log | INTEGRATED | Search, Area and action filters. Actor column shows role and agency (no name stored). |
-| A65, A66 | Correction entries | UI READY | `components/audit/CorrectionDialog.jsx`. |
+| A60, A61 | Reports, filed report | INTEGRATED *(1.12.57)* | List and detail with the incident's reference, the scene profile, water and backup; PDF download. |
+| A62, A63, A63b | CIAR six parts, generating, failed | INTEGRATED *(1.12.57)* | `components/reports/CiarView.jsx` on `GET /incidents/{id}/ciar`. No retry control: the server tries again by itself. |
+| A64 | Audit log | INTEGRATED *(1.12.57)* | Grouped by incident, with search, sort and action filters; name, organisation and role as they were. An incident's own entries are its report's Audit trail tab. |
+| A65, A66 | Correction entries | INTEGRATED *(1.12.57)* | `components/audit/CorrectionDialog.jsx`: `POST /incidents/{id}/corrections`. The CIAR never changes; the correction stands beside it, in the audit log and in the PDF. |
 | A70 | Settings | INTEGRATED | Per-category sound and mute, test, ring-again interval, desktop alerts. |
-| A71 | AFK on | UI READY | `AvailabilityPanel` in `pages/Settings.jsx`. |
-| A72 | Another Admin sees an AFK organisation | BLOCKED | No availability is stored or returned. |
+| A71 | AFK on | INTEGRATED | `AvailabilityPanel` in `pages/Settings.jsx`: `PUT /organizations/mine/availability`. The top bar shows the state and opens Settings. |
+| A72 | Another Admin sees an AFK organisation | INTEGRATED | `components/OrgConsoles.jsx` and `components/AwayNotice.jsx`, from `away_since` on `GET /organizations`; `organization_availability` on the live channel reads it again. |
 | A80, A81, A82 | Empty, loading, couldn't load | INTEGRATED | On every list. On Dashboard and Incidents a failed refresh keeps the last list, dimmed, with "Last loaded". |
 | A83, A84 | 1280 × 800 | INTEGRATED | Full sidebar; it scrolls when the central-hub list is taller than the window. |
 | A85 | 1024 × 768 | INTEGRATED | 72 px rail; incidents as stacked cards below 1280 px. |
@@ -87,32 +94,18 @@ and lets the BFP Admin set the alarm level; the API runs without it.
 - Fixed bug: alarm levels were keyed `positive`; the server sends
   `positive_fire_alarm`. Labels now live in `lib/status.js` (`alarmLabel`).
 
-## What each UI READY screen needs
-
-Each component takes plain data and callbacks; nothing calls the API.
-Signatures are in each file's header comment.
-
-| Component | Callback | Server work it waits on |
-|---|---|---|
-| `NewRequestDialog` | `onSend({ kind, areaId, toOrganizationId, amount?, role?, count?, urgency })` | Admin-to-Admin requests (PRD v13 §4.7): create, list inbox and sent, reply (accept, decline, acknowledge). Roles and units come from the server. |
-| `AvailabilityPanel` | `onChange(next)` | Store and return each organisation's AFK flag and since-time (PRD v13 §4.6.5). |
-| `CiarView` | `onRetry()` | A structured, immutable CIAR per Area with its parts, plus generating and failed states. |
-| `CorrectionDialog` | `onSubmit({ field, was, now, reason })` | Correction entries in the audit log, linked to the record they correct. |
-| `AdminRegistration` | `checkPrefix(prefix)`, `onCreate({ prefix, email })` | One-time registration tokens (valid, expired, used), prefix availability, Admin account creation. The prefix rule and email domain are props: the server owns them. |
-
 ## Endpoints the console calls
 
-All existed before this pass. New client helpers: `recover`,
-`alarmRequests(status)`, `pendingOverlaps`, `overlapMerge`,
-`overlapKeepSeparate`, `postIncidentReportList`, `incidentSummaries`.
+Every helper is in `src/api/client.js`, one per endpoint. Pages take their
+readers as props (`src/integrations/records.js`), so they can be shown on
+fictional data.
 
 ## Server observations (not changed here)
 
 - The password-reset page tells everyone to "open the RepLiT app". An Admin
   signs in on the web.
-- `GET /organizations/{id}/personnel` returns no email, so Accounts cannot show
-  one.
-- The audit log stores no actor name.
+- `GET /organizations/{id}/personnel` returns no email, so Accounts reads
+  `GET /admin/coordinators` and `GET /admin/responders`.
 
 ## Mobile
 

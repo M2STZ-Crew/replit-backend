@@ -410,7 +410,8 @@
   .rpl-topbar { padding: 0 24px; }
 }
 
-/* ── Phone layout (not in the design; kept so a phone still works) ────── */
+/* ── Phone layout (10 · ADM-86): five destinations, each an icon in a pill,
+      its name for a screen reader and on a long press ───────────────────── */
 .rpl-bar {
   position: fixed;
   left: 0;
@@ -419,31 +420,37 @@
   z-index: 20;
   height: 64px;
   display: flex;
-  background: var(--bg);
+  padding: 0 8px;
+  background: var(--input-bg);
   border-top: 1px solid var(--line);
 }
 .rpl-bar-item {
   position: relative;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  border: none;
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  padding: 1px 0 0;
+  border: 0;
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: 10px;
-  font-weight: 700;
   cursor: pointer;
 }
-.rpl-bar-item.is-active {
-  color: var(--text);
-  background: var(--accent-soft);
-  box-shadow: inset 0 2px 0 var(--accent-line);
+.rpl-bar-pill {
+  width: 56px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid transparent;
+  border-radius: 16px;
 }
-.rpl-bar-item .rpl-count { position: absolute; top: 6px; left: calc(50% + 6px); }
+.rpl-bar-item.is-active { color: var(--text); }
+.rpl-bar-item.is-active .rpl-bar-pill { border-color: var(--accent-line); background: var(--accent-soft); }
+.rpl-bar-item .rpl-count { position: absolute; top: 10px; left: calc(50% + 7.6px); }
+/* More's dots are drawn larger, or half would be under its count. */
+.rpl-bar-more { transform: scale(1.25); }
+.rpl-bar-item:last-child .rpl-count { left: calc(50% + 9.6px); }
 
 @media (max-width: 899px) {
   .rpl-content { padding-bottom: 64px; }

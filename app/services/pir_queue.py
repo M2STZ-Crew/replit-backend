@@ -12,10 +12,11 @@ medical and barangay take part without a truck or crew to record). A team is
 its organisation, or a captain who has none.
 
 Every joined team files its own report. The incident stays at "To file" (status
-``post_incident_report``) until the last of them has, and that filing closes
-it; only then is the CIAR written. An incident no fire team joined (an Admin
-pressed fire out on a report nobody went to) is filed by any captain who can
-see it, and the first report closes it, as before.
+``post_incident_report``) until the last of them has; only then is the CIAR
+written, and it closes the incident when it is attached (v1.12.57,
+app/services/ciar.py). An incident no fire team joined (an Admin pressed fire
+out on a report nobody went to) is filed by any captain who can see it, and one
+report is enough.
 """
 
 from __future__ import annotations
@@ -63,6 +64,33 @@ def waiting_count_sql(area: str) -> str:
     """
 
 
+def reports_complete_sql(area: str) -> str:
+    """SQL predicate: nobody owes a report for ``area`` any more. At
+    ``post_incident_report`` such an incident waits only for its CIAR."""
+    return (
+        "(exists (select 1 from public.post_incident_reports done "
+        f"where done.area_id = {area}) and {waiting_count_sql(area)} = 0)"
+    )
+
+
+def report_due_sql(alias: str) -> str:
+    """SQL predicate: fire out, and a team still owes its report. Not an Area
+    that only waits for its CIAR, for which nobody has anything to send."""
+    return (
+        f"({alias}.status = 'post_incident_report' "
+        f"and not {reports_complete_sql(f'{alias}.id')})"
+    )
+
+
+def ciar_pending_sql(alias: str) -> str:
+    """SQL boolean: every report is in and the Area waits only for its CIAR.
+    The case keeps the reports from being counted for any other Area."""
+    return (
+        f"case when {alias}.status = 'post_incident_report' "
+        f"then {reports_complete_sql(f'{alias}.id')} else false end"
+    )
+
+
 @dataclass(frozen=True)
 class PirProgress:
     """Who was expected to file for an incident, and who has."""
@@ -77,8 +105,8 @@ class PirProgress:
 
     @property
     def complete(self) -> bool:
-        """Every joined team has filed (and at least one report exists): the
-        incident closes, and its CIAR may be written."""
+        """Every joined team has filed (and at least one report exists): its
+        CIAR may be written, and the incident closes with it."""
         return bool(self.filed) and not self.waiting
 
     def may_file(self, team: UUID) -> bool:
