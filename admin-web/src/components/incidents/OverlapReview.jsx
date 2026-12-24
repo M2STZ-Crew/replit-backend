@@ -8,6 +8,7 @@ import { agenciesOf, confidenceOf } from './IncidentTable.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
 import { t } from '../../i18n/i18n.jsx';
 import { fireName } from '../../lib/place.js';
+import BackButton from '../ui/BackButton.jsx';
 
 /* Two Areas that grew within range of each other (REPLIT (MAIN) 10 · A27
  * 868:3155, A27b 868:3356; PRD v13 §4.3): are they one fire? Merge moves the
@@ -93,8 +94,8 @@ export default function OverlapReview({ overlap, onDone, onBack }) {
   const expired = left === 0;
 
   return (
-    <div className="rpl-page">
-      <button type="button" className="rpl-text-button rpl-back" onClick={onBack}>{t('← All incidents')}</button>
+    <div className="rpl-page rpl-overlap">
+      <BackButton onClick={onBack}>{t('All incidents')}</BackButton>
       <PageHeader
         eyebrow={t('Overlap')}
         title={t('Are these the same fire?')}

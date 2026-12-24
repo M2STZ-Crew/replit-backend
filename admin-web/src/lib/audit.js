@@ -1,0 +1,265 @@
+import { agencyLabel } from '../auth.jsx';
+import { t } from '../i18n/i18n.jsx';
+import { ciarWord } from './ciarWords.js';
+import { fireName } from './place.js';
+import { requestWhat } from './requests.js';
+import { alarmLabel, fireTypeText } from './status.js';
+
+/* The audit log in words (REPLIT (MAIN) 10 · A64, A65): what an entry did, what
+ * it adds to that, and who did it. The Audit log page and a report's Audit
+ * trail read the same ones, and the CIAR's Part IV says them too
+ * (app/services/incident_records.py). */
+
+export const CORRECTION = 'incident.correction';
+
+/* Categories come from the action's "<entity>.<verb>" prefix, the naming
+ * convention the migration documents. Anything unrecognised is "Other"
+ * rather than dropped. */
+const CATEGORY = {
+  get incident() { return t('Incident'); },
+  get area() { return t('Incident'); },
+  get alarm() { return t('Alarm'); },
+  get field_request() { return t('Request'); },
+  get kyc() { return t('Identity'); },
+  get hydrant() { return t('Water'); },
+  get water_reading() { return t('Water'); },
+  get map_layer() { return t('Map layer'); },
+  get user() { return t('Account'); },
+  get account() { return t('Account'); },
+  get report() { return t('Report'); },
+  get report_strike() { return t('Prank report'); },
+  get dispatch() { return t('Dispatch'); },
+  get affiliate() { return t('Affiliation'); },
+  get organization() { return t('Organization'); },
+};
+// About a fire's record rather than the fire.
+const ON_RECORD = {
+  get 'incident.post_incident_report'() { return t('Report'); },
+  get 'incident.ciar_locked'() { return t('Report'); },
+  get 'incident.close'() { return t('Report'); },
+  get [CORRECTION]() { return t('Correction'); },
+};
+export function categoryOf(action = '') {
+  return ON_RECORD[action] ?? CATEGORY[action.split('.')[0]] ?? t('Other');
+}
+
+const VERB = {
+  get 'incident.route'() { return t('Routed to agencies'); },
+  get 'incident.accept'() { return t('Acknowledged'); },
+  get 'incident.verify'() { return t('Acknowledged'); },
+  get 'incident.accept.participate'() { return t('Also acknowledged'); },
+  get 'incident.en_route'() { return t('First unit on the way'); },
+  get 'incident.self_dispatch'() { return t('Joined the response'); },
+  get 'incident.arrived'() { return t('Arrived on scene'); },
+  get 'incident.fire_type'() { return t('Set the fire type'); },
+  get 'incident.under_control'() { return t('Declared under control'); },
+  get 'incident.under_control_withdrawn'() { return t('Withdrew under control'); },
+  get 'incident.resolve'() { return t('Marked fire out'); },
+  get 'incident.reject'() { return t('Rejected the report'); },
+  get 'incident.decline'() { return t('Declined: no fire found'); },
+  get 'incident.post_incident_report'() { return t('Sent the post-incident report'); },
+  get 'incident.close'() { return t('Closed without a CIAR'); },
+  get 'incident.ciar_locked'() { return t('CIAR locked'); },
+  get [CORRECTION]() { return t('Correction'); },
+  get 'area.merge'() { return t('Merged a duplicate into this fire'); },
+  get 'area.keep_separate'() { return t('Kept apart from a nearby fire'); },
+  get 'alarm.request'() { return t('Asked BFP to raise the alarm'); },
+  get 'alarm.raise'() { return t('Raised the alarm'); },
+  get 'alarm.execute'() { return t('Raised the alarm, as asked'); },
+  get 'alarm.reject'() { return t('Declined the alarm request'); },
+  get 'alarm.cancel'() { return t('Cancelled the alarm request'); },
+  get 'alarm.delete'() { return t('Deleted the alarm request'); },
+  get 'field_request.create'() { return t('Asked for help on scene'); },
+  get 'field_request.answer'() { return t('Answered a request'); },
+  get 'water_reading.create'() { return t('Recorded a water level'); },
+  get 'report_strike.give'() { return t('Marked a prank report'); },
+  get 'report_strike.confirm'() { return t('Confirmed a strike'); },
+  get 'report_strike.decline'() { return t('Did not confirm a strike'); },
+  get 'report_strike.appeal'() { return t('Appealed a strike'); },
+  get 'report_strike.appeal_upheld'() { return t('Kept a strike on appeal'); },
+  get 'report_strike.appeal_overturned'() { return t('Removed a strike on appeal'); },
+  get 'affiliate.accept'() { return t('Accepted an affiliate'); },
+  get 'affiliate.decline'() { return t('Declined an affiliate'); },
+  get 'affiliate.suspend'() { return t('Suspended an affiliate'); },
+  get 'affiliate.revoke'() { return t('Revoked an affiliate'); },
+  get 'affiliate.restore'() { return t('Restored an affiliate'); },
+  get 'affiliate.delete'() { return t('Deleted an affiliate'); },
+  get 'organization.away'() { return t('Away from the console (AFK)'); },
+  get 'organization.available'() { return t('Back at the console'); },
+  get 'account.delete_requested'() { return t('Asked to delete their account'); },
+  get 'account.deleted'() { return t('Deleted an account'); },
+  get 'account.restore'() { return t('Restored an account'); },
+  get 'user.admin_registered'() { return t('Set up an Admin account'); },
+  get 'user.coordinator_created'() { return t('Created a Coordinator account'); },
+  get 'user.coordinator_updated'() { return t('Edited a Coordinator account'); },
+  get 'user.coordinator_moved'() { return t('Moved a Coordinator'); },
+  get 'user.coordinator_email_set'() { return t('Set a Coordinator’s email'); },
+  get 'user.coordinator_password_link'() { return t('Sent a Coordinator a password link'); },
+  get 'user.coordinator_deactivated'() { return t('Turned off a Coordinator account'); },
+  get 'user.coordinator_reactivated'() { return t('Turned on a Coordinator account'); },
+  get 'user.responder_created'() { return t('Created a Responder account'); },
+  get 'user.responder_updated'() { return t('Edited a Responder account'); },
+  get 'user.responder_moved'() { return t('Moved a Responder'); },
+  get 'user.responder_email_set'() { return t('Set a Responder’s email'); },
+  get 'user.responder_password_link'() { return t('Sent a Responder a password link'); },
+  get 'user.responder_password_reset'() { return t('Reset a Responder’s password'); },
+  get 'user.responder_deactivated'() { return t('Turned off a Responder account'); },
+  get 'user.responder_reactivated'() { return t('Turned on a Responder account'); },
+};
+export function labelOf(action = '') {
+  if (VERB[action]) return VERB[action];
+  const words = (action.split('.').slice(1).join(' ') || action).replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+// What an edit changed, named on its entry.
+const FIELD = {
+  get full_name() { return t('name'); },
+  get title() { return t('title'); },
+  get mobile() { return t('mobile'); },
+};
+const KIND = {
+  get water() { return t('Water'); },
+  get equipment() { return t('Equipment'); },
+  get backup() { return t('Backup'); },
+};
+const ANSWER = {
+  get acknowledged() { return t('acknowledged'); },
+  get accepted() { return t('accepted'); },
+  get declined() { return t('declined'); },
+  get done() { return t('done'); },
+  get cancelled() { return t('taken back'); },
+};
+const LEFT_IN = {
+  hydrant: (percent) => t('{percent}% left in a hydrant', { percent }),
+  cistern: (percent) => t('{percent}% left in a cistern', { percent }),
+  body_of_water: (percent) => t('{percent}% left in a body of water', { percent }),
+};
+
+const joined = (...parts) => parts.filter(Boolean).join(' · ') || null;
+const levelAnd = (m, before, after) => {
+  const level = after.requested_alarm_level ?? after.alarm_level;
+  return joined(level ? alarmLabel(level) : null, after.justification ?? m.notes);
+};
+const strike = (m) => (m.step ? t('Strike {step}', { step: m.step }) : null);
+
+/* What each action adds, from what its entry kept: metadata, and the state
+ * before and after. */
+const DETAIL = {
+  'incident.route': (m) => (Array.isArray(m.routes)
+    ? m.routes.map((x) => `${agencyLabel(x.agency)}${x.organization_name ? ` (${x.organization_name})` : ''}`).join(', ')
+    : null),
+  'incident.self_dispatch': (m) => m.vehicle_name,
+  'incident.arrived': (m) => {
+    if (m.detected !== 'gps') return null;
+    return m.distance_m == null
+      ? t('By GPS')
+      : t('By GPS, {metres} m from the fire', { metres: Math.round(m.distance_m) });
+  },
+  'incident.fire_type': (m, before, after) => {
+    const now = fireTypeText(after);
+    const was = fireTypeText(before);
+    return now && was && was !== now ? t('{now} (was {was})', { now, was }) : now;
+  },
+  'incident.reject': (m) => m.reason,
+  'incident.decline': (m) => m.narrative,
+  'incident.post_incident_report': (m, before, after) => joined(
+    after.false_alarm ? t('False alarm') : null,
+    Array.isArray(after.units) ? after.units.join(', ') : null,
+  ),
+  'incident.ciar_locked': (m) => joined(
+    m.reference ? t('{reference} locked', { reference: m.reference }) : null,
+    m.closed_the_incident ? t('{fire} closed', { fire: fireName(m.designation) }) : null,
+  ),
+  'area.merge': (m) => fireName(m.merged_designation),
+  'alarm.request': levelAnd,
+  'alarm.raise': levelAnd,
+  'alarm.execute': levelAnd,
+  'field_request.create': (m) => {
+    const what = joined(KIND[m.kind], requestWhat(m));
+    return m.to_organization ? t('{what} · sent to {organization}', { what, organization: m.to_organization }) : what;
+  },
+  'field_request.answer': (m) => {
+    const said = [KIND[m.kind], ANSWER[m.after]].filter(Boolean).join(': ');
+    return m.note ? `${said} (${m.note})` : said;
+  },
+  'water_reading.create': (m) => (m.level_pct == null ? null : LEFT_IN[m.source_type]?.(m.level_pct)),
+  'report_strike.give': strike,
+  'report_strike.confirm': strike,
+  'report_strike.decline': strike,
+  'report_strike.appeal': strike,
+  'report_strike.appeal_upheld': strike,
+  'report_strike.appeal_overturned': strike,
+};
+
+/* "Fire type: Structural — Commercial (was Structural — Residential). CIAR
+ * IR-2026-00142 unchanged.", then why. A narrative is too long to quote, so it
+ * has no "was". */
+function correctionLines(m) {
+  const field = m.label ? ciarWord(m.label) : m.field;
+  const said = m.was
+    ? t('{field}: {now} (was {was}).', { field, now: m.now, was: m.was })
+    : t('{field}: {now}.', { field, now: m.now });
+  const unchanged = m.reference
+    ? t('CIAR {reference} unchanged.', { reference: m.reference })
+    : t('CIAR unchanged.');
+  return [`${said} ${unchanged}`, m.reason ? t('Why: {reason}', { reason: m.reason }) : null].filter(Boolean);
+}
+
+/// What an entry adds to its action, a line each; none for most.
+export function detailLines(r) {
+  const m = r.metadata ?? {};
+  if (r.action === CORRECTION) return correctionLines(m);
+  const own = DETAIL[r.action]?.(m, r.before_state ?? {}, r.after_state ?? {});
+  if (own) return [own];
+  if (/^(affiliate|organization|user\.admin)/.test(r.action ?? '') && m.organization) {
+    return [joined(m.organization, m.notes ?? m.note)];
+  }
+  if (m.notes) return [m.notes];
+  const account = m.responder ?? m.coordinator;
+  if (account) {
+    const changed = (m.changed ?? []).map((key) => FIELD[key] ?? key).join(', ');
+    return [joined(account, m.moved_to ? t('to {org}', { org: m.moved_to }) : null, changed)];
+  }
+  return [];
+}
+
+export const shortId = (id) => (id ? String(id).slice(0, 8) : '—');
+
+const ROLE = {
+  get admin() { return t('Admin'); },
+  get sub_admin() { return t('Coordinator'); },
+  get response_team() { return t('Responder'); },
+  get general_user() { return t('Citizen'); },
+};
+export const roleName = (role) => (role ? ROLE[role] ?? role : null);
+
+/* Who acted: a staff member by name and organisation, with their role then;
+ * otherwise the role and agency, or the system. */
+export function actorOf(r) {
+  const role = roleName(r.actor_role) ?? t('System');
+  if (r.actor_name) {
+    const org = r.actor_organization || (r.actor_agency ? agencyLabel(r.actor_agency) : null);
+    return [r.actor_name, org, role].filter(Boolean).join(' · ');
+  }
+  const who = r.actor_agency
+    ? agencyLabel(r.actor_agency)
+    : r.actor_user_id ? t('Account {shortId}', { shortId: shortId(r.actor_user_id) }) : t('Automatic');
+  return `${role} · ${who}`;
+}
+
+/// What an entry about no incident was about: "map layer 1a2b3c4d".
+export function targetOf(r) {
+  return r.entity_type ? `${r.entity_type.replace(/_/g, ' ')} ${shortId(r.entity_id)}` : null;
+}
+
+const CLOCK = new Intl.DateTimeFormat('en-PH', {
+  timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit', second: '2-digit',
+});
+const DAY = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short' });
+
+/// "10:31:05 PM", or "Nov 28, 10:31:05 PM" on another day.
+export function timeOf(iso) {
+  const at = new Date(iso);
+  return DAY.format(at) === DAY.format(new Date()) ? CLOCK.format(at) : `${DAY.format(at)}, ${CLOCK.format(at)}`;
+}

@@ -49,19 +49,39 @@ export const changeInCount = (value, previous) => change(value, previous, {
   nothing: (by) => by === 0, text: String, judged: false,
 });
 
+/* A share's change is in percentage points (ADM-20: "−7 pts"), never a
+ * percent of a percent. */
 export const changeInShare = (value, previous) => change(value, previous, {
-  nothing: (by) => Math.round(Math.abs(by) * 100) === 0, text: formatShare, judged: true,
+  nothing: (by) => Math.round(Math.abs(by) * 100) === 0,
+  text: (by) => t('{n} pts', { n: Math.round(by * 100) }),
+  judged: true,
 });
 
 const MANILA_MS = 8 * 3600e3;
 const SHORT = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' });
 const LONG = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric' });
+const PARTS = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short', year: 'numeric' });
 
 // The server's days are Manila's, as "2026-11-16".
 const dayDate = (day) => new Date(`${day}T00:00:00+08:00`);
 export const shortDay = (day) => SHORT.format(dayDate(day));
 export const longDay = (day) => LONG.format(dayDate(day));
 export const shortDate = (iso) => SHORT.format(new Date(iso));
+
+const today = () => new Date(Date.now() + MANILA_MS).toISOString().slice(0, 10);
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+function dayMonth(day, withYear) {
+  const p = Object.fromEntries(PARTS.formatToParts(dayDate(day)).map((x) => [x.type, x.value]));
+  return withYear ? `${p.day} ${p.month} ${p.year}` : `${p.day} ${p.month}`;
+}
+
+/* A period's first and last Manila day, as "30 Oct – 28 Nov 2026" (ADM-20):
+ * the server's days when there are some, else the `days` up to today. */
+export function periodRange(days, perDay = []) {
+  const last = perDay.at(-1)?.day ?? today();
+  const first = perDay[0]?.day ?? addDays(last, 1 - days);
+  return `${dayMonth(first, first.slice(0, 4) !== last.slice(0, 4))} – ${dayMonth(last, true)}`;
+}
 
 /* The Manila day records begin on, as the server writes a day: the days
  * before it are unknown, not days without a fire. */

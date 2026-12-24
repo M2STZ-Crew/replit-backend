@@ -392,12 +392,17 @@ def test_water_levels_come_in_five_percent_steps() -> None:
 def _item(status: str = "sent", *, org: UUID = ORG, practice: bool = False) -> dict[str, Any]:
     return {
         "id": uuid4(), "area_id": AREA, "area_designation": "Near F. Victor Street",
-        "place_line": None, "is_practice": practice, "kind": "water",
+        "place_line": None, "area_status": "arrived", "fire_type": "structural",
+        "fire_subtype": "residential", "is_practice": practice, "kind": "water",
         "amount": "2,000 litres", "equipment": None, "backup_agency": None,
         "urgency": "high", "status": status, "requested_by": uuid4(),
         "requested_by_name": "Juan dela Cruz", "requested_by_role": "response_team",
-        "organization_id": org, "organization_name": "Pasay Fire Volunteers",
-        "answered_by": None, "answered_by_name": None, "answered_at": None,
+        "on_scene_since": None, "organization_id": org,
+        "organization_name": "Pasay Fire Volunteers",
+        "organization_agency": "fire_volunteer", "to_organization_id": None,
+        "to_organization_name": None, "to_organization_agency": None, "passes_on": None,
+        "on_behalf_of_name": None, "passed_on": [], "answered_by": None,
+        "answered_by_name": None, "answered_at": None, "answer_note": None,
         "created_at": datetime(2026, 12, 17, 13, 54, tzinfo=UTC),
     }
 
@@ -503,7 +508,7 @@ async def test_the_admin_marks_it_done_and_the_asker_hears(requesting: dict[str,
     result = await _answer(db, admin, "done")
     assert result.status == "done"
     (_, args), = db.ran("update public.field_requests")
-    assert args[1:] == ("done", admin.id)
+    assert args[1:] == ("done", admin.id, None)
     assert requesting["told"] == [done]
     assert requesting["broadcasts"] == [("done", "done")]
 

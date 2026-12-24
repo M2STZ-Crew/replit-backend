@@ -50,6 +50,22 @@ export function fireAt(designation, { start = false } = {}) {
   return start ? phrase[0].toUpperCase() + phrase.slice(1) : phrase;
 }
 
+/// The barangay out of the server's place line ("Near F. Victor Street,
+/// Barangay 76 Zone 10, Pasay City"): "Barangay 76", or null.
+export function barangayOf(placeLine) {
+  const barangay = String(placeLine ?? '').split(', ')[1];
+  return barangay ? barangay.replace(/ Zone \d+$/, '') : null;
+}
+
+/// "F. Victor Street, Barangay 76", for a page about that fire's record;
+/// without a place line, the fire's name.
+export function placeTitle({ place_line: line, designation }) {
+  const barangay = barangayOf(line);
+  if (!barangay) return fireName(designation);
+  const [street] = line.split(', ');
+  return `${street.startsWith(NEAR) ? street.slice(NEAR.length) : street}, ${barangay}`;
+}
+
 /// "14.5378° N, 121.0014° E".
 export function degrees(lat, lng) {
   if (lat == null || lng == null) return t('Location unknown');

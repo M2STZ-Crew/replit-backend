@@ -54,7 +54,7 @@ class Settings(BaseSettings):
         description='Deployment environment: "development" | "staging" | "production".',
     )
     app_name: str = Field(default="RepLiT Backend", description="Human-readable app name.")
-    app_version: str = Field(default="1.12.56", description="Semantic version of the build.")
+    app_version: str = Field(default="1.12.57", description="Semantic version of the build.")
     host: str = Field(default="0.0.0.0", description="Uvicorn bind host.")
     port: int = Field(default=8000, ge=1, le=65535, description="Uvicorn bind port.")
 
@@ -315,8 +315,11 @@ class Settings(BaseSettings):
     deepseek_base_url: str = Field(
         default="https://api.deepseek.com", description="DeepSeek API base URL."
     )
+    # Room for an incident many teams filed for: a narrative cut off here is
+    # refused, and the incident then waits for its CIAR (v1.12.57). Only what is
+    # written is paid for.
     deepseek_max_tokens: int = Field(
-        default=1024, ge=1, le=8192, description="Max output tokens per summary."
+        default=2048, ge=1, le=8192, description="Max output tokens per summary."
     )
 
 

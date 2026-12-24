@@ -2,11 +2,10 @@ import 'leaflet/dist/leaflet.css';
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Circle, MapContainer, Marker, Tooltip, ZoomControl, useMap, useMapEvents,
+  Circle, CircleMarker, MapContainer, Marker, Tooltip, ZoomControl, useMap, useMapEvents,
 } from 'react-leaflet';
 
 import { api } from '../api/client.js';
-import { CLUSTER_RADIUS_M } from '../components/incidents/AreaMap.jsx';
 import { agenciesOf, confidenceOf } from '../components/incidents/IncidentTable.jsx';
 import LifecycleChip from '../components/incidents/LifecycleChip.jsx';
 import PointDetail, { POINT_KINDS } from '../components/map/PointDetail.jsx';
@@ -20,14 +19,19 @@ import { useLiveFeed } from '../live/LiveFeed.jsx';
 import { useLiveUnits } from '../live/useLiveUnits.js';
 import { PERM, can, governsAll } from '../lib/access.js';
 import { AGENCY_LABEL, statusOf } from '../lib/status.js';
+import { AREA_RING, AREA_RING_RADIUS_PX } from '../map/areaRing.js';
 import BarangayLayer, { BARANGAY_ATTRIBUTION } from '../map/BarangayLayer.jsx';
-import BaseTiles from '../map/BaseTiles.jsx';
+import BaseTiles, { useConsoleTheme } from '../map/BaseTiles.jsx';
+import { METRO_MANILA } from '../map/home.js';
+import OpenOnFires from '../map/OpenOnFires.jsx';
+import { TILE_ATTRIBUTION } from '../map/tiles.js';
 import ZoomGate from '../map/ZoomGate.jsx';
 import { groupOnScreen } from '../map/unitGroups.js';
 import { t } from '../i18n/i18n.jsx';
 import { fireAt, fireName } from '../lib/place.js';
 import FirePulse from '../map/FirePulse.jsx';
 import { AlarmBadge } from '../components/incidents/AlarmStatus.jsx';
+import Mark from '../components/ui/Mark.jsx';
 
 /* Live map (REPLIT (MAIN) 10 · A30 869:3563, A31 869:3858; PRD v13 §4.4):
  * every active Area on the shared map with the water sources, shelters and
@@ -49,7 +53,10 @@ import { AlarmBadge } from '../components/incidents/AlarmStatus.jsx';
  * — its state and last check, capacity and contact, the nearest live fire,
  * Google Maps, and Edit for that Admin, which opens it in the editor. */
 
-const PASAY = [14.5378, 121.0014];
+// How close the map opens on a fire, and how far out with none to show: the
+// whole of Metro Manila on a desktop.
+const STREET_ZOOM = 15;
+const REGION_ZOOM = 12;
 const CLOCK = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 
 const LAYERS = [
@@ -137,7 +144,7 @@ function Selected({ inc, onClose, onOpen }) {
           <h2 className="rpl-detail-title" id="rpl-map-panel-title">{fireName(inc.place_line || inc.designation)}</h2>
         </div>
         <button type="button" className="rpl-icon-button" onClick={onClose} aria-label={t('Close')}>
-          <span aria-hidden="true">✕</span>
+          <Mark name="close" />
         </button>
       </div>
       <span className="rpl-cell-chips is-row">
@@ -216,6 +223,7 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
     return () => window.removeEventListener('keydown', close);
   }, [point, selectedId]);
   const units = useLiveUnits(incidents);
+  const theme = useConsoleTheme();
 
   const toggle = (key) => setOn((prev) => {
     const next = new Set(prev);
@@ -226,8 +234,8 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
   return (
     <div className="rpl-map">
       <MapContainer
-        center={PASAY}
-        zoom={15}
+        center={METRO_MANILA}
+        zoom={REGION_ZOOM}
         zoomControl={false}
         attributionControl={false}
         style={{ height: '100%', width: '100%' }}
@@ -271,11 +279,13 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
         {on.has('incidents') && incidents
           .filter((i) => i.centroid_lat != null && i.centroid_lng != null)
           .flatMap((i) => [
-            <Circle
+            // Web / Map area radius: 120 px across at every zoom, under the
+            // marker, so a fire stands out from the places around it (A30).
+            <CircleMarker
               key={`r-${i.id}`}
               center={[i.centroid_lat, i.centroid_lng]}
-              radius={CLUSTER_RADIUS_M}
-              pathOptions={{ color: '#ff9066', weight: 1.5, fillColor: '#ff9066', fillOpacity: 0.12 }}
+              radius={AREA_RING_RADIUS_PX}
+              pathOptions={AREA_RING[theme]}
               interactive={false}
             />,
             <FirePulse key={`p-${i.id}`} lat={i.centroid_lat} lng={i.centroid_lng} />,
@@ -288,7 +298,11 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
             />,
           ])}
         <UnitsLayer units={units} onSelect={selectIncident} />
+        {/* Last, so every layer above already listens when it moves the map. */}
+        <OpenOnFires incidents={incidents} zoom={STREET_ZOOM} />
       </MapContainer>
+      {/* The tiles' licence asks for this credit (Leaflet's own box is off). */}
+      <span className="rpl-map-credit">{TILE_ATTRIBUTION}</span>
 
       <div className="rpl-map-chips" role="group" aria-label={t('Map layers')}>
         {LAYERS.map((l) => {
@@ -301,7 +315,7 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
               onClick={() => toggle(l.key)}
               aria-pressed={active}
             >
-              {active ? <span aria-hidden="true">✓</span> : <span className="rpl-map-chip-dot" aria-hidden="true" />}
+              {active ? <Mark name="check" /> : <span className="rpl-map-chip-dot" aria-hidden="true" />}
               {l.label}
             </button>
           );
@@ -365,7 +379,7 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
           {!governsAll(access) && (
             <p className="rpl-map-legend-note">{t('Other organizations’ vehicles are never shown.')}</p>
           )}
-          {wantsBarangays && <p className="rpl-map-legend-note">{BARANGAY_ATTRIBUTION}</p>}
+          {wantsBarangays && <p className="rpl-map-legend-note rpl-map-legend-note--source">{BARANGAY_ATTRIBUTION}</p>}
         </section>
       )}
 

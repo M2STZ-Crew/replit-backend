@@ -22,6 +22,15 @@ HydrantStatus = Literal[
 RiskLevel = Literal["low", "medium", "high", "critical"]
 
 
+class WaterSourceLevel(BaseModel):
+    """How much water a source had left when a unit last drew from it at a
+    fire, in 5% steps (v1.12.57). For staff: a resident's copy has none."""
+
+    level_pct: int
+    recorded_at: datetime
+    organization_name: str | None = None
+
+
 # --------------------------------------------------------------------------- #
 # Hydrants
 # --------------------------------------------------------------------------- #
@@ -76,6 +85,8 @@ class HydrantResponse(BaseModel):
     # all of the fire hydrants as unverified and make it color gray. if it's
     # verified make it the default color"). Every map draws the rest gray.
     verified: bool = False
+    # The last three, newest first; in the list only.
+    levels: list[WaterSourceLevel] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- #
@@ -84,9 +95,10 @@ class HydrantResponse(BaseModel):
 class EvacuationSiteCreate(BaseModel):
     """Create an evacuation site.
 
-    Sites may sit outside Pasay (v10 Section 2.4): a fire in Pasay can need a
-    shelter in Parañaque or Makati. ``city`` records where; the response's
-    ``outside_pasay`` is generated from it by the database.
+    A fire can need a shelter in the next city (v10 Section 2.4), so ``city``
+    records where each one is; without it, Metro Manila (v1.12.57). The
+    response's ``outside_pasay`` is generated from it by the database, for the
+    app versions before 2.0.2 that mark those sites.
     """
 
     name: str = Field(min_length=1, max_length=200)
@@ -95,7 +107,7 @@ class EvacuationSiteCreate(BaseModel):
     capacity: int | None = Field(default=None, ge=0)
     address: str | None = Field(default=None, max_length=500)
     contact_info: str | None = Field(default=None, max_length=500)
-    city: str = Field(default="Pasay City", min_length=1, max_length=100)
+    city: str = Field(default="Metro Manila", min_length=1, max_length=100)
     is_active: bool = True
 
 
@@ -129,7 +141,7 @@ class EvacuationSiteResponse(BaseModel):
     capacity: int | None = None
     address: str | None = None
     contact_info: str | None = None
-    city: str = "Pasay City"
+    city: str = "Metro Manila"
     outside_pasay: bool = False
     is_active: bool
     created_at: datetime
@@ -231,6 +243,7 @@ class BodyOfWaterResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     is_active: bool = True
+    levels: list[WaterSourceLevel] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- #
@@ -279,6 +292,8 @@ class CisternResponse(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+    levels: list[WaterSourceLevel] = Field(default_factory=list)
+
 
 class HydrantGroundTruthRequest(BaseModel):
     """Fire-Volunteer ground-truth override for a hydrant."""

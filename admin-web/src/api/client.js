@@ -227,7 +227,13 @@ export const api = {
   postIncidentReport: (id) => request(`/incidents/${id}/post-incident-report`),
   // Every responding team's report, in the order they were filed.
   postIncidentReports: (id) => request(`/incidents/${id}/post-incident-reports`),
-  // The incident report PDF: timeline, every team's report, and the AI summary.
+  // The incident's CIAR (v1.12.57): its six parts once it is locked, where it
+  // stands until then, and the corrections on record beside it.
+  ciar: (id) => request(`/incidents/${id}/ciar`),
+  // Put a correction of it on record. The CIAR itself never changes.
+  addCorrection: (id, body) =>
+    request(`/incidents/${id}/corrections`, { method: 'POST', body }),
+  // The incident report PDF: the CIAR's six parts, and the corrections.
   incidentReportPdf: (id, designation) =>
     download(
       `/incidents/${id}/report.pdf`,
@@ -249,6 +255,7 @@ export const api = {
     const q = new URLSearchParams();
     if (opts.limit) q.set('limit', String(opts.limit));
     if (opts.action) q.set('action', opts.action);
+    if (opts.areaId) q.set('area_id', opts.areaId);
     const qs = q.toString();
     return request(`/audit-logs${qs ? `?${qs}` : ''}`);
   },
@@ -326,16 +333,44 @@ export const api = {
     request(`/alarm-requests/${id}/cancel`, { method: 'POST', body: { notes: notes || null } }),
   alarmRequestDelete: (id) => request(`/alarm-requests/${id}`, { method: 'DELETE' }),
 
-  // On-scene requests (server v1.12.56): water, equipment and backup asked of
-  // this organization's Admins by its Coordinators and Responders on scene.
-  // Open ones (sent, seen) unless `statuses` says otherwise; the Admin answers
-  // seen ('acknowledged') or 'done', and the asker's phone shows it.
-  fieldRequests: (statuses) =>
-    request(`/field-requests${statuses?.length
-      ? `?${statuses.map((s) => `status=${encodeURIComponent(s)}`).join('&')}`
-      : ''}`),
-  fieldRequestAnswer: (id, status) =>
-    request(`/field-requests/${id}/answer`, { method: 'POST', body: { status } }),
+  // Requests for water, equipment and backup: asked on scene of this
+  // organization's Admins (server v1.12.56), or between organizations
+  // (v1.12.57; `to_organization_id`). Open ones (sent, acknowledged) unless
+  // `statuses` says otherwise. An on-scene one is answered 'acknowledged',
+  // 'done' or 'declined'; another organization's 'acknowledged', 'accepted' or
+  // 'declined'; what this one asked can be 'cancelled'. Whoever asked is told.
+  fieldRequests: (statuses, { areaId } = {}) => {
+    const q = new URLSearchParams();
+    (statuses ?? []).forEach((s) => q.append('status', s));
+    if (areaId) q.set('area_id', areaId);
+    q.set('limit', '200');
+    return request(`/field-requests?${q.toString()}`);
+  },
+  fieldRequestAnswer: (id, status, note) =>
+    request(`/field-requests/${id}/answer`, { method: 'POST', body: { status, note: note || null } }),
+  // Ask another organization for water or equipment, or every Admin of an
+  // agency for backup; `passesOn` is the on-scene request it answers.
+  askOrganizations: ({ areaId, kind, amount, equipment, backupAgency, urgency, toOrganizationId, passesOn }) =>
+    request('/field-requests', {
+      method: 'POST',
+      body: {
+        area_id: areaId,
+        kind,
+        amount: amount || null,
+        equipment: equipment || null,
+        backup_agency: backupAgency || null,
+        urgency,
+        to_organization_id: toOrganizationId || null,
+        passes_on: passesOn || null,
+      },
+    }),
+  // What residents near a fire answered (v1.12.55): how many are safe, need
+  // help or are not in the area, and the "Fire looks out?" votes of the last
+  // ten minutes. Counts only: who asked for help is for the team going.
+  rollCall: (incidentId) => request(`/incidents/${incidentId}/roll-call`),
+
+  // The closest working water source to an incident, or null.
+  nearestWater: (incidentId) => request(`/incidents/${incidentId}/nearest-water`),
 
   // An Admin's Coordinator accounts (A48, A49), managed like its Responders'
   // since v1.12.51. The sign-in address is made from the name
@@ -403,10 +438,13 @@ export const api = {
   // Filed post-incident reports, newest first, a page at a time.
   postIncidentReportList: ({ limit = 50, offset = 0 } = {}) =>
     request(`/post-incident-reports?limit=${limit}&offset=${offset}`),
-  incidentSummaries: (id) => request(`/incidents/${id}/summaries`),
 
   // Affiliate organization directory (admin).
   organizations: () => request('/organizations'),
+  // This Admin is away from the console, or back (v1.12.57): other Admins see
+  // its organization greyed out. Nothing is blocked.
+  setAvailability: (away) =>
+    request('/organizations/mine/availability', { method: 'PUT', body: { away } }),
   orgPersonnel: (id) => request(`/organizations/${id}/personnel`),
   orgEquipment: (id) => request(`/equipment?organization_id=${id}`),
   // An affiliate's standing (v1.12.28): suspend, revoke, restore, delete.

@@ -24,7 +24,7 @@ from app.core.config import Settings
 from app.core.exceptions import ExternalServiceError
 from app.integrations.deepseek_ai import DeepSeekClient, DeepSeekNotConfiguredError
 from app.main import app
-from app.services.ai_summary import _iso, _render_facts, _row_to_dict, ph_time
+from app.services.ai_summary import _iso, _render_facts, ph_time, row_to_dict
 
 
 @pytest.fixture(scope="module")
@@ -380,7 +380,7 @@ def test_filing_the_report_schedules_the_summary() -> None:
 # --------------------------------------------------------------------------- #
 def test_row_to_dict_parses_jsonb_and_cost() -> None:
     """A jsonb string is parsed to a dict and numeric cost coerced to float."""
-    out = _row_to_dict({"structured_report": '{"a": 1}', "cost_usd": Decimal("0.001234")})
+    out = row_to_dict({"structured_report": '{"a": 1}', "cost_usd": Decimal("0.001234")})
     assert out["structured_report"] == {"a": 1}
     assert isinstance(out["cost_usd"], float)
     assert out["cost_usd"] == pytest.approx(0.001234)
@@ -388,7 +388,7 @@ def test_row_to_dict_parses_jsonb_and_cost() -> None:
 
 def test_row_to_dict_handles_nulls() -> None:
     """Null jsonb and cost pass through as None."""
-    out = _row_to_dict({"structured_report": None, "cost_usd": None})
+    out = row_to_dict({"structured_report": None, "cost_usd": None})
     assert out["structured_report"] is None
     assert out["cost_usd"] is None
 

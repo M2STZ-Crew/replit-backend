@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from '../api/client.js';
 import { useAuth } from '../auth.jsx';
 import { PERM, can, consoleOf, roleLine, scopeLine } from '../lib/access.js';
+import { useScrollbarWidth } from '../lib/scrollbar.js';
+import { countWaiting, decidesAlarms } from '../lib/requests.js';
 import { PHONE_BELOW, RAIL_BELOW, useMedia } from '../lib/useMedia.js';
 import { useLiveFeed } from '../live/LiveFeed.jsx';
 import Sidebar from './shell/Sidebar.jsx';
@@ -12,15 +14,15 @@ import { SETTINGS, consoleAccess, navFor } from './shell/nav.js';
 import ConfirmDialog from './ui/ConfirmDialog.jsx';
 import Icon from './ui/Icon.jsx';
 import { t, useLanguage } from '../i18n/i18n.jsx';
+import Mark from './ui/Mark.jsx';
 
 /* The console frame (REPLIT (MAIN) 10 · A83–A85): the sidebar and the top
  * bar around the destination. 1280 px and wider open with the full 248 px
  * sidebar and 1024–1279 px with the 72 px rail, until the Admin picks one:
  * since v1.12.50 the toggle by the logo (22 Nov 2026: "Lagyan ng Sidebar
  * Toggle"; answered "In the sidebar") is remembered by the browser and works
- * at any desktop width. Narrower windows are not in the
- * design, so they keep the console's phone layout — the first four
- * destinations in a bottom bar, everything else in a More sheet. */
+ * at any desktop width. Under 900 px is the phone layout (ADM-86): the first
+ * four destinations in a bottom bar, everything else in a More sheet. */
 
 // The sidebar as this browser's Admin left it: 'collapsed', 'expanded', or
 // null while nobody has chosen.
@@ -39,9 +41,10 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabin
 
 /* Who this console belongs to — the organisation, which sidebar it gets
  * (`access`: central or standard) and what the server lets it do (`console`,
- * lib/access.js) — for the pages that adapt to it. */
+ * lib/access.js) — for the pages that adapt to it, with the directory of
+ * every organization (`organizations`). */
 const ConsoleContext = createContext({
-  org: null, access: 'central', console: consoleOf(null), refreshQueues: () => {},
+  org: null, access: 'central', console: consoleOf(null), organizations: [], refreshQueues: () => {},
 });
 
 export function useConsole() {
@@ -57,6 +60,7 @@ function initials(name, email) {
 export default function ConsoleShell({ active, onNavigate, children }) {
   const { user, logout } = useAuth();
   const { seenAt, newSince } = useLiveFeed();
+  useScrollbarWidth();
   const narrow = useMedia(RAIL_BELOW);
   const phone = useMedia(PHONE_BELOW);
   const [sidebar, setSidebar] = useState(savedSidebar);
@@ -74,6 +78,15 @@ export default function ConsoleShell({ active, onNavigate, children }) {
     setDirectory((d) => ({ ...d, phase: 'loading' }));
     setDirectoryTick((n) => n + 1);
   }, []);
+  // Another Admin went away from the console, or came back (v1.12.57).
+  useLiveEvents(() => setDirectoryTick((n) => n + 1), 'organization_availability');
+  // This Admin's own switch shows at once, before the directory says so.
+  const markAway = useCallback((id, since) => {
+    setDirectory((d) => ({
+      ...d, rows: d.rows.map((o) => (o.id === id ? { ...o, away_since: since } : o)),
+    }));
+    setDirectoryTick((n) => n + 1);
+  }, []);
   const [moreOpen, setMoreOpen] = useState(false);
   // Signing out asks first (17 Nov 2026: "if the user press logout it make it
   // having a confirmation"): a signed-out console shows and sounds nothing new.
@@ -87,14 +100,14 @@ export default function ConsoleShell({ active, onNavigate, children }) {
   const consoleInfo = useMemo(() => consoleOf(user), [user]);
   const access = consoleAccess(consoleInfo);
   const items = useMemo(() => navFor(consoleInfo), [consoleInfo, language]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Only the queues this Admin answers are read: the hub's two, and the
-  // pending alarm escalations for whoever sets the level (BFP, or the system
-  // Admin that sees everything).
+  // Only the queues this Admin answers are read: the hub's two, the requests
+  // waiting for it, and the pending alarm escalations for whoever sets the
+  // level (BFP, or the system Admin that sees everything).
   const reviewsAffiliates = can(consoleInfo, PERM.REVIEW_AFFILIATES);
   const reviewsIds = can(consoleInfo, PERM.REVIEW_IDS);
   const reviewsStrikes = can(consoleInfo, PERM.REVIEW_STRIKES);
   const managesMap = can(consoleInfo, PERM.MANAGE_MAP);
-  const answersAlarms = can(consoleInfo, PERM.DECIDE_ALARM) || consoleInfo.variant === 'system';
+  const answersAlarms = decidesAlarms(consoleInfo);
 
   // Pending queues, refreshed whenever the operator moves between screens or
   // a screen settles an item. A queue that cannot be read shows no count
@@ -103,10 +116,11 @@ export default function ConsoleShell({ active, onNavigate, children }) {
     let cancelled = false;
     const none = Promise.resolve([]);
     (async () => {
-      const [affs, ids, requests, toCheck, appeals, mapRequests] = await Promise.all([
+      const [affs, ids, alarms, fields, toCheck, appeals, mapRequests] = await Promise.all([
         reviewsAffiliates ? api.affiliates('pending').catch(() => []) : none,
         reviewsIds ? api.pendingVerifications().catch(() => []) : none,
         answersAlarms ? api.alarmRequests('pending').catch(() => []) : none,
+        api.fieldRequests(['sent']).catch(() => []),
         // Prank reports (v1.12.41): 3rd and 4th steps to check, and appeals.
         reviewsStrikes ? api.reportStrikes('to_check').catch(() => []) : none,
         reviewsStrikes ? api.reportStrikes('appeals').catch(() => []) : none,
@@ -117,7 +131,7 @@ export default function ConsoleShell({ active, onNavigate, children }) {
         setQueues({
           affiliates: affs.length,
           ids: ids.length,
-          requests: requests.length,
+          requests: countWaiting(consoleInfo, { alarms, fields: Array.isArray(fields) ? fields : [] }),
           strikes: toCheck.length + appeals.length,
           water: (Array.isArray(mapRequests) ? mapRequests : []).filter(
             (r) => ['hydrant', 'bodies_of_water', 'underground_cistern'].includes(r.layer_type),
@@ -126,15 +140,17 @@ export default function ConsoleShell({ active, onNavigate, children }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [active, queueTick, reviewsAffiliates, reviewsIds, reviewsStrikes, managesMap, answersAlarms]);
+  }, [active, queueTick, consoleInfo, reviewsAffiliates, reviewsIds, reviewsStrikes, managesMap, answersAlarms]);
 
+  // Read again on each screen too, for whatever was said while the live
+  // channel was down.
   useEffect(() => {
     let cancelled = false;
     api.organizations()
       .then((rows) => { if (!cancelled) setDirectory({ phase: 'ready', rows: Array.isArray(rows) ? rows : [] }); })
-      .catch(() => { if (!cancelled) setDirectory((d) => ({ ...d, phase: 'failed' })); });
+      .catch(() => { if (!cancelled) setDirectory((d) => ({ ...d, phase: d.rows.length ? 'ready' : 'failed' })); });
     return () => { cancelled = true; };
-  }, [directoryTick]);
+  }, [directoryTick, active]);
 
   // The More sheet behaves as a dialog: focus moves into it, Tab stays inside,
   // Escape closes it, and focus returns to the More button afterwards.
@@ -212,8 +228,9 @@ export default function ConsoleShell({ active, onNavigate, children }) {
       role: roleLine(consoleInfo),
       directory: directory.phase,
       reloadDirectory,
+      markAway,
     };
-  }, [directory, reloadDirectory, user, consoleInfo, language]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [directory, reloadDirectory, markAway, user, consoleInfo, language]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const scope = scopeLine(consoleInfo);
 
@@ -249,11 +266,13 @@ export default function ConsoleShell({ active, onNavigate, children }) {
           organization={org.name}
           scope={scope}
           access={consoleInfo}
+          away={org.profile?.away_since}
+          phone={phone}
           onAllSettings={() => go(SETTINGS.key)}
           onSignOut={() => setAskingSignOut(true)}
         />
         <main className="rpl-content">
-          <ConsoleContext.Provider value={{ org, access, console: consoleInfo, refreshQueues }}>
+          <ConsoleContext.Provider value={{ org, access, console: consoleInfo, organizations: directory.rows, refreshQueues }}>
             {children}
           </ConsoleContext.Provider>
         </main>
@@ -272,9 +291,9 @@ export default function ConsoleShell({ active, onNavigate, children }) {
                 onClick={() => go(item.key)}
                 aria-current={on ? 'page' : undefined}
                 aria-label={count ? `${item.label}, ${label}` : item.label}
+                title={item.label}
               >
-                <Icon name={item.icon} />
-                <span>{item.shortLabel ?? item.label}</span>
+                <span className="rpl-bar-pill"><Icon name={item.icon} /></span>
                 {count > 0 && <span className="rpl-count" aria-hidden="true">{count}</span>}
               </button>
             );
@@ -287,9 +306,9 @@ export default function ConsoleShell({ active, onNavigate, children }) {
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
             aria-label={moreCount ? t('More, {count} waiting', { count: moreCount }) : t('More')}
+            title={t('More')}
           >
-            <Icon name="more" className="rpl-bar-more" />
-            <span>{t('More')}</span>
+            <span className="rpl-bar-pill"><Icon name="more" className="rpl-bar-more" /></span>
             {moreCount > 0 && <span className="rpl-count" aria-hidden="true">{moreCount}</span>}
           </button>
         </nav>
@@ -309,7 +328,7 @@ export default function ConsoleShell({ active, onNavigate, children }) {
             <div className="rpl-sheet-head">
               <h2 id="rpl-sheet-title" className="rpl-sheet-title">{t('More')}</h2>
               <button type="button" className="rpl-icon-button" onClick={() => setMoreOpen(false)} aria-label={t('Close')}>
-                <span aria-hidden="true">✕</span>
+                <Mark name="close" />
               </button>
             </div>
             {[...moreItems, SETTINGS].map((item) => {

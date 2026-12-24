@@ -3,11 +3,12 @@ import { useEffect, useId, useState } from 'react';
 import { api } from '../../api/client.js';
 import { splitsIncidents } from '../../lib/access.js';
 import {
-  changeInCount, changeInMinutes, changeInShare, formatMinutes, formatShare, shortDate,
+  changeInCount, changeInMinutes, changeInShare, formatMinutes, formatShare, periodRange, shortDate,
 } from '../../lib/metrics.js';
 import { ALARM_LEVEL, FIRE_TYPE, alarmLabel } from '../../lib/status.js';
 import { t } from '../../i18n/i18n.jsx';
 import StatePanel from '../ui/StatePanel.jsx';
+import AlarmRing from './AlarmRing.jsx';
 import BarTable from './BarTable.jsx';
 import FiresPerDay, { FiresPerDayTable } from './FiresPerDay.jsx';
 
@@ -16,7 +17,13 @@ import FiresPerDay, { FiresPerDayTable } from './FiresPerDay.jsx';
  * answered "Statistics dashboard"): 7, 30 or 90 days, and for an
  * organization's Admin its own incidents or all of them, in one row over
  * everything they scope. Changing either keeps the last drawing, dimmed, until
- * the new one is in. */
+ * the new one is in.
+ *
+ * 6 Dec 2026 redesign (ADM-20 to 20j, Notes 07): a caption names the period,
+ * its days and whose incidents; the four key figures sit 2 × 2 beside the top
+ * barangays, each change in a chip that says better or worse in words; Fires
+ * per day runs the full width; the alarm levels are a ring beside the fire
+ * types. Loading draws the same shapes as skeletons. */
 
 const PERIODS = [
   { days: 7, get short() { return t('7d'); }, get long() { return t('Last 7 days'); } },
@@ -25,6 +32,8 @@ const PERIODS = [
 ];
 const REFRESH_MS = 60_000;
 const LADDER = Object.keys(ALARM_LEVEL);
+
+const firesWord = (count) => (count === 1 ? t('{count} fire', { count }) : t('{count} fires', { count }));
 
 function Segment({ label, options, value, onChange }) {
   return (
@@ -46,18 +55,29 @@ function Segment({ label, options, value, onChange }) {
   );
 }
 
+/* Web / Stat tile's change: ▲ or ▼, by how much and, for a measure that is
+ * judged, the word better or worse, so the colour is never the only sign. */
 function Change({ change, days }) {
   const period = t('vs previous {days} days', { days });
-  if (!change) return <span className="rpl-stat-change is-none">{t('No earlier data to compare')}</span>;
-  if (!change.direction) return <span className="rpl-stat-change">{t('No change')} <span className="rpl-stat-period">{period}</span></span>;
+  if (!change) return <span className="rpl-stat-compare">{t('No earlier data to compare')}</span>;
+  if (!change.direction) {
+    return (
+      <>
+        <span className="rpl-stat-chip">{t('No change')}</span>
+        <span className="rpl-stat-compare">{period}</span>
+      </>
+    );
+  }
   const tone = change.better == null ? '' : change.better ? ' is-better' : ' is-worse';
   return (
-    <span className={`rpl-stat-change${tone}`}>
-      <span className={`rpl-stat-arrow${change.direction > 0 ? ' is-up' : ''}`} aria-hidden="true" />
-      <span className="rpl-stat-by">{change.text}</span>
-      {change.better != null && <span className="web-sr-only">{change.better ? t('better') : t('worse')}</span>}
-      <span className="rpl-stat-period">{period}</span>
-    </span>
+    <>
+      <span className={`rpl-stat-chip${tone}`}>
+        <span className={`rpl-stat-arrow${change.direction > 0 ? ' is-up' : ''}`} aria-hidden="true" />
+        <span>{change.text}</span>
+        {change.better != null && <span>{change.better ? t('better') : t('worse')}</span>}
+      </span>
+      <span className="rpl-stat-compare">{period}</span>
+    </>
   );
 }
 
@@ -65,8 +85,10 @@ function Tile({ value, label, note, change, days }) {
   return (
     <div className="rpl-stat">
       <dt className="rpl-stat-label">{label}</dt>
-      <dd className="rpl-stat-value">{value}</dd>
-      <dd className="rpl-stat-note">{note}</dd>
+      <dd className="rpl-stat-figure">
+        <span className="rpl-stat-value">{value}</span>
+        <span className="rpl-stat-note">{note}</span>
+      </dd>
       <dd className="rpl-stat-foot"><Change change={change} days={days} /></dd>
     </div>
   );
@@ -75,12 +97,15 @@ function Tile({ value, label, note, change, days }) {
 const over = (n) => (n === 0 ? t('None yet')
   : n === 1 ? t('over {n} incident', { n }) : t('over {n} incidents', { n }));
 
-function Figure({ title, action, children }) {
+function Figure({ title, subtitle, action, className = '', children }) {
   const id = useId();
   return (
-    <figure className="rpl-figure" aria-labelledby={id}>
+    <figure className={`rpl-figure${className ? ` ${className}` : ''}`} aria-labelledby={id}>
       <figcaption className="rpl-figure-head">
-        <h3 className="rpl-figure-title" id={id}>{title}</h3>
+        <div className="rpl-figure-titles">
+          <h3 className="rpl-figure-title" id={id}>{title}</h3>
+          {subtitle && <p className="rpl-figure-subtitle">{subtitle}</p>}
+        </div>
         {action}
       </figcaption>
       {children}
@@ -95,6 +120,7 @@ function Numbers({ data }) {
   const scene = data.minutes_to_scene;
   const wrong = data.false_alarms;
   const own = data.scope === 'org';
+  const counted = firesWord(fires.value);
 
   const barangays = data.barangays.map((b) => ({ key: b.pcode, name: b.name, detail: b.city, count: b.count }));
   const levels = data.alarm_levels.map(({ key, count }) => ({
@@ -113,52 +139,45 @@ function Numbers({ data }) {
 
   return (
     <>
-      <dl className="rpl-stat-tiles">
-        <Tile
-          days={days}
-          value={formatMinutes(ack.value)}
-          label={own ? t('Report to your acknowledgement') : t('Report to acknowledged')}
-          note={over(ack.n)}
-          change={changeInMinutes(ack.value, ack.previous)}
-        />
-        <Tile
-          days={days}
-          value={formatMinutes(scene.value)}
-          label={t('Acknowledged to on scene')}
-          note={over(scene.n)}
-          change={changeInMinutes(scene.value, scene.previous)}
-        />
-        <Tile
-          days={days}
-          value={fires.value}
-          label={t('Fires')}
-          note={t('False alarms not counted')}
-          change={changeInCount(fires.value, fires.previous)}
-        />
-        <Tile
-          days={days}
-          value={formatShare(wrong.value)}
-          label={t('False alarms')}
-          note={wrong.n ? t('of {n} decided', { n: wrong.n }) : t('None decided yet')}
-          change={changeInShare(wrong.value, wrong.previous)}
-        />
-      </dl>
+      <div className="rpl-stats-lead">
+        <dl className="rpl-stat-tiles">
+          <Tile
+            days={days}
+            value={formatMinutes(ack.value)}
+            label={own ? t('Report to your acknowledgement') : t('Report to acknowledged')}
+            note={over(ack.n)}
+            change={changeInMinutes(ack.value, ack.previous)}
+          />
+          <Tile
+            days={days}
+            value={formatMinutes(scene.value)}
+            label={t('Acknowledged to on scene')}
+            note={over(scene.n)}
+            change={changeInMinutes(scene.value, scene.previous)}
+          />
+          <Tile
+            days={days}
+            value={fires.value}
+            label={t('Fires')}
+            note={t('False alarms not counted')}
+            change={changeInCount(fires.value, fires.previous)}
+          />
+          <Tile
+            days={days}
+            value={formatShare(wrong.value)}
+            label={t('False alarms')}
+            note={wrong.n ? t('of {n} decided', { n: wrong.n }) : t('None decided yet')}
+            change={changeInShare(wrong.value, wrong.previous)}
+          />
+        </dl>
 
-      <div className="rpl-figure-grid">
         <Figure
-          title={t('Fires per day')}
-          action={(
-            <button type="button" className="rpl-text-button" onClick={() => setAsTable((v) => !v)}>
-              {asTable ? t('Show chart') : t('Show table')}
-            </button>
-          )}
+          className="rpl-figure--ranks"
+          title={t('Top barangays')}
+          subtitle={fires.value === 1
+            ? t('Where the 1 fire was · share of all fires')
+            : t('Where the {count} fires were · share of all fires', { count: fires.value })}
         >
-          {asTable
-            ? <FiresPerDayTable days={data.per_day} since={data.records_since} />
-            : <FiresPerDay days={data.per_day} since={data.records_since} />}
-        </Figure>
-
-        <Figure title={t('Top barangays')}>
           <BarTable
             caption={t('Top barangays')}
             nameHeading={t('Barangay')}
@@ -170,12 +189,37 @@ function Numbers({ data }) {
             <p className="rpl-figure-note">{t('{count} outside a known barangay', { count: data.without_barangay })}</p>
           )}
         </Figure>
+      </div>
 
-        <Figure title={t('Alarm levels')}>
-          <BarTable caption={t('Alarm levels')} nameHeading={t('Alarm level')} rows={levels} total={fires.value} empty={none} />
+      <Figure
+        className="rpl-figure--days"
+        title={t('Fires per day')}
+        subtitle={t('Fires each day · {range}', { range: periodRange(days, data.per_day) })}
+        action={(
+          <button type="button" className="rpl-button rpl-button--compact" onClick={() => setAsTable((v) => !v)}>
+            {asTable ? t('Show chart') : t('Show table')}
+          </button>
+        )}
+      >
+        {asTable
+          ? <FiresPerDayTable days={data.per_day} since={data.records_since} />
+          : <FiresPerDay days={data.per_day} since={data.records_since} />}
+      </Figure>
+
+      <div className="rpl-stats-pair">
+        <Figure
+          className="rpl-figure--ring"
+          title={t('Alarm levels')}
+          subtitle={t('Highest alarm each fire reached · {fires}', { fires: counted })}
+        >
+          <AlarmRing caption={t('Alarm levels')} nameHeading={t('Alarm level')} rows={levels} total={fires.value} empty={none} />
         </Figure>
 
-        <Figure title={t('Fire types')}>
+        <Figure
+          className="rpl-figure--ranks"
+          title={t('Fire types')}
+          subtitle={t('What burned, as the first team on scene said · {fires}', { fires: counted })}
+        >
           <BarTable caption={t('Fire types')} nameHeading={t('Fire type')} rows={types} total={fires.value} empty={none} />
         </Figure>
       </div>
@@ -183,15 +227,37 @@ function Numbers({ data }) {
   );
 }
 
+function FigureWaiting({ height }) {
+  return (
+    <div className="rpl-figure is-loading">
+      <span className="rpl-skel rpl-skel-title" />
+      <span className="rpl-skel rpl-skel-subtitle" />
+      <span className="rpl-skel rpl-skel-figure" style={{ height }} />
+    </div>
+  );
+}
+
+/* ADM-20g: the same shapes, as skeletons. */
 function Waiting() {
   return (
-    <div className="rpl-skeleton rpl-stat-waiting" role="status">
+    <div className="rpl-stats-waiting" role="status">
       <span className="web-sr-only">{t('Loading statistics…')}</span>
-      <div className="rpl-stat-tiles">
-        {[0, 1, 2, 3].map((i) => <span key={i} className="rpl-skel rpl-skel-stat" aria-hidden="true" />)}
+      <div className="rpl-stats-lead" aria-hidden="true">
+        <div className="rpl-stat-tiles">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="rpl-stat is-loading">
+              <span className="rpl-skel rpl-skel-label" />
+              <span className="rpl-skel rpl-skel-value" />
+              <span className="rpl-skel rpl-skel-change" />
+            </div>
+          ))}
+        </div>
+        <FigureWaiting height={250} />
       </div>
-      <div className="rpl-figure-grid">
-        {[0, 1, 2, 3].map((i) => <span key={i} className="rpl-skel rpl-skel-chart" aria-hidden="true" />)}
+      <div aria-hidden="true"><FigureWaiting height={240} /></div>
+      <div className="rpl-stats-pair is-even" aria-hidden="true">
+        <FigureWaiting height={200} />
+        <FigureWaiting height={200} />
       </div>
     </div>
   );
@@ -236,28 +302,39 @@ export default function StatisticsPanel({ access }) {
   // The server answers "all" for who acts on every incident.
   const current = data && data.days === days && (!switches || data.scope === scope) ? data : null;
   const drawn = current ?? (failed ? null : data);
+  const period = PERIODS.find((p) => p.days === days);
+  const caption = [
+    period.long,
+    periodRange(days, current?.per_day),
+    switches && scope === 'org' ? t('Your organization') : t('All incidents'),
+  ].join(' · ');
 
   return (
     <section className="rpl-stats" aria-labelledby={id}>
       <div className="rpl-stats-head">
-        <h2 className="rpl-stats-title" id={id}>{t('Statistics')}</h2>
-        <Segment
-          label={t('Period')}
-          value={days}
-          onChange={setDays}
-          options={PERIODS.map((p) => ({ key: p.days, label: p.short, name: p.long }))}
-        />
-        {switches && (
+        <div className="rpl-stats-titles">
+          <h2 className="rpl-stats-title" id={id}>{t('Statistics')}</h2>
+          <p className="rpl-stats-caption">{caption}</p>
+        </div>
+        <div className="rpl-stats-controls">
           <Segment
-            label={t('Whose incidents')}
-            value={scope}
-            onChange={setScope}
-            options={[
-              { key: 'org', label: t('Your organization'), name: t('Your organization') },
-              { key: 'all', label: t('All incidents'), name: t('All incidents') },
-            ]}
+            label={t('Period')}
+            value={days}
+            onChange={setDays}
+            options={PERIODS.map((p) => ({ key: p.days, label: p.short, name: p.long }))}
           />
-        )}
+          {switches && (
+            <Segment
+              label={t('Whose incidents')}
+              value={scope}
+              onChange={setScope}
+              options={[
+                { key: 'org', label: t('Your organization'), name: t('Your organization') },
+                { key: 'all', label: t('All incidents'), name: t('All incidents') },
+              ]}
+            />
+          )}
+        </div>
       </div>
 
       {drawn && !drawn.comparable && drawn.records_since && (
@@ -267,10 +344,12 @@ export default function StatisticsPanel({ access }) {
       )}
 
       {failed && current && (
-        <p className="rpl-stats-stale" role="status">
-          {t('The statistics couldn’t update. These are the last ones loaded.')}{' '}
-          <button type="button" className="rpl-text-button" onClick={() => setAttempt((n) => n + 1)}>{t('Try again')}</button>
-        </p>
+        <div className="rpl-stats-stale" role="status">
+          <p>{t('The statistics couldn’t update. These are the last ones loaded.')}</p>
+          <button type="button" className="rpl-button rpl-button--compact" onClick={() => setAttempt((n) => n + 1)}>
+            {t('Try again')}
+          </button>
+        </div>
       )}
 
       {drawn ? (

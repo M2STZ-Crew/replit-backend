@@ -65,10 +65,15 @@ class _Db:
     def __init__(self) -> None:
         self.hydrants = [_hydrant()]
         self.inserted: dict[str, Any] | None = None
+        self.levels: list[dict[str, Any]] = []
+        self.levels_asked: list[tuple[Any, ...]] = []
 
     async def fetch(self, query: str, *args: Any) -> list[Any]:
         if "from public.hydrants" in query:
             return list(self.hydrants)
+        if "from public.water_readings" in query:
+            self.levels_asked.append(args)
+            return list(self.levels)
         return []
 
     async def fetchrow(self, query: str, *args: Any) -> Any:
@@ -168,6 +173,66 @@ def test_residents_see_where_hydrants_are_never_their_status(client: TestClient)
     (staff_view,) = client.get("/map/hydrants").json()
     assert staff_view["effective_status"] == "low_pressure"
     assert staff_view["checked_by_org"] == "BFP Pasay"
+
+
+def test_staff_see_the_levels_recorded_at_a_source(
+    client: TestClient, db: _Db
+) -> None:
+    """v1.12.57: the map's water list and a source's history of levels."""
+    source = db.hydrants[0]["id"]
+    db.levels = [
+        {"source_id": source, "level_pct": pct, "recorded_at": NOW,
+         "organization_name": "Malibay Volunteer Fire Brigade"}
+        for pct in (80, 85, 90)
+    ] + [{"source_id": uuid4(), "level_pct": 5, "recorded_at": NOW,
+          "organization_name": None}]
+
+    _as("sub_admin", "police")
+    (staff_view,) = client.get("/map/hydrants").json()
+    assert [level["level_pct"] for level in staff_view["levels"]] == [80, 85, 90]
+    assert staff_view["levels"][0]["organization_name"] == "Malibay Volunteer Fire Brigade"
+    # Only a practice account sees the levels of a practice fire.
+    assert db.levels_asked == [("hydrant", False)]
+
+
+def test_a_residents_copy_has_no_levels(client: TestClient, db: _Db) -> None:
+    db.levels = [{"source_id": db.hydrants[0]["id"], "level_pct": 80,
+                  "recorded_at": NOW, "organization_name": None}]
+    _as("general_user")
+    (resident_view,) = client.get("/map/hydrants").json()
+    assert resident_view["levels"] == []
+    assert db.levels_asked == []
+
+
+@pytest.mark.parametrize(
+    ("path", "source_type"),
+    [("bodies-of-water", "body_of_water"), ("underground-cisterns", "cistern")],
+)
+def test_every_kind_of_source_asks_for_its_own_levels(
+    client: TestClient, db: _Db, monkeypatch: pytest.MonkeyPatch,
+    path: str, source_type: str,
+) -> None:
+    source = uuid4()
+    row = {
+        "id": source, "name": "Harrison Plaza cistern", "code": None,
+        "latitude": 14.55, "longitude": 120.99, "is_active": True,
+        "is_accessible": True, "status": "operational",
+        "created_at": NOW, "updated_at": NOW,
+    }
+    asked: list[Any] = []
+
+    async def fetch(query: str, *args: Any) -> list[Any]:
+        if "from public.water_readings" in query:
+            asked.append(args)
+            return [{"source_id": source, "level_pct": 60, "recorded_at": NOW,
+                     "organization_name": "BFP Pasay"}]
+        return [row]
+
+    monkeypatch.setattr(db, "fetch", fetch)
+    _as("response_team", "bfp")
+    (seen,) = client.get(f"/map/{path}").json()
+    assert asked == [(source_type, False)]
+    assert seen["levels"][0]["level_pct"] == 60
 
 
 def test_water_changes_are_proposed_by_fire_coordinators(

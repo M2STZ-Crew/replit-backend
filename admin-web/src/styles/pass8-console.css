@@ -304,36 +304,145 @@
   --chart-axis: rgba(0, 0, 0, 0.22);
 }
 
-.rpl-board .rpl-queues { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-.rpl-board .rpl-queue { min-height: 104px; }
-.rpl-board .rpl-queue-plate { color: var(--text); }
-.rpl-board .rpl-queue-plate.is-attention { color: #fff; }
-.rpl-board .rpl-queue-count { min-height: 28px; font-variant-numeric: normal; }
-.rpl-board .rpl-queue-label { color: var(--text); font-weight: 700; }
-.rpl-queue-note { color: var(--label); font-size: 12px; line-height: 16px; white-space: pre; }
-.rpl-queue-note.is-attention { color: var(--accent); font-weight: 700; }
-.rpl-skel-count { width: 36px; height: 24px; }
-@media (max-width: 479px) {
-  .rpl-board .rpl-queues { grid-template-columns: minmax(0, 1fr); }
+/* ADM-20 (redesign 6 Dec 2026): the title with the Admin's variant as a
+   chip, Web type/Heading L, sentence case; the line under it Body small. */
+.web-page-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.web-page-header--board .web-page-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 28px;
+  letter-spacing: -0.3px;
+  text-transform: none;
+}
+.web-page-header--board .web-page-description {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 19px;
 }
 
-/* What a card holds sets its columns: the sidebar changes its width. */
-.rpl-stats { container: rpl-stats / inline-size; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.rpl-stats-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+/* Web / Queue card: 360 wide at 1440, card on card-border; Incidents,
+   while some wait, on the orange edge and tint. */
+/* Each card as high as it holds: 82 with a note, 78 without (ADM-20). Three
+   across down to 1024, where they stand 16 apart (ADM-85); one to a line,
+   12 apart, on a phone (ADM-86). */
+.rpl-board { container: rpl-board / inline-size; }
+/* The Dashboard's plain title starts 28 px down, where the other pages'
+   small line and capitals start 32 (ADM-20, ADM-83). */
+@media (min-width: 1280px) { .rpl-board { margin-top: -4px; } }
+.rpl-board .rpl-queues {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  align-items: start;
+  gap: 24px;
+}
+@container rpl-board (max-width: 939px) {
+  .rpl-board .rpl-queues { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+}
+@container rpl-board (max-width: 519px) {
+  .rpl-board .rpl-queues { gap: 12px; }
+}
+.rpl-board .rpl-queue {
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px 16px 16px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-panel);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: none;
+}
+.rpl-board .rpl-queue.is-attention {
+  border-color: var(--accent-line);
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--card);
+}
+.rpl-board .rpl-queue:hover { box-shadow: inset 0 0 0 100px var(--hover); }
+.rpl-board .rpl-queue:focus-visible {
+  outline: none;
+  padding: 15px 17px 15px 15px;
+  border: 2px solid var(--focus);
+}
+.rpl-board .rpl-queue-plate {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  background: var(--surface-3);
+  color: var(--text);
+  box-shadow: none;
+}
+.rpl-board .rpl-queue.is-attention .rpl-queue-plate { background: var(--brand-deep); color: #f3f3f3; }
+.rpl-board .rpl-queue-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rpl-board .rpl-queue.is-loading .rpl-queue-text { gap: 8px; }
+.rpl-queue-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.rpl-board .rpl-queue-count {
+  min-height: 0;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 28px;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+.rpl-board .rpl-queue-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rpl-board .rpl-queue-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.rpl-board .rpl-queue.is-attention .rpl-queue-note { color: var(--accent-ink); }
+.rpl-board .rpl-queue.is-attention .rpl-queue-note::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.rpl-queue-chevron { flex: none; color: var(--text); }
+.rpl-skel-count { display: block; width: 36px; height: 22px; border-radius: 6px; }
+.rpl-skel-queue { display: block; width: 128px; max-width: 100%; height: 12px; border-radius: 6px; }
+
+/* Statistics: the head (Heading M and the period's caption), then the
+   figures, 24 apart. What a card holds sets its columns: the sidebar
+   changes its width. */
+.rpl-stats { container: rpl-stats / inline-size; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.rpl-stats-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.rpl-stats-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .rpl-stats-title {
-  flex: 1 1 auto;
   margin: 0;
   color: var(--text);
-  font-size: 17px;
-  font-weight: 900;
-  line-height: 20px;
-  letter-spacing: -0.5px;
-  text-transform: uppercase;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 26px;
+  letter-spacing: -0.2px;
+  text-transform: none;
 }
-.rpl-stats-note,
-.rpl-stats-stale,
-.rpl-figure-note { margin: 0; color: var(--label); font-size: 12px; line-height: 16px; }
-.rpl-stats-stale { color: var(--text-2); }
+.rpl-stats-caption { margin: 0; color: var(--text-2); font-size: 13px; line-height: 19px; }
+.rpl-stats-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.rpl-stats-note { margin: 0; color: var(--label); font-size: 12px; line-height: 16px; }
+
+/* Web / Segmented control: radius 9 options in a 12 px group, 3 px in. */
 .rpl-stat-segment {
   display: inline-flex;
   padding: 3px;
@@ -351,8 +460,9 @@
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -361,88 +471,137 @@
 @media (pointer: coarse) {
   .rpl-stat-choice { height: 44px; }
 }
-.rpl-stats-body { display: flex; flex-direction: column; gap: 16px; transition: opacity var(--motion) var(--ease); }
-.rpl-stats-body.is-stale { opacity: 0.55; }
 
-.rpl-stat-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; }
+/* ADM-20i: the last figures stay, under a warning that they could not
+   update. */
+.rpl-stats-stale {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--warn-tint);
+}
+.rpl-stats-stale p { flex: 1; min-width: 0; margin: 0; color: var(--text); font-size: 13px; line-height: 19px; }
+.rpl-stats > .web-state--error { border-radius: var(--radius-panel); }
+.rpl-stats > .web-state--error .web-state-description { color: var(--text-2); font-size: 13px; line-height: 19px; }
+
+.rpl-stats-body,
+.rpl-stats-waiting { display: flex; flex-direction: column; gap: 24px; }
+.rpl-stats-body { transition: opacity var(--motion) var(--ease); }
+.rpl-stats-body.is-stale { opacity: 0.55; }
+/* The key figures 2 × 2 in two thirds, the top barangays in the third. */
+.rpl-stats-lead { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.rpl-stat-tiles {
+  grid-column: span 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 24px;
+  margin: 0;
+}
+/* What the two hold is as wide, though the ring's card is 10 px more in on
+   each side (562 and 542 at 1440). */
+.rpl-stats-pair { display: grid; grid-template-columns: minmax(0, calc(50% - 2px)) minmax(0, 1fr); gap: 24px; }
+.rpl-stats-pair.is-even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Web / Stat tile: the label, the value with its note, and the change in a
+   chip at the foot. */
 .rpl-stat {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
+  padding: 18px 20px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-panel);
+  background: var(--card);
 }
-/* The number leads, its name under it. */
+.rpl-stat-label { margin: 0; color: var(--label); font-size: 13px; font-weight: 600; line-height: 18px; }
+.rpl-stat-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 6px 0 0; }
 .rpl-stat-value {
-  order: -1;
-  margin: 0 0 4px;
   color: var(--text);
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 800;
-  line-height: 32px;
+  line-height: 36px;
   letter-spacing: -0.6px;
+  white-space: nowrap;
 }
-.rpl-stat-label { color: var(--text); font-size: 13px; font-weight: 700; line-height: 18px; }
-.rpl-stat-note { margin: 0; color: var(--label); font-size: 12px; line-height: 16px; }
-.rpl-stat-foot { margin: auto 0 0; padding-top: 12px; }
-.rpl-stat-change {
+.rpl-stat-note { color: var(--text-2); font-size: 13px; line-height: 19px; }
+.rpl-stat-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 6px;
-  color: var(--text-2);
+  gap: 4px 8px;
+  margin: auto 0 0;
+  padding-top: 16px;
   font-size: 12px;
-  font-weight: 700;
   line-height: 16px;
 }
-.rpl-stat-change.is-none { color: var(--label); font-weight: 400; }
-.rpl-stat-change.is-better :is(.rpl-stat-by, .rpl-stat-arrow) { color: var(--ok); }
-.rpl-stat-change.is-worse :is(.rpl-stat-by, .rpl-stat-arrow) { color: var(--danger); }
-.rpl-stat-by { white-space: nowrap; }
-.rpl-stat-period { color: var(--label); font-weight: 400; }
+.rpl-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 100px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rpl-stat-chip.is-better { background: var(--ok-tint); color: var(--ok); }
+.rpl-stat-chip.is-worse { background: var(--live-tint); color: var(--danger-ink); }
+.rpl-stat-compare { color: var(--muted); }
+/* Inter's ▼ at 12 px, drawn: the console's Inter subset has no ▼. */
 .rpl-stat-arrow {
   width: 0;
   height: 0;
-  border-left: 4px solid transparent;
-  border-right: 4px solid transparent;
-  border-top: 6px solid currentColor;
+  margin: 0 2px 0 1px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 8px solid currentColor;
 }
 .rpl-stat-arrow.is-up { transform: rotate(180deg); }
 
-.rpl-figure-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+/* A figure: Title and its Body small subtitle over what it shows. */
 .rpl-figure {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
   min-width: 0;
   margin: 0;
-  padding: 16px;
-  border: 1px solid var(--line);
+  padding: 20px;
+  border: 1px solid var(--card-border);
   border-radius: var(--radius-panel);
-  background: var(--surface-2);
+  background: var(--card);
 }
-.rpl-figure-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 24px; }
-.rpl-figure-title { margin: 0; color: var(--text); font-size: 13px; font-weight: 800; line-height: 18px; letter-spacing: -0.2px; }
-.rpl-figure-head .rpl-text-button { min-height: 44px; margin: -10px -4px; }
+.rpl-figure--ranks { gap: 12px; padding: 20px 10px 16px; }
+.rpl-figure--ranks > :is(.rpl-figure-head, .rpl-figure-note, .rpl-chart-none) { padding-inline: 10px; }
+.rpl-figure--days { padding: 20px 24px; }
+.rpl-figure-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rpl-figure-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rpl-figure-title { margin: 0; color: var(--text); font-size: 16px; font-weight: 700; line-height: 24px; letter-spacing: -0.1px; }
+.rpl-figure-subtitle { margin: 0; color: var(--text-2); font-size: 13px; line-height: 19px; }
+.rpl-figure-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+.rpl-figure-head > .rpl-button { flex: none; }
 
+/* Fires per day: 262 high; Caption labels; the busiest day named. */
 .rpl-columns { position: relative; width: 100%; touch-action: pan-y; }
 .rpl-columns svg { display: block; overflow: visible; }
 .rpl-grid-line { stroke: var(--chart-grid); stroke-width: 1; shape-rendering: crispEdges; }
 .rpl-axis-line { stroke: var(--chart-axis); stroke-width: 1; shape-rendering: crispEdges; }
-.rpl-axis-text { fill: var(--label); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rpl-axis-text,
+.rpl-axis-unit { fill: var(--label); font-size: 12px; font-variant-numeric: tabular-nums; }
 .rpl-column { fill: var(--chart-series); }
 .rpl-column.is-shown { filter: brightness(1.18); }
 .rpl-column-band { fill: var(--hover); }
 .rpl-unrecorded { fill: var(--chart-grid); opacity: 0.6; }
-.rpl-column-label { fill: var(--text); font-size: 12px; font-weight: 800; }
+.rpl-column-label { fill: var(--text); font-size: 12px; font-weight: 600; }
 .rpl-chart-tip {
   position: absolute;
   z-index: 5;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   max-width: 220px;
   padding: 8px 10px;
   border: 1px solid var(--line-3);
@@ -453,78 +612,179 @@
   pointer-events: none;
   transform: translate(-50%, -100%);
 }
-.rpl-chart-tip strong { font-size: 13px; font-weight: 800; line-height: 18px; }
-.rpl-chart-tip span { color: var(--text-2); font-size: 11px; line-height: 14px; }
+.rpl-chart-tip strong { font-size: 13px; font-weight: 700; line-height: 18px; }
+.rpl-chart-tip span { color: var(--text-2); font-size: 12px; line-height: 16px; }
 .rpl-chart-none {
   position: absolute;
-  inset: 40% 0 auto 28px;
+  inset: 45% 0 auto 28px;
   margin: 0;
-  color: var(--label);
+  color: var(--text-2);
   font-size: 13px;
+  line-height: 19px;
   text-align: center;
   pointer-events: none;
 }
-.rpl-chart-none.is-inline { position: static; padding: 32px 0; }
+/* ADM-20j: an empty figure's line, 60 px above and below. */
+.rpl-chart-none.is-inline { position: static; flex: 1; display: grid; place-items: center; padding: 60px 0; }
 
-.rpl-day-table { height: 206px; overflow-y: auto; scrollbar-width: thin; }
-.rpl-figures { width: 100%; border-collapse: collapse; font-size: 12px; }
+/* ADM-20f: Fires per day as a table, as high as the chart: a 36 px head in
+   Web type/Label, 40 px rows in Cell (the count in Action), 12 px in. */
+.rpl-day-table { height: 262px; overflow-y: auto; scrollbar-width: thin; }
+.rpl-figures { width: 100%; border-collapse: collapse; }
 .rpl-figures th,
-.rpl-figures td { padding: 7px 4px; border-bottom: 1px solid var(--line); color: var(--text-2); text-align: left; }
-.rpl-figures thead th { position: sticky; top: 0; background: var(--surface-2); color: var(--label); }
-.rpl-figures tbody th { font-weight: 400; }
+.rpl-figures td { padding: 9.5px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+.rpl-figures thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 8.5px;
+  background: var(--card);
+  color: var(--label);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.rpl-figures tbody th { color: var(--text); font-size: 14px; font-weight: 400; line-height: 20px; }
 .rpl-figures th:last-child,
 .rpl-figures td { text-align: right; font-variant-numeric: tabular-nums; }
+.rpl-figures tbody td { color: var(--text); font-size: 14px; font-weight: 700; line-height: 20px; }
 
-.rpl-bars { position: relative; }
-.rpl-bar-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.rpl-bar-table tbody th {
-  width: 42%;
-  padding: 5px 10px 5px 0;
-  color: var(--text-2);
-  font-size: 12px;
+/* Web / Rank row: name and detail, count, share; an 8 px bar under them. */
+.rpl-ranks { position: relative; }
+.rpl-rank-table { display: block; width: 100%; border-collapse: collapse; }
+.rpl-rank-table tbody { display: flex; flex-direction: column; gap: 2px; }
+.rpl-rank {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 36px;
+  grid-template-areas: "name count share" "track track track";
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-compact);
+}
+.rpl-rank.is-shown { background: var(--hover); }
+.rpl-rank-name {
+  grid-area: name;
+  min-width: 0;
+  margin-right: -2px;
+  overflow: hidden;
+  padding: 0;
+  color: var(--text);
+  font-size: 14px;
   font-weight: 600;
-  line-height: 15px;
+  line-height: 20px;
   text-align: left;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.rpl-bar-table tbody td { padding: 5px 0; }
-.rpl-bar-table tbody tr:hover :is(th, .rpl-bar-value) { color: var(--text); }
-.rpl-bar-table tbody tr:hover .rpl-hbar { filter: brightness(1.18); }
-.rpl-bar-detail { display: block; color: var(--label); font-size: 11px; font-weight: 400; }
-.rpl-bar-cell { display: flex; align-items: center; gap: 8px; }
-.rpl-bar-track { flex: 1; min-width: 0; height: 14px; border-left: 1px solid var(--chart-axis); }
-.rpl-hbar {
+.rpl-rank-detail { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 16px; }
+.rpl-rank-count {
+  grid-area: count;
+  padding: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rpl-rank-count.is-zero { color: var(--label); font-weight: 400; }
+.rpl-rank-share {
+  grid-area: share;
+  padding: 0;
+  color: var(--label);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rpl-rank-track {
+  grid-area: track;
   display: block;
-  height: 100%;
-  min-width: 3px;
-  border-radius: 0 4px 4px 0;
-  background: var(--bar, var(--chart-series));
+  height: 8px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--chart-grid);
 }
-.rpl-bar-value,
-.rpl-bar-share { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
-.rpl-bar-value { min-width: 24px; color: var(--text); font-weight: 800; }
-.rpl-bar-value.is-zero { color: var(--label); font-weight: 400; }
-.rpl-bar-share { width: 36px; color: var(--label); }
+.rpl-rank-bar { display: block; height: 100%; min-width: 4px; border-radius: 4px; background: var(--bar, var(--chart-series)); }
+
+/* The Alarm levels ring and its legend (Web / Legend row). */
+.rpl-ring-wrap { flex: 1; display: flex; align-items: center; gap: 24px; min-width: 0; }
+.rpl-ring { position: relative; flex: none; width: 144px; height: 144px; }
+.rpl-ring svg { display: block; width: 100%; height: 100%; }
+.rpl-ring-total {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.rpl-ring-count { color: var(--text); font-size: 22px; font-weight: 800; line-height: 28px; letter-spacing: -0.3px; }
+.rpl-ring-unit { color: var(--label); font-size: 12px; line-height: 16px; }
+.rpl-legend { flex: 1; display: block; min-width: 0; border-collapse: collapse; }
+.rpl-legend tbody { display: flex; flex-direction: column; gap: 2px; }
+.rpl-legend-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--radius-compact); }
+.rpl-legend-name {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: left;
+}
+.rpl-legend-name .rpl-legend-swatch { flex: none; width: 10px; height: 10px; margin: 0; border-radius: 3px; }
+.rpl-legend-row .rpl-rank-count { width: 28px; flex: none; }
+.rpl-legend-row .rpl-rank-share { width: 36px; flex: none; }
+
 @media (forced-colors: active) {
-  .rpl-hbar { background: CanvasText; forced-color-adjust: none; }
+  .rpl-rank-bar { background: CanvasText; forced-color-adjust: none; }
   .rpl-column { fill: CanvasText; forced-color-adjust: none; }
+  .rpl-ring svg, .rpl-legend-swatch { forced-color-adjust: none; }
 }
 
-.rpl-skel-stat { height: 132px; border-radius: var(--radius-lg); }
-.rpl-skel-chart { height: 262px; border-radius: var(--radius-panel); }
+/* ADM-20g: the loading figures in the loaded ones' shapes. */
+.rpl-stat.is-loading { padding: 18px 20px; }
+.rpl-skel-label { display: block; width: 150px; max-width: 100%; height: 12px; border-radius: 6px; }
+.rpl-skel-value { display: block; width: 96px; height: 28px; margin: 10px 0 16px; border-radius: 8px; }
+.rpl-skel-change { display: block; width: 170px; max-width: 100%; height: 14px; margin-top: auto; border-radius: 6px; }
+.rpl-figure.is-loading { gap: 12px; }
+.rpl-skel-title { display: block; width: 120px; height: 14px; border-radius: 6px; }
+.rpl-skel-subtitle { display: block; width: 220px; max-width: 100%; height: 12px; border-radius: 6px; }
+.rpl-skel-figure { display: block; width: 100%; border-radius: var(--radius-compact); }
 
-@container rpl-stats (max-width: 879px) {
-  .rpl-stat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* The three columns hold down to 1024, 16 apart round a smaller ring
+   (ADM-85); narrower, the top barangays go under the key figures; on a phone
+   everything is one column, the ring over its legend (ADM-86). */
+@container rpl-stats (max-width: 939px) {
+  .rpl-stats-lead,
+  .rpl-stat-tiles,
+  .rpl-stats-pair,
+  .rpl-stats-body,
+  .rpl-stats-waiting { gap: 16px; }
+  .rpl-stats-pair { grid-template-columns: minmax(0, calc(50% + 2px)) minmax(0, 1fr); }
+  .rpl-ring { width: 128px; height: 128px; }
 }
-@container rpl-stats (max-width: 679px) {
-  .rpl-figure-grid { grid-template-columns: minmax(0, 1fr); }
+@container rpl-stats (max-width: 839px) {
+  .rpl-stats-lead { grid-template-columns: minmax(0, 1fr); }
+  .rpl-stat-tiles { grid-column: auto; }
+  .rpl-stats-pair,
+  .rpl-stats-pair.is-even { grid-template-columns: minmax(0, 1fr); }
 }
-@container rpl-stats (max-width: 379px) {
-  .rpl-stat { padding: 12px; }
-  .rpl-stat-value { font-size: 22px; line-height: 28px; }
-}
-@container rpl-stats (max-width: 279px) {
-  .rpl-stat-tiles { grid-template-columns: minmax(0, 1fr); }
+@container rpl-stats (max-width: 519px) {
+  .rpl-stat-tiles { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .rpl-stat,
+  .rpl-stat.is-loading { padding: 14px; }
+  .rpl-stat-foot { padding-top: 0; }
+  .rpl-figure--days { padding: 20px 16px; }
+  .rpl-ring-wrap { flex-direction: column; align-items: stretch; gap: 16px; }
+  .rpl-ring { width: 120px; height: 120px; align-self: center; }
 }
 
 /* ── Map settings, with the water in it ───────────────────────────────── */
@@ -714,20 +974,16 @@
    Only a pointer hovers, so a tap leaves nothing lit behind it. */
 @media (hover: hover) {
   :is(.rpl-shell, .od, .lg)
-  :where(.rpl-nav-item.is-active, .rpl-rail-item.is-active, .rpl-bar-item, .rpl-tab, .web-tab,
+  :where(.rpl-nav-item.is-active, .rpl-rail-item.is-active, .rpl-tab, .web-tab,
     .rpl-text-button:not(.rpl-text-button--inline), .rpl-chip, .rpl-choice-option, .rpl-map-chip,
     .rpl-map-tool, .rpl-page-button.is-current, .rpl-code-button, .rpl-alarm-status-action,
     .rpl-idr-row.is-selected, .rpl-ciar-link.is-active, .rpl-viewer-button, .rpl-viewer-level, .mm-chip, .mm-gcard, .mm-reopen,
     .mm-back, .od-close, .lg-link, .lg-eye):hover:not(:disabled) {
     box-shadow: inset 0 0 0 100px var(--hover);
   }
-  .rpl-shell .rpl-bar-item.is-active:hover {
-    box-shadow: inset 0 2px 0 var(--accent-line), inset 0 0 0 100px var(--hover);
-  }
+  .rpl-shell .rpl-bar-item:hover .rpl-bar-pill { box-shadow: inset 0 0 0 100px var(--hover); }
   :is(.rpl-shell, .od) :is(.rpl-text-button--inline, .mm-retry):hover:not(:disabled),
   :is(.rpl-shell, .od) :is(.rpl-password-show, .rpl-check, .mm-checkbox-row):hover { color: var(--text); }
-  .rpl-shell .rpl-password-show:hover input,
-  .rpl-shell :is(.rpl-check, .mm-checkbox-row):hover input,
   .rpl-shell :is(.rpl-range, .mm-radius-slider):hover:not(:disabled) { filter: brightness(1.2); }
 
   :is(.rpl-shell, .od) :is(.rpl-field, .web-field) :is(input, textarea, select):hover:not(:focus, :disabled, [aria-invalid='true']),
@@ -761,9 +1017,8 @@
 :where(button, a, summary, .rpl-choice-option, .rpl-check, .rpl-password-show):not(:where(.rpl-button--primary, .web-button--primary, .mm-add, .lg-submit)):active:not(:disabled):not([aria-disabled='true']):not(.leaflet-disabled) {
   box-shadow: inset 0 0 0 100px var(--pressed);
 }
-.rpl-shell .rpl-bar-item.is-active:active:not(:disabled) {
-  box-shadow: inset 0 2px 0 var(--accent-line), inset 0 0 0 100px var(--pressed);
-}
+.rpl-shell .rpl-bar .rpl-bar-item:active:not(:disabled) { box-shadow: none; }
+.rpl-shell .rpl-bar .rpl-bar-item:active .rpl-bar-pill { box-shadow: inset 0 0 0 100px var(--pressed); }
 :is(.rpl-shell, .od, .lg, .rpl-startup, .rpl-crash)
 :is(.rpl-button--primary, .web-button--primary, .mm-add, .lg-submit):active:not(:disabled) {
   box-shadow: none;
@@ -782,8 +1037,10 @@
   box-shadow: 0 0 0 1px var(--focus);
 }
 /* In a strip that scrolls, inside the control, where it isn't cut off. */
-.rpl-shell :is(.rpl-tab, .web-tab, .rpl-bar-item, .rpl-map-chip, .mm-chip, .mm-gcard):focus-visible,
+.rpl-shell :is(.rpl-tab, .web-tab, .rpl-map-chip, .mm-chip, .mm-gcard):focus-visible,
 .rpl-shell .leaflet-bar a:focus-visible { outline-offset: -2px; }
+.rpl-shell .rpl-bar-item:focus-visible { outline: none; }
+.rpl-shell .rpl-bar-item:focus-visible .rpl-bar-pill { outline: 2px solid var(--focus); outline-offset: 2px; }
 .rpl-shell .mm-page :is(.mm-input, .mm-textarea):focus-visible {
   border-color: var(--focus);
   outline: 2px solid transparent;
@@ -900,7 +1157,6 @@
 .rpl-password-show input { width: 18px; height: 18px; flex: none; margin: 0; }
 .rpl-check { min-height: 44px; border-radius: var(--radius-sm); }
 .mm-page .mm-checkbox-row { min-height: 44px; }
-.mm-page .mm-checkbox-row input { width: 18px; height: 18px; }
 .rpl-range { height: 36px; cursor: pointer; }
 .mm-page :is(.mm-input, .mm-textarea, .mm-add, .mm-back, .mm-reopen) { min-height: 44px; }
 .mm-page :is(.mm-input, .mm-textarea, .mm-add, .mm-back) { border-radius: var(--radius); }
@@ -930,9 +1186,6 @@
   /* The dropdowns among them, at their size. */
   :is(.rpl-shell, .od) .rpl-pick:not(.rpl-pager-size) { font-size: 16px; }
 }
-/* More's dots were small, and half under its count. */
-.rpl-bar-more { transform: scale(1.25); }
-.rpl-bar-item .rpl-count { top: 4px; left: calc(50% + 9px); }
 
 /* ── One alignment, one type ── */
 .rpl-scroll:not(.db-scroll-flush) { scrollbar-gutter: stable; }

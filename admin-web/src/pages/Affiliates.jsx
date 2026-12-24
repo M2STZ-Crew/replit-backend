@@ -9,6 +9,8 @@ import {
   ConfirmDialog, EmptyState, Icon, PageHeader, Pager, StatePanel, StatusChip, usePager,
 } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
+import { whenText } from '../lib/requests.js';
+import Mark from '../components/ui/Mark.jsx';
 
 /* Affiliate requests (REPLIT (MAIN) 10 · A05 860:194, A06 860:528, A06b
  * 860:796, A06c 860:1028; Section 2.6): organisations asking to join, and
@@ -76,7 +78,7 @@ function AcceptOutcome({ result, request }) {
   if (result.invite_email_sent) {
     return (
       <div className="rpl-alert rpl-alert--ok" role="status">
-        <span className="rpl-alert-mark" aria-hidden="true">✓</span>
+        <span className="rpl-alert-mark" aria-hidden="true"><Mark name="check" /></span>
         <div className="rpl-alert-text">
           <p className="rpl-alert-title">{t('Accepted — password link sent')}</p>
           {result.admin_link_sent && <p className="rpl-alert-body">{t('A second email lets them set up the organization’s Admin for the web console.')}</p>}
@@ -248,7 +250,10 @@ function Network({ orgs, onOpen }) {
                   </td>
                   <td className="rpl-cell-strong" data-label={t('Personnel')}>{o.personnel_count ?? 0}</td>
                   <td className="rpl-cell-strong" data-label={t('Units')}>{o.equipment_count ?? 0}</td>
-                  <td><StatusChip label={standingLabel(o)} tone={o.standing === 'revoked' ? 'danger' : o.standing === 'suspended' ? 'warn' : o.is_active ? 'ok' : 'neutral'} /></td>
+                  <td>
+                    <StatusChip label={standingLabel(o)} tone={o.standing === 'revoked' ? 'danger' : o.standing === 'suspended' ? 'warn' : o.is_active ? 'ok' : 'neutral'} />
+                    {o.away_since && <span className="rpl-cell-meta rpl-cell-away">{t('AFK since {since}', { since: whenText(o.away_since) })}</span>}
+                  </td>
                   <td className="web-table-action-cell">
                     <button type="button" className="web-table-row-action" onClick={() => onOpen(o.id)} aria-haspopup="dialog">{t('Open')}<span className="web-sr-only"> {o.name}</span>
                     </button>
@@ -492,7 +497,7 @@ export default function Affiliates() {
         />
       )}
 
-      {notice && <div className="rpl-toast" role="status"><span aria-hidden="true">✓</span>{notice}</div>}
+      {notice && <div className="rpl-toast" role="status"><Mark name="check" />{notice}</div>}
     </div>
   );
 }

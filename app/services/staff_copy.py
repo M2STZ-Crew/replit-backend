@@ -337,10 +337,24 @@ def field_request_sent(
     return title, f"{body} Urgency: {en_urgency}."
 
 
+def _with_note(body: str, note: str | None) -> str:
+    """The body, then what the answer said, as a sentence of its own."""
+    text = " ".join(note.split()) if note else ""
+    if not text:
+        return body
+    return f"{body} {text[0].upper()}{text[1:]}{'' if text[-1] in '.!?' else '.'}"
+
+
 def field_request_answered(
-    language: Language, *, kind: str, status: str, designation: str | None
+    language: Language,
+    *,
+    kind: str,
+    status: str,
+    designation: str | None,
+    note: str | None = None,
 ) -> tuple[str, str]:
-    """The Admin's answer to whoever asked: seen, or done (v1.12.56)."""
+    """The Admin's answer to whoever asked on scene: seen, done (v1.12.56) or
+    declined, with the reason when one was given (v1.12.57)."""
     fire = fire_at(designation, language)
     en_word, tl_word = _REQUEST_WORD.get(kind, ("request", "hiling"))
     if language == "tl":
@@ -348,6 +362,11 @@ def field_request_answered(
             return (
                 "Natugunan na ang hiling mo",
                 f"Natugunan na ng Admin ang hiling mong {tl_word} sa {fire}.",
+            )
+        if status == "declined":
+            return (
+                "Tinanggihan ng Admin ang hiling mo",
+                _with_note(f"Tinanggihan ng Admin ang hiling mong {tl_word} sa {fire}.", note),
             )
         return (
             "Nakita ng Admin ang hiling mo",
@@ -358,7 +377,100 @@ def field_request_answered(
             "Your request was handled",
             f"Your Admin marked your {en_word} request at {fire} as done.",
         )
+    if status == "declined":
+        return (
+            "Your Admin declined your request",
+            _with_note(f"Your Admin declined your {en_word} request at {fire}.", note),
+        )
     return (
         "Your Admin saw your request",
         f"Your Admin saw your {en_word} request at {fire}.",
     )
+
+
+# ---------------------------------------------------------------------------
+# Requests between organizations (v1.12.57, Figma ADM-41 to 44)
+# ---------------------------------------------------------------------------
+def field_request_passed_on(
+    language: Language, *, kind: str, organizations: list[str], designation: str | None
+) -> tuple[str, str]:
+    """Whoever asked on scene hears which organizations their Admin asked."""
+    fire = fire_at(designation, language)
+    en_word, tl_word = _REQUEST_WORD.get(kind, ("request", "hiling"))
+    one = organizations[0] if len(organizations) == 1 else None
+    if language == "tl":
+        whom = one or f"{len(organizations)} organisasyon"
+        return (
+            f"Humingi ng tulong ang Admin sa {whom}",
+            f"Humingi ng tulong ang Admin mo sa {whom} para sa hiling mong {tl_word} sa {fire}.",
+        )
+    whom = one or f"{len(organizations)} organizations"
+    return (
+        f"Your Admin asked {whom}",
+        f"Your Admin asked {whom} to help with your {en_word} request at {fire}.",
+    )
+
+
+def organization_request_answered(
+    language: Language,
+    *,
+    kind: str,
+    status: str,
+    organization: str | None,
+    designation: str | None,
+    note: str | None = None,
+) -> tuple[str, str]:
+    """What the organization that was asked answered: accepted, declined, or
+    seen. For the Admins who asked, and the unit the request came from."""
+    fire = fire_at(designation, language)
+    en_word, tl_word = _REQUEST_WORD.get(kind, ("request", "hiling"))
+    if language == "tl":
+        who = organization or "Ang ibang organisasyon"
+        title, body = {
+            "accepted": (
+                f"Tinanggap ng {who}",
+                f"Tinanggap ng {who} ang hiling na {tl_word} sa {fire}.",
+            ),
+            "declined": (
+                f"Tinanggihan ng {who}",
+                f"Hindi makakatulong ang {who} sa hiling na {tl_word} sa {fire}.",
+            ),
+        }.get(
+            status,
+            (
+                f"Nakita ng {who} ang hiling",
+                f"Nakita na ng {who} ang hiling na {tl_word} sa {fire}. Wala pang sagot.",
+            ),
+        )
+        return title, _with_note(body, note)
+    who = organization or "The other organization"
+    title, body = {
+        "accepted": (f"{who} accepted", f"{who} accepted the {en_word} request at {fire}."),
+        "declined": (
+            f"{who} declined",
+            f"{who} can't help with the {en_word} request at {fire}.",
+        ),
+    }.get(
+        status,
+        (
+            f"{who} saw the request",
+            f"{who} saw the {en_word} request at {fire}. No answer yet.",
+        ),
+    )
+    return title, _with_note(body, note)
+
+
+def organization_request_taken_back(
+    language: Language, *, kind: str, organization: str | None, designation: str | None
+) -> tuple[str, str]:
+    """The Admins who were asked hear that the help is no longer needed."""
+    fire = fire_at(designation, language)
+    en_word, tl_word = _REQUEST_WORD.get(kind, ("help", "tulong"))
+    if language == "tl":
+        who = organization or "ng ibang organisasyon"
+        return (
+            "Binawi ang hiling",
+            f"Hindi na kailangan ng {who} ang hininging {tl_word} sa {fire}.",
+        )
+    who = organization or "The other organization"
+    return "Request taken back", f"{who} no longer needs {en_word} at {fire}."

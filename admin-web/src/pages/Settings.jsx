@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import { useConsole } from '../components/ConsoleShell.jsx';
 import { useSoundSettings } from '../components/SoundSettings.jsx';
-import { Icon, PageHeader } from '../components/ui/index.js';
+import { Icon, Mark, PageHeader } from '../components/ui/index.js';
 import Switch from '../components/ui/Switch.jsx';
 import {
   askDesktopPermission,
@@ -25,9 +25,8 @@ import { applyTheme, useTheme } from '../theme.js';
  * admin answers it (PRD v14 §4.13.1); muting its category is the way to
  * silence it here.
  *
- * Availability (AFK, A71) is not here: no endpoint stores or reports it yet
- * (PRD v13 §4.6.5, §17.3), so the switch is prepared as AvailabilityPanel
- * and shown only in the development preview. */
+ * Since v1.12.57 the organisation's availability stands first (A71): the one
+ * setting here that every other Admin sees. */
 
 function Row({ title, detail, children, dim = false }) {
   return (
@@ -41,29 +40,83 @@ function Row({ title, detail, children, dim = false }) {
   );
 }
 
-/* The organisation's availability (A70, A71). UI READY: `afk`, `since` and
- * `busy` come from whoever owns the state; `onChange(next)` is called with the
- * wanted value and must resolve once the server has recorded it. */
-export function AvailabilityPanel({ afk, since, busy = false, error = null, onChange }) {
+/* Away from keyboard (A71 879:10018): this Admin's own switch, and the only
+ * thing that sets it; signing out leaves it as it was. The whole row
+ * switches, and shows the new state once the server has recorded it. The
+ * system account belongs to no organisation, so it has none. */
+function AvailabilityPanel() {
+  const { org } = useConsole();
+  const id = useId();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [said, setSaid] = useState(null);
+  const known = org?.profile?.away_since !== undefined;
+
+  // Said for as long as it takes to read (the design's toast: 4 seconds).
+  useEffect(() => {
+    if (!said) return undefined;
+    const timer = setTimeout(() => setSaid(null), 4000);
+    return () => clearTimeout(timer);
+  }, [said]);
+
+  if (!org?.id) return null;
+
+  async function change(away) {
+    setBusy(true);
+    setError(null);
+    setSaid(null);
+    try {
+      const saved = await api.setAvailability(away);
+      org.markAway(org.id, saved.away_since);
+      setSaid(away
+        ? { tone: 'info', text: t('You’re AFK. Other Admins see {organization} as away.', { organization: org.name }) }
+        : { tone: 'ok', text: t('You’re back. Other Admins see {organization} as available.', { organization: org.name }) });
+    } catch (e) {
+      setError(e.code === 'practice_account'
+        ? t('A practice account can’t change what other organizations see.')
+        : t('That wasn’t saved. {message}', { message: e.message }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <section className="rpl-panel" aria-labelledby="rpl-availability-title">
-      <h2 className="rpl-panel-title" id="rpl-availability-title">{t('Availability')}</h2>
-      <Row
-        title={afk
-          ? since
-            ? t('Away from the console since {since}', { since })
-            : t('Away from the console')
-          : t('At the console')}
-        detail={t('Other Admins see your organization greyed out with an AFK chip. Incidents still move: any Coordinator of yours can acknowledge.')}
-      >
-        <Switch
-          checked={afk}
-          disabled={busy || !onChange}
-          onChange={(next) => onChange?.(next)}
-          label={t('Away from the console')}
-        />
-      </Row>
+    <section className="rpl-panel" aria-labelledby={`${id}-heading`}>
+      <h2 className="rpl-panel-title" id={`${id}-heading`}>{t('Availability')}</h2>
+      <label className={`rpl-item${known && !busy ? '' : ' is-off'}`}>
+        <span className="rpl-item-plate" aria-hidden="true"><Icon name="pause-circle" /></span>
+        <span className="rpl-item-text">
+          <span className="rpl-item-title" id={`${id}-title`}>{t('Away from keyboard (AFK)')}</span>
+          <span className="rpl-item-detail" id={`${id}-detail`}>{t('Other Admins see your organization greyed out with an AFK chip. Nothing is blocked — your Coordinators can still acknowledge.')}</span>
+        </span>
+        <span className="rpl-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={Boolean(org.profile?.away_since)}
+            disabled={!known || busy}
+            onChange={(e) => change(e.target.checked)}
+            aria-labelledby={`${id}-title`}
+            aria-describedby={`${id}-detail`}
+          />
+          <span className="rpl-switch-track" aria-hidden="true" />
+        </span>
+      </label>
+      {!known && org.directory === 'failed' && (
+        <p className="rpl-inline-error" role="alert">
+          {t('Couldn’t load whether you’re away.')}{' '}
+          <button type="button" className="rpl-text-button rpl-text-button--inline" onClick={org.reloadDirectory}>{t('Try again')}</button>
+        </p>
+      )}
       {error && <p className="rpl-inline-error" role="alert">{error}</p>}
+      {said && (
+        <div className={`rpl-toast${said.tone === 'info' ? ' is-info' : ''}`} role="status">
+          {said.tone === 'info'
+            ? <span className="rpl-alert-mark" aria-hidden="true">i</span>
+            : <Mark name="check" />}
+          {said.text}
+        </div>
+      )}
     </section>
   );
 }
@@ -182,6 +235,8 @@ export default function Settings() {
         title={t('Settings')}
         description={t('Your language and password belong to your account. Sounds and alerts are kept in this browser.')}
       />
+      <AvailabilityPanel />
+
       <section className="rpl-panel" aria-labelledby="rpl-language-title">
         <h2 className="rpl-panel-title" id="rpl-language-title">{t('Language')}</h2>
         <Row

@@ -17,7 +17,6 @@ import ZoomGate, { LAYER_MIN_ZOOM } from '../map/ZoomGate.jsx';
 
 import { api } from '../api/client.js';
 import { useConsole } from '../components/ConsoleShell.jsx';
-import { outsidePasayStyle } from '../components/LiveMap.jsx';
 import { PointFacts, RISK } from '../components/map/PointDetail.jsx';
 import {
   ConfirmDialog, Icon, Pager, SearchBox, Select, StatusChip, usePager,
@@ -34,7 +33,11 @@ import { WATER_STATUS, checkedOf, waterStatusOf, when } from '../lib/water.js';
 import { useLiveFeed } from '../live/LiveFeed.jsx';
 import { t } from '../i18n/i18n.jsx';
 import FirePulse from '../map/FirePulse.jsx';
+import { AREA_RING, AREA_RING_RADIUS_PX } from '../map/areaRing.js';
+import { METRO_MANILA } from '../map/home.js';
+import { TILE_ATTRIBUTION } from '../map/tiles.js';
 import { alarmStatusOf } from '../lib/alarmStatus.js';
+import Mark from '../components/ui/Mark.jsx';
 
 /* Map settings: the five layers every organisation's maps share.
  *
@@ -50,7 +53,28 @@ import { alarmStatusOf } from '../lib/alarmStatus.js';
  *    opens its place on the map.
  * The server checks each of those again (map.manage, water.delete). */
 
-const PASAY = [14.5378, 121.0014];
+/* The map opens where this Admin left it, in this browser; the first time, at
+ * street level in the middle of Metro Manila. */
+const VIEW_STORE = 'replit.mapSettings.view';
+function lastView() {
+  try {
+    const { lat, lng, zoom } = JSON.parse(localStorage.getItem(VIEW_STORE)) ?? {};
+    if ([lat, lng, zoom].every(Number.isFinite)) return { center: [lat, lng], zoom };
+  } catch { /* none kept, or this browser keeps nothing */ }
+  // At street level, so the editor opens on the points nearby (v1.12.39).
+  return { center: METRO_MANILA, zoom: LAYER_MIN_ZOOM };
+}
+function KeepView() {
+  const map = useMapEvents({
+    moveend: () => {
+      const { lat, lng } = map.getCenter();
+      try {
+        localStorage.setItem(VIEW_STORE, JSON.stringify({ lat, lng, zoom: map.getZoom() }));
+      } catch { /* the next visit opens on Metro Manila */ }
+    },
+  });
+  return null;
+}
 
 // Marker colours per layer key.
 const COLORS = {
@@ -119,8 +143,7 @@ const FIELDS = {
     { name: 'name', get label() { return t('Name'); }, type: 'text', required: true },
     { name: 'latitude', get label() { return t('Latitude'); }, type: 'coord', coord: 'lat', required: true },
     { name: 'longitude', get label() { return t('Longitude'); }, type: 'coord', coord: 'lng', required: true },
-    // Section 2.4: a fire in Pasay may need a shelter in the next city. Any city
-    // other than Pasay is drawn with the distinct outside-Pasay marker.
+    // Section 2.4: a fire may need a shelter in the next city, so each says its own.
     { name: 'city', get label() { return t('City / municipality'); }, type: 'text', required: true, default: '' },
     { name: 'capacity', get label() { return t('Capacity'); }, type: 'number' },
     { name: 'address', get label() { return t('Address'); }, type: 'text' },
@@ -212,7 +235,7 @@ function lineOf(key, r) {
         ? t('Capacity {capacity} · {address}', { capacity: r.capacity, address: r.address })
         : t('Capacity {capacity}', { capacity: r.capacity }))
       : r.address || t('Evacuation site');
-    return r.outside_pasay ? t('Outside Pasay · {city} · {base}', { city: r.city, base }) : base;
+    return [r.city, base].filter(Boolean).join(' · ');
   }
   if (key === 'water') return [r.water_type, whereOf(key, r)].filter(Boolean).join(' · ');
   return whereOf(key, r);
@@ -283,6 +306,17 @@ function initValues(layer, rec) {
     }
   }
   return vals;
+}
+
+/* A live fire's area ring (a fixed 120 px, as on the live map) with its
+ * pulse; neither takes a click, so the marker on top still opens the fire. */
+function FirePulseWithRing({ lat, lng, theme }) {
+  return (
+    <>
+      <CircleMarker center={[lat, lng]} radius={AREA_RING_RADIUS_PX} pathOptions={AREA_RING[theme]} interactive={false} />
+      <FirePulse lat={lat} lng={lng} />
+    </>
+  );
 }
 
 // Captures map clicks while a form is open so the admin can drop/move the marker.
@@ -402,6 +436,7 @@ function Field({ field, value, onChange }) {
  * (v1.12.47); this opens on that place's form, with the map on it. */
 export default function MapManagement({ initialLayer, initialEdit = null, onOpenIncident }) {
   const theme = useConsoleTheme();
+  const [opening] = useState(lastView);
   const { console: access, refreshQueues } = useConsole();
   const { incidents, loaded: feedLoaded } = useLiveFeed();
   const manages = can(access, PERM.MANAGE_MAP);
@@ -726,23 +761,26 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
       <div className="mm-root" hidden={view !== 'map'}>
         <div className="mm-map">
           <MapContainer
-            center={PASAY}
-            // At street level, so the editor opens on the points nearby (v1.12.39).
-            zoom={LAYER_MIN_ZOOM}
+            center={opening.center}
+            zoom={opening.zoom}
             style={{ height: '100%', width: '100%', background: 'var(--map-ground)' }}
             zoomControl={false}
             attributionControl={false}
           >
             <BaseTiles />
             <ZoomControl position="bottomleft" />
+            <KeepView />
             <ClickCapture active={!!form} onPick={handlePick} />
             {focus && <CenterOn point={focus} panel={panel} />}
 
-            {/* The fires' pulse, under their markers (v1.12.48). */}
+            {/* Each fire's 120 px area ring and its pulse, under its marker
+                (v1.12.48; Figma's Web / Map area radius, ADM-32). */}
             {enabled.has('incidents') &&
               incidents
                 .filter((inc) => inc.centroid_lat != null && inc.centroid_lng != null)
-                .map((inc) => <FirePulse key={`pulse-${inc.id}`} lat={inc.centroid_lat} lng={inc.centroid_lng} />)}
+                .map((inc) => (
+                  <FirePulseWithRing key={`pulse-${inc.id}`} lat={inc.centroid_lat} lng={inc.centroid_lng} theme={theme} />
+                ))}
 
             {/* incidents — status-coloured, and a click opens the incident
                 (unless a marker is being placed, when the click places it) */}
@@ -828,12 +866,8 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
                     <CircleMarker
                       key={`m-${r.id}`}
                       center={[p.lat, p.lng]}
-                      radius={l.key === 'evac' && r.outside_pasay ? 9 : 7}
-                      pathOptions={
-                        l.key === 'evac' && r.outside_pasay
-                          ? outsidePasayStyle(theme)
-                          : { color: '#fff', weight: 1, fillColor: fill, fillOpacity: inactive(r) ? 0.35 : 0.95 }
-                      }
+                      radius={7}
+                      pathOptions={{ color: '#fff', weight: 1, fillColor: fill, fillOpacity: inactive(r) ? 0.35 : 0.95 }}
                       eventHandlers={handlers}
                     >
                       <Tooltip>{label}</Tooltip>
@@ -878,12 +912,14 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
               />
             )}
           </MapContainer>
+          {/* The tiles' licence asks for this credit (Leaflet's own box is off). */}
+          <span className="rpl-map-credit">{TILE_ATTRIBUTION}</span>
 
           {/* layers toggle bar */}
           {/* A class, not an inline right offset: the offset differs by screen
               width, and a 372px inline value left a phone's bar with no width. */}
           <div className={`mm-layers${panelOpen ? ' is-panel-open' : ''}`}>
-            <span className="mm-layers-label">{t('☰ Layers')}</span>
+            <span className="mm-layers-label"><Mark name="menu" />{t('Layers')}</span>
             <div className="mm-chips">
               {CHIPS.map((c) => {
                 const on = enabled.has(c.key);
@@ -1083,7 +1119,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
 
               {mode === 'list' && manages && (
                 <div className="mm-panel-foot">
-                  <button type="button" className="mm-add" onClick={openAdd}>{t('+ ADD')}{' '}{selCfg.singular.toUpperCase()}</button>
+                  <button type="button" className="mm-add" onClick={openAdd}>{t('+ Add {thing}', { thing: selCfg.singular.toLowerCase() })}</button>
                 </div>
               )}
               {mode === 'place' && (manages || mayDelete(opened.layer)) && (
@@ -1100,7 +1136,9 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
                 <div className="mm-panel-foot">
                   <button type="button" className="mm-back" onClick={() => setForm(null)} disabled={saving}>{t('Cancel')}</button>
                   <button type="button" className="mm-add" onClick={submitForm} disabled={saving}>
-                    {saving ? t('SAVING…') : form.mode === 'edit' ? t('SAVE CHANGES') : t('ADD MARKER')}
+                    {saving
+                      ? t('Saving…')
+                      : form.mode === 'edit' ? t('Save changes') : t('Add {thing}', { thing: cfgOf(form.layer).singular.toLowerCase() })}
                   </button>
                 </div>
               )}

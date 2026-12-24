@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { api } from '../api/client.js';
-import AuthBrand from '../components/AuthBrand.jsx';
+import { MobileBrand } from '../components/AuthBrand.jsx';
 import { t } from '../i18n/i18n.jsx';
-import AdminRegistration from './AdminRegistration.jsx';
+import AdminRegistration, { AuthPanel } from './AdminRegistration.jsx';
 
 /* /admin-registration?token=… (v1.12.53; answered "One-time Admin link"):
  * an accepted organization's contact chooses its Admin sign-in. The link is
@@ -14,20 +14,22 @@ import AdminRegistration from './AdminRegistration.jsx';
 
 const RULE = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
 
-function Panel({ kicker, title, children }) {
+/* ADM-07b (sent), ADM-11b (not valid) and the wait while the link opens:
+ * the same panel as the form. Here the sub is the form's own line, 24 under
+ * the title, not part of the head. */
+function Panel({ kicker, title, sub, children }) {
   return (
-    <div className="lg">
-      <AuthBrand />
-      <div className="lg-panel">
-        <div className="lg-form">
-          <div className="lg-head">
-            {kicker && <span className="lg-kicker">{kicker}</span>}
-            <h2 className="lg-title">{title}</h2>
-          </div>
-          {children}
+    <AuthPanel>
+      <div className="lg-form">
+        <MobileBrand />
+        <div className="lg-head">
+          {kicker && <span className="lg-kicker">{kicker}</span>}
+          <h2 className="lg-title">{title}</h2>
         </div>
+        {sub && <p className="lg-sub">{sub}</p>}
+        {children}
       </div>
-    </div>
+    </AuthPanel>
   );
 }
 
@@ -64,16 +66,18 @@ export default function AdminRegistrationPage() {
 
   if (done) {
     return (
-      <Panel kicker={link?.organization} title={t('Check your email')}>
-        <p className="lg-sub">{t('{email} is your Admin sign-in. We sent a link to {sent_to} to set its password.', { email: done.email, sent_to: done.sent_to })}</p>
+      <Panel
+        kicker={link?.organization}
+        title={t('Check your email')}
+        sub={t('{email} is your Admin sign-in. We sent a link to {sent_to} to set its password.', { email: done.email, sent_to: done.sent_to })}
+      >
         <button type="button" className="lg-submit" onClick={() => navigate('/login')}>{t('Go to sign in')}</button>
       </Panel>
     );
   }
   if (failed) {
     return (
-      <Panel title={t('This link is not valid')}>
-        <p className="lg-sub">{failed}</p>
+      <Panel title={t('This link is not valid')} sub={failed}>
         <button type="button" className="lg-submit" onClick={() => navigate('/login')}>{t('Go to sign in')}</button>
       </Panel>
     );

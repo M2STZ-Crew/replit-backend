@@ -2,10 +2,12 @@ import { useRef, useState } from 'react';
 
 import { t } from '../../i18n/i18n.jsx';
 
-/* Ranked or ordered bars on one baseline (v1.12.50), as a real table: each
- * row says its name, count and share, so nothing waits on hover. `rows`:
- * [{ key, name, detail?, count, color? }]; `color` is a CSS variable, for a
- * scale whose order the colour carries or for what is not yet known. */
+/* Ranked bars on one zero baseline (v1.12.50; ADM-20 Web / Rank row, 6 Dec
+ * 2026): each row says its name, count and share of all fires over its bar,
+ * as a real table, so nothing waits on hover. Rows are drawn as grids, so the
+ * table's roles are written out for the screen readers that drop them.
+ * `rows`: [{ key, name, detail?, count, color? }]; `color` is a CSS variable,
+ * for what is not yet known (Not said yet). */
 export default function BarTable({ caption, nameHeading, rows, total, empty }) {
   const frame = useRef(null);
   const [tip, setTip] = useState(null);
@@ -26,45 +28,51 @@ export default function BarTable({ caption, nameHeading, rows, total, empty }) {
     });
   }
 
+  const shown = tip && rows.includes(tip.row) ? tip.row : null;
+
   return (
-    <div className="rpl-bars" ref={frame} onPointerLeave={() => setTip(null)}>
-      <table className="rpl-bar-table">
+    <div className="rpl-ranks" ref={frame} onPointerLeave={() => setTip(null)}>
+      <table className="rpl-rank-table" role="table">
         <caption className="web-sr-only">{caption}</caption>
-        <thead className="web-sr-only">
-          <tr>
-            <th scope="col">{nameHeading}</th>
-            <th scope="col">{t('Fires')}</th>
+        <thead className="web-sr-only" role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">{nameHeading}</th>
+            <th scope="col" role="columnheader">{t('Fires')}</th>
+            <th scope="col" role="columnheader">{t('Share')}</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map((row) => (
-            <tr key={row.key} onPointerMove={(event) => point(event, row)}>
-              <th scope="row">
+            <tr
+              key={row.key}
+              role="row"
+              className={`rpl-rank${row === shown ? ' is-shown' : ''}`}
+              onPointerMove={(event) => point(event, row)}
+            >
+              <th scope="row" role="rowheader" className="rpl-rank-name">
                 {row.name}
-                {row.detail && <span className="rpl-bar-detail">{row.detail}</span>}
+                {row.detail && (
+                  <span className="rpl-rank-detail"><span className="web-sr-only">, </span>{row.detail}</span>
+                )}
               </th>
-              <td>
-                <span className="rpl-bar-cell">
-                  <span className="rpl-bar-track" aria-hidden="true">
-                    {row.count > 0 && (
-                      <span
-                        className="rpl-hbar"
-                        style={{ width: `${(row.count / most) * 100}%`, ...(row.color ? { '--bar': `var(${row.color})` } : {}) }}
-                      />
-                    )}
-                  </span>
-                  <span className={`rpl-bar-value${row.count ? '' : ' is-zero'}`}>{row.count}</span>
-                  <span className="rpl-bar-share">{row.count ? share(row.count) : ''}</span>
-                </span>
+              <td role="cell" className={`rpl-rank-count${row.count ? '' : ' is-zero'}`}>{row.count}</td>
+              <td role="cell" className="rpl-rank-share">{row.count ? share(row.count) : ''}</td>
+              <td className="rpl-rank-track" aria-hidden="true">
+                {row.count > 0 && (
+                  <span
+                    className="rpl-rank-bar"
+                    style={{ width: `${(row.count / most) * 100}%`, ...(row.color ? { '--bar': `var(${row.color})` } : {}) }}
+                  />
+                )}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      {tip && rows.includes(tip.row) && (
+      {shown && (
         <div className="rpl-chart-tip is-row" style={{ left: tip.left, top: tip.top }} aria-hidden="true">
-          <strong>{t('{count} of {total} fires', { count: tip.row.count, total })}</strong>
-          <span>{[tip.row.name, tip.row.detail].filter(Boolean).join(', ')}</span>
+          <strong>{t('{count} of {total} fires', { count: shown.count, total })}</strong>
+          <span>{[shown.name, shown.detail].filter(Boolean).join(', ')}</span>
         </div>
       )}
     </div>

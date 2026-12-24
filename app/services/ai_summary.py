@@ -1,23 +1,24 @@
-"""Post-incident AI summary service (Section 3.6).
+"""The facts of an incident, and its AI narrative (Section 3.6).
 
-Gathers the structured facts of a closed incident, asks DeepSeek for a narrative
-post-incident report, and persists both to public.ai_summaries with token and
-cost accounting. asyncpg has no JSON codec registered here, so jsonb is
-dumped and loaded explicitly.
+Gathers what is on record about a fire that is out, writes it down for the
+model, and says which incidents have their narrative and which are owed one.
+Since v1.12.57 the narrative is Part VI of the CIAR: app/services/ciar.py asks
+DeepSeek for it and stores both in public.ai_summaries, with token and cost
+accounting. asyncpg has no JSON codec registered here, so jsonb is dumped and
+loaded explicitly.
 
 v11 changed what the facts are. The dispatch step is gone (Section 2.5), so "who
 went" no longer comes from dispatch_logs — it comes from the team captain's
-Post-Incident Reports: the time of the incident and the time the fire was out,
-the units, driver, crew, equipment and the false-alarm flag - every one of them
-picked rather than typed, so the facts the model reads are the organisation's
-own unit and member names. Each responding team files its own report, and the
-summary is given all of them: it is rewritten every time another team files.
-The facts also carry who accepted the incident, since under v11 the first
-Accept is what verified it and sent responders.
+Post-Incident Reports: what the team saw and the water it used, the time of the
+incident and the time the fire was out, the units, driver, crew and equipment,
+and the captain's own words. Each responding team files its own report, and the
+narrative is given all of them. The facts also carry who accepted the incident,
+since under v11 the first Accept is what verified it and sent responders, and
+the records of the fire itself (app/services/incident_records.py).
 
-That is also why the summary is written when the report is filed rather than at
-fire out: before then, the report — the most useful part of the record — does not
-exist yet.
+That is also why the narrative is written when the last report is filed rather
+than at fire out: before then, the reports — the most useful part of the record —
+do not exist yet.
 """
 
 from __future__ import annotations
@@ -29,16 +30,21 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
-from app.core.logging import get_logger
-from app.db.session import Database, database
-from app.integrations.deepseek_ai import DeepSeekClient
+from app.db.session import Database
+from app.services.fire_type import fire_type_text
 from app.services.incident import responded_sql, took_part_sql, visible_area_sql
+from app.services.incident_records import (
+    ANSWER,
+    KIND,
+    gather_records,
+    signs_text,
+    smoke_text,
+    units_text,
+    water_text,
+)
 from app.services.pir_queue import waiting_count_sql
 from app.services.practice import same_world_sql
-
-log = get_logger(__name__)
 
 # Agencies as coordinators and the BFP read them. Admin accepts carry no agency.
 _AGENCY_NAME = {
@@ -82,7 +88,7 @@ def ph_time(value: str | datetime | None, *, missing: str = "-") -> str:
     return f"{local.day} {local:%b %Y}, {hour}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
 
 
-def _row_to_dict(row: Any) -> dict[str, Any]:
+def row_to_dict(row: Any) -> dict[str, Any]:
     """Normalize an ai_summaries row: parse jsonb, coerce numeric cost to float."""
     data = dict(row)
     report = data.get("structured_report")
@@ -118,6 +124,16 @@ def _report_lines(report: dict[str, Any], index: int, total: int) -> list[str]:
         lines.append(f"  FALSE ALARM - {report['false_alarm_note'] or 'no explanation given'}")
     lines.append(f"  Time of the incident: {ph_time(report['incident_at'])}")
     lines.append(f"  Time the fire was out: {ph_time(report['fire_out_at'])}")
+    # The scene profile (v1.12.57): said only when the captain ticked something.
+    if smoke := smoke_text(report):
+        lines.append(f"  Smoke: {smoke}")
+    if signs := signs_text(report):
+        lines.append(f"  Sound and visual signs: {signs}")
+    if water := water_text(report.get("water_used") or []):
+        lines.append(f"  Water used: {water}")
+    if backup := report.get("backup_arrived"):
+        came = ", ".join(units_text(b["name"], b.get("units")) for b in backup)
+        lines.append(f"  Backup that arrived: {came}")
     units = [f"{u['name']} ({u['type']})" if u.get("type") else u["name"] for u in report["units"]]
     lines.append(f"  Units: {', '.join(units) if units else 'none recorded'}")
     lines.append(f"  Driver: {report['driver_name']}")
@@ -128,7 +144,40 @@ def _report_lines(report: dict[str, Any], index: int, total: int) -> list[str]:
     equipment = report["equipment_taken"]
     lines.append(f"  Equipment taken: {', '.join(equipment) if equipment else 'none recorded'}")
     if report.get("notes"):
-        lines.append(f"  Captain's notes: {report['notes']}")
+        lines.append(f"  Captain's narrative: {report['notes']}")
+    return lines
+
+
+def _record_lines(records: dict[str, Any]) -> list[str]:
+    """What else the records say of the fire (v1.12.57), each only when there is
+    something to say."""
+    lines: list[str] = []
+    if first := records.get("first_arrived"):
+        on = f", on {first['unit']}" if first.get("unit") else ""
+        team = f" ({first['organization']})" if first.get("organization") else ""
+        lines.append(f"First on scene: {first['by']}{team}{on}, {ph_time(first['at'])}")
+    came = [a for a in records.get("answered") or [] if a["arrived"]]
+    if came:
+        named = ", ".join(units_text(a["name"], a["arrived"]) for a in came)
+        lines.append(f"Organizations on scene: {named}")
+    if water := water_text(records.get("water") or []):
+        lines.append(f"Water levels recorded: {water}")
+    if requests := records.get("requests"):
+        lines.append("Requests from the scene:")
+        for r in requests:
+            asked = f"{KIND.get(r['kind'], 'Help')} {r['what']}".strip()
+            to = f" of {r['to_organization']}" if r.get("to_organization") else ""
+            by = f", by {r['organization']}" if r.get("organization") else ""
+            answer = ANSWER.get(r["status"], r["status"])
+            lines.append(f"  - {asked}{to}{by}, {r['urgency']} urgency: {answer}")
+    roll = records.get("roll_call") or {}
+    if any(roll.values()):
+        lines.append(
+            f"Residents' roll call: {roll['safe']} safe, {roll['need_help']} asked for help, "
+            f"{roll['not_in_area']} not in the area"
+        )
+    if votes := records.get("fire_out_votes"):
+        lines.append(f"Residents who said the fire looked out: {votes}")
     return lines
 
 
@@ -136,12 +185,15 @@ def _render_facts(s: dict[str, Any]) -> str:
     """Render the structured facts into a compact text block for the model."""
     ts = s["timestamps"]
     nb = s["neighborhood"]
+    # The CIAR is what closes it, so at this point the fire is out and no more.
+    status = "fire out" if s["status"] == "post_incident_report" else s["status"]
     lines = [
-        f"Incident: {s['designation']} (status: {s['status']})",
+        f"Incident: {s['designation']} (status: {status})",
         f"Location (centroid): lat {s['centroid']['lat']}, lng {s['centroid']['lng']}",
         f"Confidence: {s['confidence']['score']} ({s['confidence']['band']}), "
         f"from {s['report_count']} citizen report(s)",
         f"Alarm level: {s['alarm_level'] or 'none'}",
+        f"Fire type: {fire_type_text(s.get('fire_type'), s.get('fire_subtype')) or 'not recorded'}",
         "Timeline (all times are Philippine time):",
         f"  reported:     {ph_time(ts['reported_at'])}",
         f"  accepted:     {ph_time(ts['accepted_at'])}",
@@ -152,8 +204,12 @@ def _render_facts(s: dict[str, Any]) -> str:
     lines += [
         f"  on route:     {ph_time(ts['en_route_at'])}",
         f"  on scene:     {ph_time(ts['arrived_at'])}",
+    ]
+    if ts.get("under_control_at"):
+        lines.append(f"  under control: {ph_time(ts['under_control_at'])}")
+    lines += [
         f"  fire out:     {ph_time(ts['fire_out_at'])}",
-        f"  report filed: {ph_time(ts['closed_at'])}",
+        f"  report filed: {ph_time(s.get('last_filed_at') or ts['closed_at'])}",
     ]
 
     if s["acceptances"]:
@@ -174,6 +230,8 @@ def _render_facts(s: dict[str, Any]) -> str:
         f"Neighbourhood corroboration: {nb['alerted']} alerted, "
         f"{nb['responded']} responded, {nb['confirmed']} confirmed a fire"
     )
+
+    lines += _record_lines(s.get("records") or {})
 
     # Each responding team's captain files their own; the summary covers them all.
     reports = s["post_incident_reports"]
@@ -199,6 +257,11 @@ async def gather_incident_facts(db: Database, area_id: UUID) -> IncidentFacts:
         """
         select a.designation, to_jsonb(a) ->> 'area_code' as area_code,
                to_jsonb(a) ->> 'place_line' as place_line,
+               a.report_ref, a.fire_type, a.fire_subtype,
+               -- As it stood at the end: a later raise clears it.
+               case when a.under_control_at
+                         >= coalesce(a.alarm_level_set_at, '-infinity'::timestamptz)
+                    then a.under_control_at end as under_control_at,
                a.status::text as status,
                a.centroid_lat, a.centroid_lng, a.report_count,
                a.confidence_score, a.confidence_band::text as confidence_band,
@@ -259,6 +322,7 @@ async def gather_incident_facts(db: Database, area_id: UUID) -> IncidentFacts:
                coalesce(p.fire_out_at, a.resolved_at) as fire_out_at,
                p.units, p.truck_label, p.truck_type, p.driver_name, p.roster,
                p.equipment_taken, p.notes, p.false_alarm, p.false_alarm_note,
+               p.smoke_colours, p.scene_signs, p.water_used, p.backup_arrived,
                p.submitted_at
         from public.post_incident_reports p
         join public.areas a on a.id = p.area_id
@@ -279,10 +343,18 @@ async def gather_incident_facts(db: Database, area_id: UUID) -> IncidentFacts:
         area_id,
     )
 
+    records = await gather_records(db, area_id)
+
     structured: dict[str, Any] = {
         "designation": area["designation"],
-        # The Area's number (v1.12.42): the PDF report's reference, never shown
-        # on screen. Null for a report built before it.
+        # The report's reference, "IR-2026-00142" (v1.12.57), from the first
+        # report filed; null before it.
+        "reference": area["report_ref"],
+        "fire_type": area["fire_type"],
+        "fire_subtype": area["fire_subtype"],
+        "last_filed_at": _iso(reports[-1]["submitted_at"]) if reports else None,
+        # The Area's number (v1.12.42): the PDF's reference until a report is
+        # filed, never shown on screen. Null for a fire from before it.
         "area_code": area["area_code"],
         # The full place (v1.12.45): street, barangay, district, city.
         "place_line": area["place_line"],
@@ -298,6 +370,7 @@ async def gather_incident_facts(db: Database, area_id: UUID) -> IncidentFacts:
             "dispatched_at": _iso(area["dispatched_at"]),
             "en_route_at": _iso(area["en_route_at"]),
             "arrived_at": _iso(area["arrived_at"]),
+            "under_control_at": _iso(area["under_control_at"]),
             # The column kept its v10 name; the status it records is fire_out.
             "fire_out_at": _iso(area["resolved_at"]),
             "closed_at": _iso(area["closed_at"]),
@@ -332,6 +405,10 @@ async def gather_incident_facts(db: Database, area_id: UUID) -> IncidentFacts:
                 "driver_name": report["driver_name"],
                 "roster": _jsonb(report["roster"]) or [],
                 "equipment_taken": list(report["equipment_taken"] or []),
+                "smoke_colours": list(report["smoke_colours"] or []),
+                "scene_signs": list(report["scene_signs"] or []),
+                "water_used": _jsonb(report["water_used"]) or [],
+                "backup_arrived": _jsonb(report["backup_arrived"]) or [],
                 "notes": report["notes"],
                 "false_alarm": report["false_alarm"],
                 "false_alarm_note": report["false_alarm_note"],
@@ -347,67 +424,9 @@ async def gather_incident_facts(db: Database, area_id: UUID) -> IncidentFacts:
             }
             for c in fire_codes
         ],
+        "records": records,
     }
     return IncidentFacts(structured=structured, facts_text=_render_facts(structured))
-
-
-async def generate_incident_summary(
-    db: Database, client: DeepSeekClient, area_id: UUID
-) -> dict[str, Any]:
-    """Gather facts, call DeepSeek, persist to ai_summaries, and return the stored row."""
-    facts = await gather_incident_facts(db, area_id)
-    result = await client.summarize_incident(facts.facts_text)
-    row = await db.fetchrow(
-        """
-        insert into public.ai_summaries
-            (area_id, model, prompt, prompt_tokens, completion_tokens, cached_tokens,
-             total_tokens, cost_usd, summary_text, structured_report, provider_request_id)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11)
-        returning id, area_id, model, summary_text, structured_report,
-                  prompt_tokens, completion_tokens, cached_tokens, total_tokens,
-                  cost_usd, provider_request_id, generated_at
-        """,
-        area_id,
-        result.model,
-        facts.facts_text,
-        result.prompt_tokens,
-        result.completion_tokens,
-        result.cached_tokens,
-        result.total_tokens,
-        result.cost_usd,
-        result.summary_text,
-        json.dumps(facts.structured),
-        result.request_id,
-    )
-    assert row is not None
-    return _row_to_dict(row)
-
-
-async def summarize_in_background(area_id: UUID) -> None:
-    """Write the post-incident summary after the request that closed the incident.
-
-    Runs once the Post-Incident Report is filed — the first moment every fact the
-    summary needs exists. Scheduled as a background task so filing never waits on
-    DeepSeek, and it uses the shared pool rather than a request dependency because
-    that request has already finished.
-
-    Nothing here may surface as a failed filing: the incident is closed and the
-    report stored either way. That also means a failure here is otherwise
-    invisible, so a missing API key is logged as a warning rather than at info: when
-    this was first checked, eight incidents had passed fire out and not one had a
-    summary, and nothing anywhere had said so.
-    """
-    if not get_settings().deepseek_configured:
-        log.warning("incident_summary_skipped", incident_id=str(area_id), reason="no_api_key")
-        return
-    # Filing always writes one, cooldown or not (there is a new report to cover);
-    # noting it here keeps the AI summaries list from starting a second copy.
-    _started[area_id] = time.monotonic()
-    try:
-        await generate_incident_summary(database, DeepSeekClient(), area_id)
-        log.info("incident_summary_generated", incident_id=str(area_id))
-    except Exception:
-        log.error("incident_summary_failed", incident_id=str(area_id), exc_info=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -436,6 +455,12 @@ def claim_summary(area_id: UUID, *, now: float | None = None) -> bool:
         return False
     _started[area_id] = now
     return True
+
+
+def note_started(area_id: UUID) -> None:
+    """A summary starts now, cooldown or not (the last report was just filed):
+    nothing else starts a second copy of it."""
+    _started[area_id] = time.monotonic()
 
 
 def summary_state(row: dict[str, Any], *, configured: bool) -> str:
@@ -532,4 +557,4 @@ async def list_incident_summaries(db: Database, area_id: UUID) -> list[dict[str,
         """,
         area_id,
     )
-    return [_row_to_dict(r) for r in rows]
+    return [row_to_dict(r) for r in rows]

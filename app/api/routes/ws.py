@@ -120,9 +120,9 @@ async def _incident_visible(
 
 
 def _heard_on(channel: str, user: AuthenticatedUser) -> str:
-    """The channel as this account hears it: the shared fire feeds (the map,
-    an agency's) are one per kind, practice or real (v1.12.54)."""
-    if channel == MAP_CHANNEL or channel.startswith("agency:"):
+    """The channel as this account hears it: the shared feeds (the map, an
+    agency's, the Admins') are one per kind, practice or real (v1.12.54)."""
+    if channel == MAP_CHANNEL or channel.startswith(("agency:", "role:")):
         return world_channel(channel, user.is_practice)
     return channel
 

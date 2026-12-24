@@ -18,6 +18,7 @@ play the citizen recording.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
@@ -687,67 +688,51 @@ async def notify_alarm_request_answered(db: Database, request: AlarmRequestRespo
     return len(tokens)
 
 
-async def notify_field_request(db: Database, item: dict[str, Any]) -> int:
-    """Inbox + push the asker's organisation's Admins: a unit on scene asked for
-    water, equipment or backup (v1.12.56). Best-effort; returns the Admins told.
-
-    The push names the request and the fire, so a tap opens the console's
-    Requests; its tag is the request's, so a repeat never stacks.
-    """
-    admin_rows = await db.fetch(
+async def _admins_of(db: Database, organization_id: UUID, practice: bool) -> list[UUID]:
+    """An organisation's Admins who can act, of the fire's kind (practice or real)."""
+    rows = await db.fetch(
         f"""
         select u.id from public.users u
          where u.role = 'admin' and u.primary_org_id = $1 and u.is_active
-           and {not_frozen_sql()} and {recipients_sql(bool(item.get("is_practice")), "u")}
+           and {not_frozen_sql()} and {recipients_sql(practice, "u")}
         """,
-        item["organization_id"],
+        organization_id,
     )
-    admin_ids = [r["id"] for r in admin_rows]
-    if not admin_ids:
+    return [r["id"] for r in rows]
+
+
+async def _tell(
+    db: Database,
+    user_ids: list[UUID],
+    type_: str,
+    words: Callable[[Language], tuple[str, str]],
+    data: dict[str, str],
+    *,
+    tag: str,
+) -> int:
+    """Inbox and push to accounts, each in its own language. A later alert with
+    the same ``tag`` replaces the one before it. Returns the devices sent to."""
+    if not user_ids:
         return 0
-    data = {
-        "type": "field_request",
-        "area_id": str(item["area_id"]),
-        "request_id": str(item["id"]),
-        "kind": str(item["kind"]),
-    }
-    languages = await languages_of(db, admin_ids)
+    languages = await languages_of(db, user_ids)
     for language, ids in by_language(languages).items():
-        title, body = staff_copy.field_request_sent(
-            language,
-            kind=item["kind"],
-            requester=item.get("requested_by_name"),
-            designation=item.get("area_designation"),
-            amount=item.get("amount"),
-            equipment=item.get("equipment"),
-            backup_agency=item.get("backup_agency"),
-            urgency=item.get("urgency") or "medium",
-        )
-        await record_inbox(db, ids, "field_request", title, body, dict(data))
+        title, body = words(language)
+        await record_inbox(db, ids, type_, title, body, dict(data))
     token_rows = await db.fetch(
         "select fcm_token, app_version, user_id from public.device_tokens "
         "where user_id = any($1::uuid[]) and is_active",
-        admin_ids,
+        user_ids,
     )
     push = PushService()
     for language, tokens in _tokens_by_language(token_rows, languages).items():
-        title, body = staff_copy.field_request_sent(
-            language,
-            kind=item["kind"],
-            requester=item.get("requested_by_name"),
-            designation=item.get("area_designation"),
-            amount=item.get("amount"),
-            equipment=item.get("equipment"),
-            backup_agency=item.get("backup_agency"),
-            urgency=item.get("urgency") or "medium",
-        )
+        title, body = words(language)
         result = await push.send_to_tokens(
             tokens=tokens,
             title=title,
             body=body,
             data=data,
             sound="fire",
-            tag=f"field-request-{item['id']}",
+            tag=tag,
             versions=token_versions(token_rows),
         )
         if result.invalid_tokens:
@@ -756,6 +741,49 @@ async def notify_field_request(db: Database, item: dict[str, Any]) -> int:
                 "where fcm_token = any($1::text[])",
                 result.invalid_tokens,
             )
+    return len(token_rows)
+
+
+def _request_data(item: dict[str, Any], type_: str) -> dict[str, str]:
+    """What a tap on the alert opens: the request, on its fire."""
+    return {
+        "type": type_,
+        "area_id": str(item["area_id"]),
+        "request_id": str(item["id"]),
+        "kind": str(item["kind"]),
+        "status": str(item["status"]),
+    }
+
+
+async def notify_field_request(db: Database, item: dict[str, Any]) -> int:
+    """Tell the Admins who are asked for water, equipment or backup: the unit's
+    own (v1.12.56), or another organisation's (v1.12.57). Best-effort; returns
+    the Admins told.
+
+    The alert names the request and the fire, so a tap opens the console's
+    Requests; its tag is the request's, so a repeat never stacks.
+    """
+    asked = item.get("to_organization_id")
+    admin_ids = await _admins_of(
+        db, asked or item["organization_id"], bool(item.get("is_practice"))
+    )
+    await _tell(
+        db,
+        admin_ids,
+        "field_request",
+        lambda language: staff_copy.field_request_sent(
+            language,
+            kind=item["kind"],
+            requester=item.get("organization_name" if asked else "requested_by_name"),
+            designation=item.get("area_designation"),
+            amount=item.get("amount"),
+            equipment=item.get("equipment"),
+            backup_agency=item.get("backup_agency"),
+            urgency=item.get("urgency") or "medium",
+        ),
+        _request_data(item, "field_request"),
+        tag=f"field-request-{item['id']}",
+    )
     log.info(
         "field_request_notified",
         request_id=str(item["id"]),
@@ -765,47 +793,91 @@ async def notify_field_request(db: Database, item: dict[str, Any]) -> int:
     return len(admin_ids)
 
 
-async def notify_field_request_answered(db: Database, item: dict[str, Any]) -> int:
-    """Tell whoever asked what their Admin did: seen, or done (v1.12.56).
-    Best-effort; returns the devices sent to."""
+async def notify_field_request_passed_on(
+    db: Database, item: dict[str, Any], organizations: list[str]
+) -> int:
+    """Tell whoever asked on scene which organisations their Admin asked
+    (v1.12.57). Best-effort; returns the devices sent to."""
     requester = item.get("requested_by")
-    if requester is None or item.get("status") not in ("acknowledged", "done"):
+    if requester is None or not organizations:
         return 0
-    language = (await languages_of(db, [requester])).get(requester, DEFAULT_LANGUAGE)
-    title, body = staff_copy.field_request_answered(
-        language,
-        kind=item["kind"],
-        status=item["status"],
-        designation=item.get("area_designation"),
-    )
-    data = {
-        "type": "field_request_answered",
-        "area_id": str(item["area_id"]),
-        "request_id": str(item["id"]),
-        "status": str(item["status"]),
-    }
-    await record_inbox(db, [requester], "field_request_answered", title, body, data)
-    token_rows = await db.fetch(
-        "select fcm_token, app_version from public.device_tokens "
-        "where user_id = $1 and is_active",
-        requester,
-    )
-    tokens = [t["fcm_token"] for t in token_rows]
-    if not tokens:
-        return 0
-    result = await PushService().send_to_tokens(
-        tokens=tokens,
-        title=title,
-        body=body,
-        data=data,
-        sound="fire",
+    return await _tell(
+        db,
+        [requester],
+        "field_request_answered",
+        lambda language: staff_copy.field_request_passed_on(
+            language,
+            kind=item["kind"],
+            organizations=organizations,
+            designation=item.get("area_designation"),
+        ),
+        _request_data(item, "field_request_answered"),
         tag=f"field-request-{item['id']}",
-        versions=token_versions(token_rows),
     )
-    if result.invalid_tokens:
-        await db.execute(
-            "update public.device_tokens set is_active = false "
-            "where fcm_token = any($1::text[])",
-            result.invalid_tokens,
+
+
+async def notify_field_request_answered(db: Database, item: dict[str, Any]) -> int:
+    """Tell whoever is waiting what was answered. Best-effort; returns the
+    devices sent to.
+
+    On scene (v1.12.56): the asker hears seen, done or declined. Between
+    organisations (v1.12.57): the Admins who asked hear every answer, and the
+    unit the request came from hears that help is coming or is not; when it is
+    taken back, the Admins who were asked hear that.
+    """
+    status = item.get("status")
+    if item.get("to_organization_id") is None:
+        requester = item.get("requested_by")
+        if requester is None or status not in ("acknowledged", "done", "declined"):
+            return 0
+        return await _tell(
+            db,
+            [requester],
+            "field_request_answered",
+            lambda language: staff_copy.field_request_answered(
+                language,
+                kind=item["kind"],
+                status=str(status),
+                designation=item.get("area_designation"),
+                note=item.get("answer_note"),
+            ),
+            _request_data(item, "field_request_answered"),
+            tag=f"field-request-{item['id']}",
         )
-    return len(tokens)
+    practice = bool(item.get("is_practice"))
+    if status == "cancelled":
+        return await _tell(
+            db,
+            await _admins_of(db, item["to_organization_id"], practice),
+            "field_request",
+            lambda language: staff_copy.organization_request_taken_back(
+                language,
+                kind=item["kind"],
+                organization=item.get("organization_name"),
+                designation=item.get("area_designation"),
+            ),
+            _request_data(item, "field_request"),
+            tag=f"field-request-{item['id']}",
+        )
+    waiting = await _admins_of(db, item["organization_id"], practice)
+    if status in ("accepted", "declined") and item.get("passes_on") is not None:
+        asker = await db.fetchval(
+            "select requested_by from public.field_requests where id = $1", item["passes_on"]
+        )
+        if asker is not None and asker not in waiting:
+            waiting.append(asker)
+    return await _tell(
+        db,
+        waiting,
+        "field_request_answered",
+        lambda language: staff_copy.organization_request_answered(
+            language,
+            kind=item["kind"],
+            status=str(status),
+            organization=item.get("to_organization_name"),
+            designation=item.get("area_designation"),
+            note=item.get("answer_note"),
+        ),
+        _request_data(item, "field_request_answered"),
+        tag=f"field-request-{item['id']}",
+    )

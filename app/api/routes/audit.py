@@ -30,6 +30,9 @@ _COLS = (
     "l.actor_agency::text as actor_agency, l.action, l.entity_type, l.entity_id, l.area_id, "
     "l.before_state, l.after_state, l.metadata, l.ip_address::text as ip_address, "
     "l.user_agent, l.request_id, l.created_at, a.designation as area_designation, "
+    "a.report_ref as area_reference, "
+    # What was burning, for a coordinator's "My decisions" (Figma COO-16).
+    "a.fire_type as area_fire_type, "
     # Names only for staff: what a resident did is recorded, not who they are.
     "case when l.actor_role in ('admin', 'sub_admin', 'response_team') "
     "then au.full_name end as actor_name, "

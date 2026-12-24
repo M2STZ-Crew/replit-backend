@@ -33,6 +33,11 @@ class ResponderCreateRequest(BaseModel):
     mobile: str | None = Field(
         default=None, description="Philippine mobile, any format (older apps)."
     )
+    title: str | None = Field(
+        default=None,
+        max_length=80,
+        description="What they do on the team: Driver, Nozzle (v1.12.57).",
+    )
 
 
 class TeamResponder(BaseModel):
@@ -51,6 +56,13 @@ class TeamResponder(BaseModel):
     deactivated_at: datetime | None = None
     personal_email: str | None = None
     personal_email_verified: bool = False
+    title: str | None = Field(default=None, description="Driver, Nozzle… (v1.12.57).")
+    last_vehicle: str | None = Field(
+        default=None, description="The vehicle of their latest run that named one (v1.12.57)."
+    )
+    signed_in: bool = Field(
+        default=False, description="They have signed in at least once (v1.12.57)."
+    )
 
 
 class ResponderCredentials(BaseModel):

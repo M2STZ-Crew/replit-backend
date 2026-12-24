@@ -153,6 +153,7 @@ class _Db:
     def __init__(self) -> None:
         self.users: dict[UUID, dict[str, Any]] = {}
         self.audit: list[str] = []
+        self.roster: dict[UUID, str] = {}
         self.dispatches_released = 0
         self.tokens_off = 0
 
@@ -172,6 +173,8 @@ class _Db:
             "responding": cols.get("responding", False),
             "personal_email": cols.get("personal_email"),
             "personal_email_verified": False,
+            "last_vehicle": cols.get("last_vehicle"),
+            "signed_in": cols.get("signed_in", False),
         }
         return uid
 
@@ -183,8 +186,8 @@ class _Db:
         return {k: u[k] for k in (
             "id", "full_name", "email", "mobile", "agency_type", "is_active",
             "created_at", "deactivated_at", "responding", "personal_email",
-            "personal_email_verified",
-        )}
+            "personal_email_verified", "last_vehicle", "signed_in",
+        )} | {"title": self.roster.get(u["id"])}
 
     def _in_scope(self, u: dict[str, Any], agency: str, org: Any) -> bool:
         return (
@@ -233,6 +236,9 @@ class _Db:
     async def execute(self, query: str, *args: Any) -> str:
         if "insert into public.audit_logs" in query:
             self.audit.extend(a for a in args if isinstance(a, str) and a.startswith("user."))
+        elif "insert into public.org_roster" in query:
+            _org, uid, title = args
+            self.roster[uid] = title
         elif "device_tokens" in query:
             self.tokens_off += 1
         elif "set is_active = false" in query:
@@ -388,6 +394,44 @@ def test_an_email_that_does_not_go_still_leaves_the_account(client: TestClient) 
     body = resp.json()
     assert body["invite_email_sent"] is False
     assert "Forgot password" in body["detail"]
+
+
+def test_what_they_do_on_the_team_is_kept(client: TestClient) -> None:
+    # v1.12.57 (Figma COO-22b): "Position (optional)", on the roster.
+    db = _Db()
+    auth = _Auth(db)
+    _wire(_coordinator("barangay"), db, auth)
+    body = {"first_name": "D", "last_name": "Soriano", "personal_email": "d@example.com"}
+
+    made = client.post("/team/responders", json={**body, "title": "  Driver "}).json()
+    assert made["responder"]["title"] == "Driver"
+    assert db.roster == {UUID(made["responder"]["id"]): "Driver"}
+
+    # Without one nothing goes on the roster, as before.
+    plain = client.post("/team/responders", json={**body, "first_name": "E", "title": " "})
+    assert plain.status_code == 201
+    assert plain.json()["responder"]["title"] is None
+    assert len(db.roster) == 1
+
+
+def test_the_roster_says_who_has_signed_in_and_what_they_last_drove(
+    client: TestClient,
+) -> None:
+    db = _Db()
+    db.add(
+        "mbautista.barres@replit.com",
+        full_name="M. Bautista",
+        signed_in=True,
+        last_vehicle="Tanker 1",
+    )
+    db.add("kramos.barres@replit.com", full_name="K. Ramos")
+    _wire(_coordinator("barangay"), db, _Auth(db))
+
+    rows = {r["full_name"]: r for r in client.get("/team/responders").json()}
+    assert rows["M. Bautista"]["signed_in"] is True
+    assert rows["M. Bautista"]["last_vehicle"] == "Tanker 1"
+    assert rows["K. Ramos"]["signed_in"] is False
+    assert rows["K. Ramos"]["last_vehicle"] is None
 
 
 def test_a_race_for_the_address_takes_the_next_number(client: TestClient) -> None:

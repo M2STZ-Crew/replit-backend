@@ -1,5 +1,10 @@
 # Admin redesign: backend capabilities
 
+**Out of date since API v1.12.57.** This is what the server could do in October
+2026. Requests between organisations, AFK, the six-part CIAR, corrections, Admin
+registration links and declined incidents have been built since: see the coverage
+matrix in [FRONTEND_INTEGRATION_HANDOFF.md](FRONTEND_INTEGRATION_HANDOFF.md).
+
 Source: `origin/main` at `d1a343c` (API v1.12.8), audited against PRD v13 and the
 19 October 2026 frontend implementation brief. This is a contract reference,
 not authorization to add integrations or a claim that the backend

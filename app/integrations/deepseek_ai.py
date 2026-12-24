@@ -1,8 +1,8 @@
 """DeepSeek text-summarization client (Section 3.6).
 
-Writes a concise post-incident report from the structured facts of a closed
-incident - the lifecycle, who accepted it, and the team captain's Post-Incident
-Report. Text-only. Token usage and an estimated USD cost are returned for
+Writes the formal narrative of an incident's CIAR (Part VI, v1.12.57) from its
+structured facts - the lifecycle, who accepted it, the scene, and every team
+captain's Post-Incident Report. Text-only. Token usage and an estimated USD cost are returned for
 logging into ai_summaries.
 
 DeepSeek's API is OpenAI-compatible:
@@ -46,12 +46,16 @@ _PRICES: dict[str, tuple[float, float, float]] = {
 
 _SYSTEM_PROMPT = (
     "You are a fire-incident reporting assistant for the RepLiT coordination "
-    "platform in Metro Manila, Philippines. Given the structured facts of a closed "
-    "incident, write a concise, factual post-incident summary for fire coordinators "
-    "and the Bureau of Fire Protection. Use plain professional English in short "
+    "platform in Metro Manila, Philippines. Given the structured facts of an "
+    "incident whose fire is out, write the formal narrative of its incident record: "
+    "concise and factual, for fire coordinators and the Bureau of Fire Protection. "
+    "Use plain professional English in short "
     "paragraphs. First paragraph: where it happened, when it was reported, which "
     "agency accepted it and how soon, the response timeline through to fire out, and "
-    "how many neighbours corroborated it. Then one paragraph for each responding "
+    "how many neighbours corroborated it. Second paragraph, when the facts have it: "
+    "what was burning, the smoke and the signs the captains recorded, the water used "
+    "and its levels, the backup that arrived, and what was asked for from the scene. "
+    "Then one paragraph for each responding "
     "team that filed a Post-Incident Report, naming the team and the captain who "
     "filed it and giving the time of the incident and the time the fire was out as "
     "they recorded them, the units that went, the driver, the crew and the equipment "

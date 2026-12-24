@@ -1,9 +1,15 @@
-"""On-scene requests and water readings (v1.12.56; PRD v13 §4.7).
+"""On-scene requests, requests between organisations, and water readings
+(v1.12.56, v1.12.57; PRD v13 §4.6.3, §4.7).
 
 A unit on scene, or a Coordinator of an organisation going to the fire, asks its
 own organisation's Admins for water, equipment, or backup from another agency
 (Figma RES-18, COO-20: "Goes to your Admin"). The Admin sees it on the console's
-Requests page and answers Seen or Done; the asker hears the answer.
+Requests page and answers Seen, Done or Declined; the asker hears the answer.
+
+An Admin may ask another organisation's Admins for the same (ADM-41 to 44), on
+its own or to pass an on-scene request on. They accept, decline or acknowledge
+it, and both the Admin and the unit that needed it hear. Declining a request
+never declines the incident.
 
 A water reading is how much water a source had left after a unit drew from it,
 in 5% steps (Figma RES-11, "Used a hydrant?"). The CIAR's water record reads them.
@@ -11,6 +17,8 @@ in 5% steps (Figma RES-11, "Used a hydrant?"). The CIAR's water record reads the
 
 from __future__ import annotations
 
+import json
+from collections.abc import Awaitable
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -18,7 +26,12 @@ from fastapi import APIRouter, Query, Request, status
 
 from app.api.deps import AdminUser, DatabaseDep, StaffUser
 from app.api.routes.incidents import _assert_visible, _load_status
-from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+)
 from app.core.logging import get_logger
 from app.db.session import Database
 from app.realtime.events import broadcast_field_request, broadcast_water_reading
@@ -28,18 +41,27 @@ from app.schemas.field_request import (
     FieldRequestCreate,
     FieldRequestItem,
     FieldRequestStatus,
+    NearestWater,
+    OrganizationRequestCreate,
     WaterReadingCreate,
     WaterReadingItem,
 )
-from app.services.access import admin_access
+from app.services.access import FIRE_AGENCIES, AdminAccess, admin_access
 from app.services.audit import record_audit
 from app.services.fire_type import ON_SCENE_STATUSES
-from app.services.incident import is_coordinator, org_is_going
+from app.services.incident import (
+    OFF_FEED_STATUSES,
+    assert_admin_routed,
+    is_coordinator,
+    org_is_going,
+)
 from app.services.incident_notify import (
     notify_field_request,
     notify_field_request_answered,
+    notify_field_request_passed_on,
 )
-from app.services.practice import same_world_sql
+from app.services.org_standing import not_frozen_sql
+from app.services.practice import recipients_sql, same_world_sql
 
 log = get_logger(__name__)
 
@@ -47,17 +69,41 @@ router = APIRouter(tags=["field-requests"])
 
 _ITEM_SQL = """
     select f.id, f.area_id, a.designation as area_designation,
-           to_jsonb(a) ->> 'place_line' as place_line, a.is_practice,
+           to_jsonb(a) ->> 'place_line' as place_line, a.status::text as area_status,
+           to_jsonb(a) ->> 'fire_type' as fire_type,
+           to_jsonb(a) ->> 'fire_subtype' as fire_subtype, a.is_practice,
            f.kind, f.amount, f.equipment, f.backup_agency::text as backup_agency,
            f.urgency, f.status, f.requested_by, ru.full_name as requested_by_name,
            ru.role::text as requested_by_role,
+           coalesce(
+               (select min(d.arrived_at) from public.dispatch_logs d
+                 where d.area_id = f.area_id and d.responder_id = f.requested_by),
+               (select min(d.arrived_at) from public.dispatch_logs d
+                 where d.area_id = f.area_id and d.organization_id = f.organization_id)
+           ) as on_scene_since,
            f.organization_id, o.name as organization_name,
-           f.answered_by, au.full_name as answered_by_name, f.answered_at, f.created_at
+           o.agency_type::text as organization_agency,
+           f.to_organization_id, t.name as to_organization_name,
+           t.agency_type::text as to_organization_agency,
+           f.passes_on, bu.full_name as on_behalf_of_name,
+           (select jsonb_agg(jsonb_build_object(
+                       'id', p.id, 'organization_id', p.to_organization_id,
+                       'organization_name', po.name, 'status', p.status,
+                       'answer_note', p.answer_note, 'answered_at', p.answered_at,
+                       'created_at', p.created_at) order by p.created_at)
+              from public.field_requests p
+              join public.organizations po on po.id = p.to_organization_id
+             where p.passes_on = f.id) as passed_on,
+           f.answered_by, au.full_name as answered_by_name, f.answered_at,
+           f.answer_note, f.created_at
       from public.field_requests f
       join public.areas a on a.id = f.area_id
       left join public.users ru on ru.id = f.requested_by
       left join public.users au on au.id = f.answered_by
       left join public.organizations o on o.id = f.organization_id
+      left join public.organizations t on t.id = f.to_organization_id
+      left join public.field_requests b on b.id = f.passes_on
+      left join public.users bu on bu.id = b.requested_by
 """
 
 _READING_SQL = """
@@ -76,8 +122,46 @@ _SOURCE_TABLE = {
     "body_of_water": "public.bodies_of_water",
 }
 
-# What an Admin may answer from each status.
-_NEXT = {"sent": {"acknowledged", "done"}, "acknowledged": {"done"}}
+# What may follow each status: an on-scene request, which the sender's own
+# Admins answer, and one from another organisation, which its Admins may also
+# take back.
+_NEXT = {
+    "sent": {"acknowledged", "done", "declined"},
+    "acknowledged": {"done", "declined"},
+}
+_NEXT_BETWEEN = {
+    "sent": {"acknowledged", "accepted", "declined", "cancelled"},
+    "acknowledged": {"accepted", "declined", "cancelled"},
+}
+
+# Another organisation is asked for help while a fire is being handled.
+_LIVE_STATUSES = frozenset({"verified", "en_route", "arrived"})
+
+# How far away a water source is still worth naming.
+_NEAR_WATER_M = 2000
+
+
+def _item_of(row: Any) -> dict[str, Any]:
+    """A row of [_ITEM_SQL], with who it was passed on to read as a list."""
+    data = dict(row)
+    passed_on = data.get("passed_on")
+    data["passed_on"] = json.loads(passed_on) if isinstance(passed_on, str) else passed_on or []
+    return data
+
+
+async def _best_effort(alert: Awaitable[Any], request_id: UUID) -> None:
+    """An alert that fails is logged: the request itself is saved."""
+    try:
+        await alert
+    except Exception:
+        log.error("field_request_notify_failed", request_id=str(request_id), exc_info=True)
+
+
+async def _show(item: dict[str, Any], event: str) -> FieldRequestItem:
+    """Send the request to the screens that show it, and return it as the API does."""
+    result = FieldRequestItem.model_validate(item)
+    await broadcast_field_request(result.model_dump(mode="json"), event)
+    return result
 
 
 async def _assert_on_scene_team(
@@ -135,7 +219,7 @@ async def _assert_went(db: Database, incident_id: UUID, user: AuthenticatedUser)
 
 async def _fetch_item(db: Database, request_id: UUID) -> dict[str, Any] | None:
     row = await db.fetchrow(f"{_ITEM_SQL} where f.id = $1", request_id)
-    return dict(row) if row is not None else None
+    return _item_of(row) if row is not None else None
 
 
 @router.post(
@@ -229,13 +313,8 @@ async def create_field_request(
     if item is None:  # pragma: no cover - just inserted
         raise NotFoundError("Request not found.")
     log.info("field_request_sent", request_id=str(request_id), kind=payload.kind)
-    try:
-        await notify_field_request(db, item)
-    except Exception:
-        log.error("field_request_notify_failed", request_id=str(request_id), exc_info=True)
-    result = FieldRequestItem.model_validate(item)
-    await broadcast_field_request(result.model_dump(mode="json"), "sent")
-    return result
+    await _best_effort(notify_field_request(db, item), request_id)
+    return await _show(item, "sent")
 
 
 @router.get(
@@ -246,36 +325,42 @@ async def create_field_request(
 async def list_incident_requests(
     incident_id: UUID, user: StaffUser, db: DatabaseDep
 ) -> list[FieldRequestItem]:
-    """Newest first. An organisation's staff see its own requests; the system
-    account and the central hub see every organisation's."""
+    """Newest first: what units asked their own Admins. An organisation's staff
+    see its own; the system account and the central hub every organisation's.
+
+    What an Admin asked another organisation is not listed: it is in
+    ``passed_on`` of the on-scene request it came from.
+    """
     await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     access = admin_access(user)
     if access is not None and access.governs_all:
         rows = await db.fetch(
-            f"{_ITEM_SQL} where f.area_id = $1 order by f.created_at desc", incident_id
+            f"{_ITEM_SQL} where f.area_id = $1 and f.to_organization_id is null "
+            "order by f.created_at desc",
+            incident_id,
         )
     elif user.primary_org_id is not None:
         rows = await db.fetch(
-            f"{_ITEM_SQL} where f.area_id = $1 and f.organization_id = $2 "
-            "order by f.created_at desc",
+            f"{_ITEM_SQL} where f.area_id = $1 and f.to_organization_id is null "
+            "and f.organization_id = $2 order by f.created_at desc",
             incident_id,
             user.primary_org_id,
         )
     else:
         rows = await db.fetch(
-            f"{_ITEM_SQL} where f.area_id = $1 and f.requested_by = $2 "
-            "order by f.created_at desc",
+            f"{_ITEM_SQL} where f.area_id = $1 and f.to_organization_id is null "
+            "and f.requested_by = $2 order by f.created_at desc",
             incident_id,
             user.id,
         )
-    return [FieldRequestItem.model_validate(dict(r)) for r in rows]
+    return [FieldRequestItem.model_validate(_item_of(r)) for r in rows]
 
 
 @router.get(
     "/field-requests",
     response_model=list[FieldRequestItem],
-    summary="Admin: on-scene requests to your organization",
+    summary="Admin: requests to and from your organization",
 )
 async def list_field_requests(
     user: AdminUser,
@@ -283,35 +368,291 @@ async def list_field_requests(
     status_filter: Annotated[
         list[FieldRequestStatus] | None, Query(alias="status")
     ] = None,
+    area_id: Annotated[UUID | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> list[FieldRequestItem]:
     """The console's Requests: open ones (sent, seen) unless ``status`` says
-    otherwise, newest first, of the Admin's kind of fire (practice or real)."""
+    otherwise, newest first, of the Admin's kind of fire (practice or real).
+
+    An organisation's Admin reads what its people asked on scene, what other
+    organisations ask it, and what it asked them; the system account and the
+    central hub read every organisation's. ``area_id`` keeps to one incident.
+    """
     access = admin_access(user)
-    statuses = list(status_filter) if status_filter else ["sent", "acknowledged"]
-    world = same_world_sql(user.is_practice, "a")
-    if access is not None and access.governs_all:
+    params: list[Any] = [list(status_filter) if status_filter else ["sent", "acknowledged"]]
+    conditions = ["f.status = any($1::text[])", same_world_sql(user.is_practice, "a")]
+    if access is None or not access.governs_all:
+        params.append(user.primary_org_id)
+        mine = len(params)
+        conditions.append(f"(f.organization_id = ${mine} or f.to_organization_id = ${mine})")
+    if area_id is not None:
+        params.append(area_id)
+        conditions.append(f"f.area_id = ${len(params)}")
+    params.append(limit)
+    rows = await db.fetch(
+        f"{_ITEM_SQL} where {' and '.join(conditions)} "
+        f"order by f.created_at desc limit ${len(params)}",
+        *params,
+    )
+    return [FieldRequestItem.model_validate(_item_of(r)) for r in rows]
+
+
+def _can_answer_sql(practice: bool) -> str:
+    """SQL predicate: the organisation ``o`` works, and has an Admin of the same
+    kind (practice or real) who would read a request."""
+    return (
+        "o.is_active and exists (select 1 from public.users u "
+        "where u.role = 'admin' and u.primary_org_id = o.id and u.is_active "
+        f"and {not_frozen_sql('u')} and {recipients_sql(practice, 'u')})"
+    )
+
+
+async def _organizations_to_ask(
+    db: Database, payload: OrganizationRequestCreate, access: AdminAccess, practice: bool
+) -> list[dict[str, Any]]:
+    """Who a request goes to: the one picked, or for backup every other
+    organisation of the agency — both fire services for "Firefighter"."""
+    if payload.kind == "backup":
+        agency = str(payload.backup_agency)
+        agencies = list(FIRE_AGENCIES) if agency in FIRE_AGENCIES else [agency]
         rows = await db.fetch(
-            f"{_ITEM_SQL} where f.status = any($1::text[]) and {world} "
-            "order by f.created_at desc limit $2",
-            statuses,
-            limit,
+            f"""
+            select o.id, o.name from public.organizations o
+             where o.agency_type = any($1::public.agency_type[]) and o.id <> $2
+               and {_can_answer_sql(practice)}
+             order by o.name
+            """,
+            agencies,
+            access.organization_id,
         )
-    else:
-        rows = await db.fetch(
-            f"{_ITEM_SQL} where f.status = any($1::text[]) and {world} "
-            "and f.organization_id = $2 order by f.created_at desc limit $3",
-            statuses,
-            user.primary_org_id,
-            limit,
+        if not rows:
+            raise ConflictError(
+                "No other organization of that agency has an Admin on RepLiT yet.",
+                error_code="nobody_to_ask",
+            )
+        return [dict(r) for r in rows]
+    if payload.to_organization_id == access.organization_id:
+        raise BadRequestError(
+            "Choose another organization: this one is yours.", error_code="own_organization"
         )
-    return [FieldRequestItem.model_validate(dict(r)) for r in rows]
+    row = await db.fetchrow(
+        f"select o.id, o.name, ({_can_answer_sql(practice)}) as answers "
+        "from public.organizations o where o.id = $1",
+        payload.to_organization_id,
+    )
+    if row is None:
+        raise NotFoundError("Organization not found.")
+    if not row["answers"]:
+        raise ConflictError(
+            f"{row['name']} has no Admin on RepLiT who could answer.",
+            error_code="nobody_to_ask",
+        )
+    return [dict(row)]
+
+
+async def _request_to_pass_on(
+    db: Database, payload: OrganizationRequestCreate, access: AdminAccess
+) -> dict[str, Any] | None:
+    """The on-scene request being passed on: open, for this incident, and this
+    Admin's to answer. None when the Admin asks on its own."""
+    if payload.passes_on is None:
+        return None
+    item = await _fetch_item(db, payload.passes_on)
+    if (
+        item is None
+        or item["area_id"] != payload.area_id
+        or item["to_organization_id"] is not None
+    ):
+        raise NotFoundError("Request not found.")
+    if not access.governs_all and item["organization_id"] != access.organization_id:
+        raise ForbiddenError(
+            "Only the Admins of the organization that was asked can pass this request on.",
+            error_code="not_your_request",
+        )
+    if item["status"] not in _NEXT:
+        raise ConflictError(
+            "This request was already answered.", error_code="already_answered"
+        )
+    if item["kind"] != payload.kind:
+        raise BadRequestError(
+            "Pass a request on as what it is: water, equipment or backup.",
+            error_code="another_kind",
+        )
+    return item
+
+
+@router.post(
+    "/field-requests",
+    response_model=list[FieldRequestItem],
+    status_code=status.HTTP_201_CREATED,
+    summary="Admin: ask another organization for water, equipment or backup",
+)
+async def ask_organizations(
+    payload: OrganizationRequestCreate,
+    request: Request,
+    user: AdminUser,
+    db: DatabaseDep,
+) -> list[FieldRequestItem]:
+    """Ask one organisation for water or equipment, or every Admin of an agency
+    for backup, on an incident routed to the caller's organisation.
+
+    Returns one request per organisation asked. With ``passes_on`` it passes an
+    on-scene request on: that one becomes seen, and its asker is told who was
+    asked. An organisation that already has it is not asked again (409
+    ``already_sent`` when that leaves nobody).
+    """
+    access = admin_access(user)
+    if access is None or access.organization_id is None:
+        raise ConflictError(
+            "The system account belongs to no organization, so it has none to ask for.",
+            error_code="no_organization",
+        )
+    if not access.permissions:
+        raise ForbiddenError("Your organization is turned off, so it cannot ask others for help.")
+    area_id = payload.area_id
+    current = await _load_status(db, area_id, user)
+    await assert_admin_routed(db, area_id, user, "ask others for help on it")
+    if current in OFF_FEED_STATUSES:
+        raise ConflictError("This incident is over.", error_code="incident_over")
+    if current not in _LIVE_STATUSES:
+        raise ConflictError(
+            "Acknowledge the incident first, then ask for help on it.",
+            error_code="not_acknowledged",
+        )
+    original = await _request_to_pass_on(db, payload, access)
+    organizations = await _organizations_to_ask(db, payload, access, user.is_practice)
+
+    created: list[UUID] = []
+    async with db.acquire() as conn, conn.transaction():
+        # A double tap waits here for the first, then finds what it sent.
+        await conn.execute(
+            "select pg_advisory_xact_lock(hashtextextended($1, 0))",
+            f"field-request:{area_id}:{access.organization_id}",
+        )
+        have = {
+            r["to_organization_id"]
+            for r in await conn.fetch(
+                """
+                select to_organization_id from public.field_requests
+                 where area_id = $1 and organization_id = $2 and kind = $3
+                   and to_organization_id = any($4::uuid[])
+                   and ((passes_on = $5 and status in ('sent', 'acknowledged', 'accepted'))
+                        or (status = 'sent' and created_at > now() - interval '1 minute'))
+                """,
+                area_id,
+                access.organization_id,
+                payload.kind,
+                [o["id"] for o in organizations],
+                payload.passes_on,
+            )
+        }
+        asked = [o for o in organizations if o["id"] not in have]
+        if not asked:
+            raise ConflictError(
+                f"{organizations[0]['name']} already has this request."
+                if len(organizations) == 1
+                else "Every organization of that agency already has this request.",
+                error_code="already_sent",
+            )
+        for organization in asked:
+            request_id = await conn.fetchval(
+                """
+                insert into public.field_requests
+                    (area_id, kind, amount, equipment, backup_agency, urgency,
+                     requested_by, organization_id, to_organization_id, passes_on)
+                values ($1, $2, $3, $4, $5::public.agency_type, $6, $7, $8, $9, $10)
+                returning id
+                """,
+                area_id,
+                payload.kind,
+                payload.amount,
+                payload.equipment,
+                payload.backup_agency,
+                payload.urgency,
+                user.id,
+                access.organization_id,
+                organization["id"],
+                payload.passes_on,
+            )
+            created.append(request_id)
+            await record_audit(
+                conn, request, user,
+                action="field_request.create", entity_type="field_request",
+                entity_id=request_id, area_id=area_id,
+                metadata={
+                    "kind": payload.kind,
+                    "urgency": payload.urgency,
+                    "amount": payload.amount,
+                    "equipment": payload.equipment,
+                    "backup_agency": payload.backup_agency,
+                    "to_organization_id": organization["id"],
+                    "to_organization": organization["name"],
+                    "passes_on": payload.passes_on,
+                },
+            )
+        if original is not None:
+            # Passing it on is having seen it.
+            await conn.execute(
+                """
+                update public.field_requests
+                   set status = 'acknowledged', answered_by = $2, answered_at = now()
+                 where id = $1 and status = 'sent'
+                """,
+                payload.passes_on,
+                user.id,
+            )
+
+    log.info(
+        "organizations_asked", area_id=str(area_id), kind=payload.kind, organizations=len(created)
+    )
+    items: list[FieldRequestItem] = []
+    for request_id in created:
+        item = await _fetch_item(db, request_id)
+        if item is None:  # pragma: no cover - just inserted
+            continue
+        await _best_effort(notify_field_request(db, item), request_id)
+        items.append(await _show(item, "sent"))
+    if payload.passes_on is not None:
+        await _passed_on_changed(db, payload.passes_on, tell=[o["name"] for o in asked])
+    return items
+
+
+async def _passed_on_changed(db: Database, request_id: UUID, *, tell: list[str]) -> None:
+    """The on-scene request's screens show who it was passed on to and what they
+    answered. ``tell`` names the organisations just asked, for its asker."""
+    item = await _fetch_item(db, request_id)
+    if item is None:
+        return
+    if tell:
+        await _best_effort(notify_field_request_passed_on(db, item, tell), request_id)
+    await _show(item, "passed_on")
+
+
+def _assert_may_answer(access: AdminAccess | None, item: dict[str, Any], answer: str) -> None:
+    """Who answers: the Admins of the organisation that was asked. Taking a
+    request back is the sender's. The system account and the central hub act
+    for every organisation, but nobody answers what they themselves asked."""
+    between = item["to_organization_id"] is not None
+    sender = item["organization_id"]
+    whose = sender if answer == "cancelled" else item["to_organization_id"] or sender
+    if access is not None and access.permissions:
+        if access.organization_id == whose:
+            return
+        asked_it = between and access.organization_id == sender
+        if access.governs_all and not asked_it:
+            return
+    raise ForbiddenError(
+        "Only the organization that sent this request can take it back."
+        if answer == "cancelled"
+        else "Only the Admins of the organization that was asked can answer this request.",
+        error_code="not_your_request",
+    )
 
 
 @router.post(
     "/field-requests/{request_id}/answer",
     response_model=FieldRequestItem,
-    summary="Admin: mark an on-scene request seen or done",
+    summary="Admin: answer a request",
 )
 async def answer_field_request(
     request_id: UUID,
@@ -320,58 +661,132 @@ async def answer_field_request(
     user: AdminUser,
     db: DatabaseDep,
 ) -> FieldRequestItem:
-    """Seen (``acknowledged``) or ``done``; the asker hears it. Only the asker's
-    organisation's Admins answer (and the system account and central hub)."""
-    access = admin_access(user)
+    """An on-scene request is seen (``acknowledged``), ``done`` or ``declined``;
+    one from another organisation seen, ``accepted`` or ``declined``, or taken
+    back (``cancelled``) by the one that sent it. Whoever is waiting hears it."""
     item = await _fetch_item(db, request_id)
     if item is None or bool(item["is_practice"]) != bool(user.is_practice):
         raise NotFoundError("Request not found.")
-    governs_all = access is not None and access.governs_all
-    if not governs_all and (
-        access is None
-        or access.organization_id != item["organization_id"]
-        or not access.permissions
-    ):
-        raise ForbiddenError(
-            "Only the Admins of the organization that was asked can answer this request.",
-            error_code="not_your_request",
+    between = item["to_organization_id"] is not None
+    following = _NEXT_BETWEEN if between else _NEXT
+    if payload.status not in following["sent"]:
+        raise BadRequestError(
+            "Accept, decline or acknowledge a request from another organization."
+            if between
+            else "Mark an on-scene request seen or done, or decline it.",
+            error_code="wrong_answer",
         )
+    _assert_may_answer(admin_access(user), item, payload.status)
     async with db.acquire() as conn, conn.transaction():
         current = await conn.fetchval(
             "select status from public.field_requests where id = $1 for update",
             request_id,
         )
-        if payload.status not in _NEXT.get(str(current), set()):
+        if payload.status not in following.get(str(current), set()):
             raise ConflictError(
                 "This request was already answered.", error_code="already_answered"
             )
         await conn.execute(
             """
             update public.field_requests
-               set status = $2, answered_by = $3, answered_at = now()
+               set status = $2, answered_by = $3, answered_at = now(), answer_note = $4
              where id = $1
             """,
             request_id,
             payload.status,
             user.id,
+            payload.note,
         )
         await record_audit(
             conn, request, user,
             action="field_request.answer", entity_type="field_request",
             entity_id=request_id, area_id=item["area_id"],
-            metadata={"before": current, "after": payload.status, "kind": item["kind"]},
+            metadata={
+                "before": current,
+                "after": payload.status,
+                "kind": item["kind"],
+                "note": payload.note,
+                "from_organization": item["organization_name"] if between else None,
+                "to_organization": item["to_organization_name"],
+            },
         )
     answered = await _fetch_item(db, request_id)
     if answered is None:  # pragma: no cover - just updated
         raise NotFoundError("Request not found.")
     log.info("field_request_answered", request_id=str(request_id), status=payload.status)
-    try:
-        await notify_field_request_answered(db, answered)
-    except Exception:
-        log.error("field_request_answer_notify_failed", request_id=str(request_id), exc_info=True)
-    result = FieldRequestItem.model_validate(answered)
-    await broadcast_field_request(result.model_dump(mode="json"), payload.status)
+    await _best_effort(notify_field_request_answered(db, answered), request_id)
+    result = await _show(answered, payload.status)
+    if answered["passes_on"] is not None:
+        await _passed_on_changed(db, answered["passes_on"], tell=[])
     return result
+
+
+# The working sources around an incident, with who last checked each and how
+# much it had left if a unit drew from it in the last day (an older level says
+# nothing: the source has refilled).
+_NEAREST_WATER_SQL = f"""
+    with area as (select centroid from public.areas where id = $1),
+    source as (
+        select 'hydrant' as source_type, h.id,
+               coalesce(nullif(btrim(h.code), ''), nullif(btrim(h.address), ''), 'Hydrant')
+                   as name,
+               h.location, h.effective_status::text as status,
+               h.ground_truth_at as checked_at, h.ground_truth_by as checked_by
+          from public.hydrants h, area
+         where h.is_active
+           and h.effective_status::text in ('operational', 'low_pressure', 'unknown')
+           and extensions.ST_DWithin(h.location, area.centroid, {_NEAR_WATER_M})
+        union all
+        select 'cistern', c.id,
+               coalesce(nullif(btrim(c.name), ''), nullif(btrim(c.code), ''), 'Cistern'),
+               c.location, c.status::text, null, null
+          from public.underground_cisterns c, area
+         where c.is_active
+           and c.status::text in ('operational', 'low_pressure', 'unknown')
+           and extensions.ST_DWithin(c.location, area.centroid, {_NEAR_WATER_M})
+        union all
+        select 'body_of_water', b.id, b.name, b.location, 'operational', null, null
+          from public.bodies_of_water b, area
+         where b.is_active and b.is_accessible
+           and extensions.ST_DWithin(b.location, area.centroid, {_NEAR_WATER_M})
+    )
+    select s.source_type, s.id as source_id, s.name, s.status,
+           round(extensions.ST_Distance(s.location, area.centroid))::int as distance_m,
+           r.level_pct, coalesce(r.created_at, s.checked_at) as checked_at,
+           coalesce(r.organization_name, co.name) as checked_by_organization
+      from source s
+      cross join area
+      left join lateral (
+          select w.level_pct, w.created_at, ro.name as organization_name
+            from public.water_readings w
+            left join public.organizations ro on ro.id = w.organization_id
+           where w.source_type = s.source_type and w.source_id = s.id
+             and w.created_at > now() - interval '1 day'
+           order by w.created_at desc
+           limit 1
+      ) r on true
+      left join public.users cu on cu.id = s.checked_by
+      left join public.organizations co on co.id = cu.primary_org_id
+     where coalesce(r.level_pct, 100) > 0
+     order by distance_m
+     limit 1
+"""
+
+
+@router.get(
+    "/incidents/{incident_id}/nearest-water",
+    response_model=NearestWater | None,
+    summary="The nearest working water source to an incident",
+)
+async def nearest_water(
+    incident_id: UUID, user: StaffUser, db: DatabaseDep
+) -> NearestWater | None:
+    """The closest hydrant, cistern or body of water that is not known to be out
+    of use, within 2 km; null when there is none."""
+    await _load_status(db, incident_id, user)
+    await _assert_visible(db, incident_id, user)
+    row = await db.fetchrow(_NEAREST_WATER_SQL, incident_id)
+    return NearestWater.model_validate(dict(row)) if row is not None else None
 
 
 @router.post(

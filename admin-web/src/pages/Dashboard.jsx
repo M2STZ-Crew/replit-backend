@@ -78,6 +78,8 @@ function Destination({ active, focusId, focusTab, focusPoint, go }) {
     case 'incidents':
       return (
         <IncidentDesk
+          onOpenRequest={(requestKey) => go('requests', { requestKey })}
+          onOpenReport={(incidentId) => go('reports', { incidentId, tab: 'ciar' })}
           key={`${focusId ?? 'desk'}:${focusTab ?? ''}`}
           focusId={focusId}
           initialTab={focusTab}
@@ -92,7 +94,14 @@ function Destination({ active, focusId, focusTab, focusPoint, go }) {
         />
       );
     case 'requests':
-      return <Requests readRequests={records.readRequests} onOpenIncident={(incidentId) => go('incidents', { incidentId })} />;
+      return (
+        <Requests
+          key={focusId ?? 'requests'}
+          focusKey={focusId}
+          readRequests={records.readRequests}
+          onOpenIncident={(incidentId) => go('incidents', { incidentId })}
+        />
+      );
     case 'mapsettings':
       return (
         <MapManagement
@@ -105,9 +114,14 @@ function Destination({ active, focusId, focusTab, focusPoint, go }) {
     case 'reports':
       return (
         <Reports
+          key={focusId ?? 'reports'}
+          focusId={focusId}
+          focusTab={focusTab}
           readReports={records.readReports}
           readIncidentReports={records.readIncidentReports}
-          readSummary={records.readSummary}
+          readCiar={records.readCiar}
+          readAuditTrail={records.readAuditTrail}
+          addCorrection={records.addCorrection}
           downloadIncidentPdf={records.downloadIncidentPdf}
         />
       );
@@ -133,8 +147,9 @@ function Console() {
   const keys = useMemo(() => destinationKeys(consoleOf(user)), [user]);
   const [active, setActive] = useState(() => destinationFromHash(keys));
   // The incident a dashboard card was clicked for, so the Incidents screen
-  // opens on it directly (no separate list drill-down step); or the list a
-  // dashboard queue was clicked for ("Routed to you").
+  // opens on it directly (no separate list drill-down step), or the request
+  // an incident named; or the list a dashboard queue was clicked for ("Routed
+  // to you").
   const [focusId, setFocusId] = useState(null);
   const [focusTab, setFocusTab] = useState(null);
   // The place Edit was pressed for on the live map (v1.12.47).
@@ -144,7 +159,7 @@ function Console() {
     const moved = MOVED[wanted] ?? wanted;
     const key = keys.has(moved) ? moved : 'dashboard';
     setActive(key);
-    setFocusId(opts.incidentId ?? null);
+    setFocusId(opts.incidentId ?? opts.requestKey ?? null);
     setFocusTab(opts.tab ?? null);
     setFocusPoint(opts.point ?? null);
     const hash = key === 'dashboard' ? '' : `#/${key}`;

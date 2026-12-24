@@ -5,14 +5,38 @@ import { getToken, liveSocketUrl } from '../api/client.js';
 /* The server's live channel, as the app hears it (v1.12.53; 26 Nov 2026:
  * "the web isn't fast when getting info"; answered "Live, within a
  * second"). Every incident change goes out on map:areas, and every alarm
- * escalation on agency:bfp; an Admin may listen to both. A message only
- * says "something changed": each screen reads again what it shows, so what
- * it shows is always the server's. If the connection drops it comes back
- * after a pause, and the screens' own checks every 12 seconds go on. */
+ * escalation on agency:bfp; requests and who is away from the console on
+ * role:admin (v1.12.57). An Admin may listen to all three, and to one
+ * incident's own channel while its page is open. A message only says
+ * "something changed": each screen reads again what it shows, so what it
+ * shows is always the server's. A channel the server refuses leaves the
+ * others open. If the connection drops it comes back after a pause, and the
+ * screens' own checks go on meanwhile. */
 
 const EVENT = 'replit:live';
-const CHANNELS = ['map:areas', 'agency:bfp'];
+const CHANNELS = ['map:areas', 'agency:bfp', 'role:admin'];
 const QUIET = new Set(['ping', 'pong', 'connected', 'subscribed', 'unsubscribed', 'error']);
+// Frequent, and of one incident only: heard by a screen that asks for them by
+// name, or every screen would read its lists again at each unit's GPS fix.
+const OWN = new Set(['responder_location', 'roll_call', 'water_reading']);
+
+const watched = new Set();
+let open = null;
+
+function say(action, channel) {
+  if (open?.readyState === 1) open.send(JSON.stringify({ action, channel }));
+}
+
+/// Hears one incident's own channel while [id] is on screen.
+export function useIncidentChannel(id) {
+  useEffect(() => {
+    if (!id) return undefined;
+    const channel = `incident:${id}`;
+    watched.add(channel);
+    say('subscribe', channel);
+    return () => { watched.delete(channel); say('unsubscribe', channel); };
+  }, [id]);
+}
 
 /// Keeps one connection open while signed in; returns a stop function.
 export function openLiveSocket() {
@@ -32,7 +56,8 @@ export function openLiveSocket() {
     }
     socket.onopen = () => {
       wait = 2000;
-      CHANNELS.forEach((channel) => socket.send(JSON.stringify({ action: 'subscribe', channel })));
+      open = socket;
+      [...CHANNELS, ...watched].forEach((channel) => say('subscribe', channel));
     };
     socket.onmessage = (frame) => {
       let message = null;
@@ -59,17 +84,24 @@ export function openLiveSocket() {
   };
 }
 
-/// Calls [onChange] (at most every 300 ms) when the server says something changed.
-export function useLiveEvents(onChange) {
+/// Calls [onChange] (at most every 300 ms) when the server says something
+/// changed: anything but one incident's own news, or only messages of the
+/// [types] named.
+export function useLiveEvents(onChange, ...types) {
   const handler = useRef(onChange);
   handler.current = onChange;
+  const wanted = types.join(' ');
   useEffect(() => {
+    const names = wanted ? wanted.split(' ') : null;
     let timer = null;
-    const heard = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => handler.current?.(), 300);
+    const heard = (event) => {
+      const type = event.detail?.type;
+      if (names ? !names.includes(type) : OWN.has(type)) return;
+      // The first starts the wait and the rest join it, so a run of answers
+      // still shows as it comes in.
+      timer ??= setTimeout(() => { timer = null; handler.current?.(); }, 300);
     };
     window.addEventListener(EVENT, heard);
     return () => { clearTimeout(timer); window.removeEventListener(EVENT, heard); };
-  }, []);
+  }, [wanted]);
 }

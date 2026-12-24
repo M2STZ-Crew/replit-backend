@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef } from 'react';
 import { t } from '../../i18n/i18n.jsx';
+import Mark from './Mark.jsx';
 
 /* A modal form (REPLIT (MAIN) 10 · A43, A49, A65): an eyebrow and title with
  * a close button, the fields, then a note beside Cancel and the submit
  * button. Escape closes it unless it is working. The caller owns the
- * fields' state and validation; `onSubmit` runs on submit. */
+ * fields' state and validation; `onSubmit` runs on submit. A step that only
+ * offers choices has no `submitLabel`, so only Cancel is drawn. */
 export default function FormDialog({
   open,
   eyebrow,
@@ -46,7 +48,7 @@ export default function FormDialog({
             <h2 className="web-dialog-title" id={titleId}>{title}</h2>
           </div>
           <button type="button" className="rpl-icon-button" onClick={onClose} aria-label={t('Close')} disabled={busy}>
-            <span aria-hidden="true">✕</span>
+            <Mark name="close" />
           </button>
         </header>
 
@@ -57,9 +59,11 @@ export default function FormDialog({
         <footer className="rpl-form-dialog-foot">
           {note && <p className="rpl-field-help">{note}</p>}
           <button type="button" className="web-button web-button--secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-          <button type="submit" className="web-button web-button--primary" disabled={busy}>
-            {busy ? busyLabel : submitLabel}
-          </button>
+          {submitLabel && (
+            <button type="submit" className="web-button web-button--primary" disabled={busy}>
+              {busy ? busyLabel : submitLabel}
+            </button>
+          )}
         </footer>
       </form>
     </dialog>

@@ -2839,11 +2839,6 @@ select.field {
   font-size: 13px;
   cursor: pointer;
 }
-.mm-checkbox-row input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-}
 .mm-form-actions {
   flex-shrink: 0;
   display: flex;
@@ -3699,9 +3694,6 @@ select.field {
   border-radius: var(--radius); background: var(--surface-1);
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: 11.5px; line-height: 1.55; color: var(--muted);
-}
-.rg-terms input {
-  margin: 1px 0 0; width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--accent-fill);
 }
 
 .rg-upload:focus-visible, .rg-add:focus-visible, .rg-remove:focus-visible,

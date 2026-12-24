@@ -47,7 +47,7 @@ export const TILE_URL = tileUrl('dark');
 /// it can be styled to the design.
 export const TILE_ATTRIBUTION = hasMapboxToken
   ? '© Mapbox © OpenStreetMap'
-  : '© OpenStreetMap';
+  : '© OpenStreetMap contributors';
 
 /// Mapbox's raster tiles stop at zoom 22; OSM's at 19. Past a provider's
 /// maximum Leaflet upscales the last real tile rather than requesting a 404.

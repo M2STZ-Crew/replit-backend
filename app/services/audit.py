@@ -108,7 +108,7 @@ def _safe_ip(host: str | None) -> str | None:
 async def record_audit(
     db: _Executor,
     request: Request | None,
-    user: AuthenticatedUser,
+    user: AuthenticatedUser | None,
     *,
     action: str,
     entity_type: str,
@@ -127,6 +127,9 @@ async def record_audit(
     ``request`` is None when the action did not arrive over HTTP — a responder
     fix streamed over the WebSocket can move an incident on scene. The row then
     has no IP, user agent or request id, and says how it came in via metadata.
+
+    ``user`` is None for what the server did by itself, such as locking a CIAR
+    (v1.12.57): the row then names no actor, and the audit log reads "System".
     """
     await db.execute(
         """
@@ -137,9 +140,9 @@ async def record_audit(
         values ($1, $2::public.user_role, $3::public.agency_type, $4, $5, $6, $7,
                 $8::jsonb, $9::jsonb, $10::jsonb, $11::inet, $12, $13)
         """,
-        user.id,
-        user.role,
-        acting_agency(user),
+        user.id if user else None,
+        user.role if user else None,
+        acting_agency(user) if user else None,
         action,
         entity_type,
         entity_id,

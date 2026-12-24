@@ -438,6 +438,15 @@ async def test_anyone_else_sees_the_counts_only(visible: dict[str, bool]) -> Non
     assert not any("help_requests" in q for q, _ in db.queries), "not even read"
 
 
+async def test_an_admin_sees_the_count_never_the_person(visible: dict[str, bool]) -> None:
+    # Their own team is going, and still: "You see the count, not the person."
+    db = _roll_call_db()
+    got = await incidents.get_roll_call(AREA, _staff("admin"), db)  # type: ignore[arg-type]
+    assert got.need_help == 1
+    assert got.help_visible is False and got.help == []
+    assert not any("help_requests" in q for q, _ in db.queries), "not even read"
+
+
 async def test_someone_who_asked_then_said_otherwise_is_not_listed(
     visible: dict[str, bool],
 ) -> None:
