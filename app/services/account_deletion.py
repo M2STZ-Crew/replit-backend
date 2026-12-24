@@ -12,7 +12,9 @@ brings everything back as it was. After them, :func:`purge_due` deletes it for
 good: any National ID photos still held, then the sign-in, and with it (on
 delete cascade) the profile, phones, inbox and verification records. The
 reports they sent stay, without them (reports.reporter_id becomes null), as
-part of the incident record.
+part of the incident record. The audit log keeps the account's id, which then
+leads to no one (migration 20261225090000): until v1.12.58 its lock refused
+every deletion of an account it named.
 """
 
 from __future__ import annotations
@@ -25,8 +27,6 @@ from zoneinfo import ZoneInfo
 from app.core.config import get_settings
 from app.core.exceptions import ExternalServiceError, ForbiddenError
 from app.core.logging import get_logger
-from app.integrations.supabase_auth import AuthError
-from app.schemas.auth import AuthenticatedUser
 from app.services.audit import record_audit
 from app.services.national_id import photo_paths, remove_photos
 
@@ -104,11 +104,39 @@ async def restore(db: Any, user_id: UUID) -> bool:
     return found is not None
 
 
+async def _delete(db: Any, auth: Any, storage: Any, user_id: UUID, **why: Any) -> bool:
+    """Delete one account for good, then put it on record: True once it is gone.
+
+    One that cannot go now (its photos or its sign-in could not be removed) is
+    tried again on the next run and never holds up the ones after it, whatever
+    the failure: Supabase answers a deletion the database refused with a 500,
+    which is no AuthError.
+    """
+    try:
+        await remove_photos(storage, photo_paths(user_id).values())
+        await auth.admin_delete_user(user_id=str(user_id))
+    except Exception:
+        log.error("account_purge_failed", user_id=str(user_id), **why, exc_info=True)
+        return False
+    log.info("account_purged", user_id=str(user_id), **why)
+    # Only now, and by no one (the job did it): written before, the entry said
+    # "deleted" every hour of an account that was still there.
+    await record_audit(
+        db,
+        None,
+        None,
+        action="account.deleted",
+        entity_type="user",
+        entity_id=user_id,
+        metadata=why,
+    )
+    return True
+
+
 async def purge_due(db: Any, auth: Any, storage: Any) -> int:
     """Delete for good the accounts frozen for the whole grace period.
 
-    Returns how many went. One that cannot go now (its photos or its sign-in
-    could not be removed) is left frozen and tried again on the next run.
+    Returns how many went; one that cannot go now stays frozen until it can.
     """
     days = grace_days()
     due = await db.fetch(
@@ -125,30 +153,8 @@ async def purge_due(db: Any, auth: Any, storage: Any) -> int:
     )
     deleted = 0
     for row in due:
-        user_id: UUID = row["id"]
-        try:
-            await remove_photos(storage, photo_paths(user_id).values())
-        except Exception:
-            log.error("account_purge_photos_failed", user_id=str(user_id), exc_info=True)
-            continue
-        # Before the account goes: after, its id names no one (the line keeps
-        # a null actor).
-        await record_audit(
-            db,
-            None,
-            AuthenticatedUser(id=user_id, role="general_user"),
-            action="account.deleted",
-            entity_type="user",
-            entity_id=user_id,
-            metadata={"via": "grace_period_ended", "days": days},
-        )
-        try:
-            await auth.admin_delete_user(user_id=str(user_id))
-        except AuthError:
-            log.error("account_purge_failed", user_id=str(user_id))
-            continue
-        deleted += 1
-        log.info("account_purged", user_id=str(user_id))
+        if await _delete(db, auth, storage, row["id"], via="grace_period_ended", days=days):
+            deleted += 1
     return deleted
 
 
@@ -160,7 +166,7 @@ async def purge_unconfirmed(db: Any, auth: Any, storage: Any) -> int:
     an account made from ``unconfirmed_purge_since`` on that is still
     unconfirmed ``unconfirmed_account_hours`` after sign-up is deleted. Older
     accounts signed up when Later was allowed, and are kept. Returns how many
-    went; one that cannot go now is tried again on the next run.
+    went.
     """
     settings = get_settings()
     hours = settings.unconfirmed_account_hours
@@ -185,28 +191,8 @@ async def purge_unconfirmed(db: Any, auth: Any, storage: Any) -> int:
     )
     deleted = 0
     for row in due:
-        user_id: UUID = row["id"]
-        try:
-            await remove_photos(storage, photo_paths(user_id).values())
-        except Exception:
-            log.error("unconfirmed_purge_photos_failed", user_id=str(user_id), exc_info=True)
-            continue
-        await record_audit(
-            db,
-            None,
-            AuthenticatedUser(id=user_id, role="general_user"),
-            action="account.deleted",
-            entity_type="user",
-            entity_id=user_id,
-            metadata={"via": "email_never_confirmed", "hours": hours},
-        )
-        try:
-            await auth.admin_delete_user(user_id=str(user_id))
-        except AuthError:
-            log.error("unconfirmed_purge_failed", user_id=str(user_id))
-            continue
-        deleted += 1
-        log.info("unconfirmed_account_purged", user_id=str(user_id))
+        if await _delete(db, auth, storage, row["id"], via="email_never_confirmed", hours=hours):
+            deleted += 1
     return deleted
 
 

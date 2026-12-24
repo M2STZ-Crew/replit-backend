@@ -10,9 +10,9 @@ Admin and the central hub — may:
 - **Revoke** (soft delete): the same, and it leaves the network; its records
   stay. Restore undoes it for [RESTORE_DAYS] days.
 - **Delete permanently**: only an organisation with no incidents on record —
-  nothing acknowledged, responded to, routed, filed or reported by it. Its
-  accounts and the organisation are removed for good. The name is typed out
-  to confirm.
+  nothing acknowledged, responded to, routed, filed or reported by it or by
+  anyone in it. Its accounts and the organisation are removed for good. The
+  name is typed out to confirm.
 
 Each needs a reason (misconduct, inactive, duplicate, fraudulent application,
 the organisation's own request, or other, which needs a note) and goes to the
@@ -30,6 +30,7 @@ from fastapi import APIRouter, Request
 
 from app.api.deps import AffiliateReviewer, AuthClientDep, DatabaseDep
 from app.core.exceptions import (
+    AppError,
     BadRequestError,
     ConflictError,
     ExternalServiceError,
@@ -37,7 +38,6 @@ from app.core.exceptions import (
 )
 from app.core.logging import get_logger
 from app.db.session import Database
-from app.integrations.supabase_auth import AuthError
 from app.realtime.manager import manager
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.organization import (
@@ -275,17 +275,33 @@ async def restore_organization(
 
 
 async def incidents_on_record(db: Any, org_id: UUID) -> int:
-    """Everything an organisation did on an incident: acknowledged, responded
-    to, was routed, filed a report on, or a member reported."""
+    """Everything an organisation, or anyone now in it, did on an incident.
+
+    Its people count with all they did, also for an organisation they were
+    moved from (v1.12.58): an account takes its dispatches and acknowledgements
+    with it, so deleting one would cost another team part of its record. The
+    audit log has the rest (rejections, corrections, requests answered).
+    """
     count = await db.fetchval(
         """
-        select (select count(*) from public.area_acceptances x where x.organization_id = $1)
-             + (select count(*) from public.dispatch_logs d where d.organization_id = $1)
+        with people as (select id from public.users where primary_org_id = $1)
+        select (select count(*) from public.area_acceptances x
+                 where x.organization_id = $1 or x.user_id in (select id from people))
+             + (select count(*) from public.dispatch_logs d
+                 where d.organization_id = $1 or d.responder_id in (select id from people))
              + (select count(*) from public.area_routes rt where rt.organization_id = $1)
-             + (select count(*) from public.post_incident_reports p where p.organization_id = $1)
+             + (select count(*) from public.post_incident_reports p
+                 where p.organization_id = $1
+                    or p.filed_by in (select id from people)
+                    or p.driver_user_id in (select id from people))
              + (select count(*) from public.reports r
-                  join public.users u on u.id = r.reporter_id
-                 where u.primary_org_id = $1)
+                 where r.reporter_id in (select id from people))
+             + (select count(*) from public.alarm_requests q
+                 where q.requested_by in (select id from people))
+             + (select count(*) from public.fire_code_events e
+                 where e.pressed_by in (select id from people))
+             + (select count(*) from public.audit_logs l
+                 where l.area_id is not null and l.actor_user_id in (select id from people))
         """,
         org_id,
     )
@@ -333,7 +349,7 @@ async def delete_organization(
     for member in members:
         try:
             await auth.admin_delete_user(user_id=str(member["id"]))
-        except AuthError as exc:
+        except AppError as exc:
             log.error("affiliate_delete_account_failed", user_id=str(member["id"]))
             raise ExternalServiceError(
                 f"{deleted} of {len(members)} accounts were deleted before one could not "

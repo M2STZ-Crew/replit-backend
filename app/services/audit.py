@@ -130,7 +130,13 @@ async def record_audit(
 
     ``user`` is None for what the server did by itself, such as locking a CIAR
     (v1.12.57): the row then names no actor, and the audit log reads "System".
+
+    A resident's own entry (asking for their account to be deleted, restoring
+    it, an appeal) keeps no address or device (v1.12.58): it outlives the
+    account, and the privacy page says those are kept of staff and
+    administrators only.
     """
+    device = request if user is None or user.role != "general_user" else None
     await db.execute(
         """
         insert into public.audit_logs
@@ -150,8 +156,8 @@ async def record_audit(
         json.dumps(before_state, default=str) if before_state is not None else None,
         json.dumps(after_state, default=str) if after_state is not None else None,
         json.dumps(metadata or {}, default=str),
-        _safe_ip(request.client.host if request and request.client else None),
-        request.headers.get("user-agent") if request else None,
+        _safe_ip(device.client.host if device and device.client else None),
+        device.headers.get("user-agent") if device else None,
         getattr(request.state, "request_id", None) if request else None,
     )
 
