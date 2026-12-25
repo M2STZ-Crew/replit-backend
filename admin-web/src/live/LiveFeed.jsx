@@ -5,14 +5,17 @@ import {
 import { api } from '../api/client.js';
 import { useAuth } from '../auth.jsx';
 import { actsOn, consoleOf, soundCategories } from '../lib/access.js';
+import { alarmKey, decidesAlarms, isOpen } from '../lib/requests.js';
 import {
   CATCH_UP_MS,
+  closeDesktop,
   isAcknowledged,
   notifyDesktop,
   notifyDesktopRaised,
+  notifyDesktopRequested,
   recordAcknowledged,
 } from '../sound/alarm.js';
-import { announce, stopCues } from '../sound/cues.js';
+import { announce, categoriesOf, stopCues } from '../sound/cues.js';
 import { alarmRank, isRaise } from '../lib/alarmStatus.js';
 import { openLiveSocket, useLiveEvents } from './socket.js';
 
@@ -36,6 +39,12 @@ import { openLiveSocket, useLiveEvents } from './socket.js';
 /// v1.12.49 ("Staff loud, residents quiet"): when BFP raises the alarm on an
 /// incident routed to this Admin it plays the sound once and says so until it
 /// is dismissed — never to whoever raised it.
+///
+/// v1.12.62: that sound is a voice, "Fire escalated", and whoever sets the
+/// alarm level hears "Fire escalation request" and sees who asks when someone
+/// at a fire asks for a higher one. It stays on top until it is opened,
+/// dismissed or answered by anyone; after a reload one of the last half hour is
+/// told again, like an incident.
 
 const POLL_MS = 12_000;
 const SEEN_KEY = 'replit.seen.v1';
@@ -63,6 +72,17 @@ export function LiveFeedProvider({ children }) {
   // Each incident's level at the last poll, and the raises not yet dismissed.
   const levels = useRef(new Map());
   const [raisedIds, setRaisedIds] = useState([]);
+  // The keys of the escalation requests told so far (null until the first
+  // read), and those still waiting that were not dismissed.
+  const told = useRef(null);
+  const [asks, setAsks] = useState([]);
+  // What is still to be said aloud: at once, or between two passes of the loop
+  // when a fire is ringing.
+  const lines = useRef([]);
+  const speak = useCallback(() => {
+    if (!lines.current.length || ringing.current.length) return;
+    announce([], soundCategories(accessRef.current), lines.current.splice(0));
+  }, []);
   const [incidents, setIncidents] = useState([]);
   const [stats, setStats] = useState(null);
   const [loaded, setLoaded] = useState(false);
@@ -82,12 +102,31 @@ export function LiveFeedProvider({ children }) {
 
   const refresh = useCallback(async () => {
     let why = null;
-    const [list, s] = await Promise.all([
+    const [list, s, pending] = await Promise.all([
       api.incidents({ limit: 200 }).catch((e) => { why = e; return null; }),
       api.incidentStats().catch(() => null),
+      decidesAlarms(accessRef.current) ? api.alarmRequests('pending').catch(() => null) : null,
     ]);
+    if (Array.isArray(pending)) {
+      const open = pending.filter(isOpen);
+      const waits = new Set(open.map(alarmKey));
+      const fresh = open.filter((r) => r.requested_by !== meRef.current && !isAcknowledged(alarmKey(r))
+        && (told.current
+          ? !told.current.has(alarmKey(r))
+          : Date.now() - new Date(r.created_at).getTime() < CATCH_UP_MS));
+      told.current?.forEach((key) => { if (!waits.has(key)) closeDesktop(key); });
+      told.current = new Set([...(told.current ?? []), ...waits]);
+      if (fresh.length) {
+        lines.current.push({ voice: 'alarm_request', categories: ['fire'] });
+        notifyDesktopRequested(fresh);
+      }
+      setAsks((prev) => {
+        const next = [...fresh, ...prev].filter((r) => waits.has(alarmKey(r)));
+        return next.length === prev.length && next.every((r, i) => r === prev[i]) ? prev : next;
+      });
+    }
+    let ring = [];
     if (list) {
-      let ring;
       const ours = (inc) => actsOn(accessRef.current, inc);
       if (known.current) {
         const fresh = list.filter((inc) => !known.current.has(inc.id));
@@ -111,8 +150,7 @@ export function LiveFeedProvider({ children }) {
       });
       levels.current = new Map(list.map((inc) => [inc.id, inc.alarm_level]));
       if (raised.length) {
-        // A ringing new incident's loop already sounds.
-        if (!ringing.current.length) announce(raised, soundCategories(accessRef.current));
+        lines.current.push({ voice: 'alarm_raised', categories: raised.flatMap(categoriesOf) });
         notifyDesktopRaised(raised);
       }
       // An incident that has left the feed (closed, rejected, merged) stops ringing.
@@ -138,7 +176,9 @@ export function LiveFeedProvider({ children }) {
       if (missed.current >= 3) setSilent((was) => (was?.status === why.status ? was : why));
     }
     if (s) setStats(s);
-  }, []);
+    // With a new fire, its loop says them first.
+    if (!ring.length) speak();
+  }, [speak]);
 
   useEffect(() => {
     refresh();
@@ -175,6 +215,11 @@ export function LiveFeedProvider({ children }) {
     setRaisedIds((prev) => prev.filter((r) => r !== id));
   }, []);
 
+  const dismissAsk = useCallback((key) => {
+    recordAcknowledged([key]);
+    setAsks((prev) => prev.filter((r) => alarmKey(r) !== key));
+  }, []);
+
   const acknowledge = useCallback((ids) => {
     const list = Array.isArray(ids) ? ids : [ids];
     recordAcknowledged(list);
@@ -194,12 +239,18 @@ export function LiveFeedProvider({ children }) {
   ringing.current = alarms;
   const anyRinging = alarms.length > 0;
   useEffect(() => {
-    if (!anyRinging) return undefined;
+    if (!anyRinging) {
+      // What waited for a gap in the ringing.
+      speak();
+      return undefined;
+    }
     let alive = true;
     let timer = null;
     let desktopAt = Date.now();
     const ring = async () => {
-      const seconds = await announce(ringing.current, soundCategories(accessRef.current));
+      const seconds = await announce(
+        ringing.current, soundCategories(accessRef.current), lines.current.splice(0),
+      );
       if (!alive) return;
       if (Date.now() - desktopAt >= DESKTOP_AGAIN_MS) {
         notifyDesktop(ringing.current, { again: true });
@@ -214,7 +265,7 @@ export function LiveFeedProvider({ children }) {
       clearTimeout(timer);
       stopCues();
     };
-  }, [anyRinging]);
+  }, [anyRinging, speak]);
 
   const newSince = useCallback(
     (iso) => {
@@ -228,7 +279,7 @@ export function LiveFeedProvider({ children }) {
     <LiveFeedContext.Provider
       value={{
         incidents, stats, loaded, failed, silent, loadedAt, seenAt, markSeen, newSince, refresh, alarms, acknowledge,
-        raises, dismissRaise,
+        raises, dismissRaise, asks, dismissAsk,
       }}
     >
       {children}

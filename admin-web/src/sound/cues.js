@@ -1,4 +1,4 @@
-import { t } from '../i18n/i18n.jsx';
+import { currentLanguage, t } from '../i18n/i18n.jsx';
 /// Per-agency notification sounds (Master Context v10, Section 2.8).
 ///
 /// Each incident category has a cue that is recognisable without looking at the
@@ -9,6 +9,10 @@ import { t } from '../i18n/i18n.jsx';
 ///
 /// If a recording cannot be fetched or decoded, that category falls back to a
 /// synthesized pattern, so an alarm is never silent because of a missing file.
+///
+/// Since v1.12.62 a request to raise an alarm and an alarm that BFP raised are
+/// said, once each, in the console's language: "Fire escalation request" and
+/// "Fire escalated". Each follows its category's volume and mute.
 
 export const CATEGORIES = ['fire', 'police', 'medical', 'barangay'];
 
@@ -33,7 +37,15 @@ const FILES = {
   police: '/sounds/police.mp3',
   medical: '/sounds/medical.mp3',
   barangay: '/sounds/barangay.mp3',
+  alarm_request_en: '/sounds/alarm_request_en.mp3',
+  alarm_request_tl: '/sounds/alarm_request_tl.mp3',
+  alarm_raised_en: '/sounds/alarm_raised_en.mp3',
+  alarm_raised_tl: '/sounds/alarm_raised_tl.mp3',
 };
+
+/// What is said rather than rung.
+const VOICES = ['alarm_request', 'alarm_raised'];
+const spoken = (voice) => `${voice}_${currentLanguage()}`;
 
 /// Fallbacks when a recording will not load. [frequency Hz, start s, duration s, optional end Hz]
 const PATTERNS = {
@@ -113,24 +125,28 @@ export function subscribeSoundSettings(fn) {
 // ── playback ────────────────────────────────────────────────────────────────
 let ctx = null;
 
-/// Each recording, decoded once: category -> Promise<AudioBuffer | null>.
+/// Each recording, decoded once: its name in FILES -> Promise<AudioBuffer | null>.
 const buffers = {};
 
 /// Every source started and not yet ended, so [stopCues] can silence them.
 const sounding = new Set();
+
+/// When the last announcement ends (context time): the next one follows it, or
+/// two voices would talk over each other.
+let freeAt = 0;
 
 function track(node) {
   sounding.add(node);
   node.onended = () => sounding.delete(node);
 }
 
-function bufferFor(category) {
+function bufferFor(name) {
   if (!ctx) return Promise.resolve(null);
-  buffers[category] ??= fetch(FILES[category])
+  buffers[name] ??= fetch(FILES[name])
     .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(res.statusText))))
     .then((bytes) => ctx.decodeAudioData(bytes))
     .catch(() => null);
-  return buffers[category];
+  return buffers[name];
 }
 
 /// Browsers refuse to start audio before the user has interacted with the page,
@@ -140,7 +156,7 @@ function unlock() {
   try {
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state === 'suspended') ctx.resume();
-    CATEGORIES.forEach(bufferFor);
+    [...CATEGORIES, ...VOICES.map(spoken)].forEach(bufferFor);
   } catch {
     ctx = null;
   }
@@ -173,9 +189,10 @@ function lengthOf(pattern) {
   return Math.max(...pattern.notes.map(([, start, dur]) => start + dur));
 }
 
-/// Schedule one category's cue at `at` (context time); returns how long it lasts.
-async function playAt(category, volume, at) {
-  const buffer = await bufferFor(category);
+/// Schedule one category's cue, or a voice in its place, at `at` (context
+/// time); returns how long it lasts. A voice that will not load is the cue.
+async function playAt(category, volume, at, voice = null) {
+  const buffer = (voice && await bufferFor(spoken(voice))) || await bufferFor(category);
   if (!buffer) {
     synth(PATTERNS[category], volume, at);
     return lengthOf(PATTERNS[category]);
@@ -208,6 +225,7 @@ export function stopCues() {
     }
   }
   sounding.clear();
+  freeAt = 0;
 }
 
 /// Play the cues for a batch of incidents, one after another, each category at
@@ -218,22 +236,31 @@ export function stopCues() {
 /// `only` limits the categories that may sound: an organisation's Admin hears
 /// its own agency's (lib/access.js soundCategories), an Admin that acts on
 /// every incident hears them all.
-export async function announce(incidents, only = CATEGORIES) {
+///
+/// `lines` are said first (v1.12.62), each { voice, categories }, every voice
+/// once: at the volume of the loudest of its categories, or not at all when all
+/// of them are muted.
+export async function announce(incidents, only = CATEGORIES, lines = []) {
   const s = settings;
   if (!s.enabled) return 0;
+  const audible = (c) => only.includes(c) && !s.muted[c] && s.volume[c] > 0;
+  const loudest = (list) => list.reduce((a, b) => (s.volume[b] > s.volume[a] ? b : a));
   const wanted = [];
-  for (const inc of incidents) {
-    for (const c of categoriesOf(inc)) {
-      if (only.includes(c) && !wanted.includes(c) && !s.muted[c] && s.volume[c] > 0) wanted.push(c);
-    }
+  for (const { voice, categories } of lines) {
+    const heard = categories.filter(audible);
+    if (heard.length && !wanted.some((w) => w.voice === voice)) wanted.push({ category: loudest(heard), voice });
+  }
+  for (const category of new Set(incidents.flatMap(categoriesOf))) {
+    if (audible(category)) wanted.push({ category });
   }
   if (wanted.length === 0) return 0;
   unlock();
   if (!ctx || ctx.state !== 'running') return 0;
-  const start = ctx.currentTime + 0.02;
-  let at = start;
-  for (const c of wanted) {
-    at += (await playAt(c, s.volume[c], at)) + 0.35;
+  const now = ctx.currentTime + 0.02;
+  let at = Math.max(now, freeAt);
+  for (const { category, voice } of wanted) {
+    at += (await playAt(category, s.volume[category], at, voice)) + 0.35;
   }
-  return at - start;
+  freeAt = at;
+  return at - now;
 }

@@ -1111,7 +1111,7 @@
 }
 :root[data-theme='light'] .rpl-unread-dot:not(.is-on) { background: var(--line-3); }
 /* These glyphs are white images. */
-:root[data-theme='light'] :is(.rpl-alarm-plate, .rpl-alarm-loop, .lg-eye, .od-chip) img { filter: brightness(0); }
+:root[data-theme='light'] :is(.rpl-alarm-loop, .lg-eye, .od-chip) img { filter: brightness(0); }
 /* Over any map, the light one too. */
 .rpl-map-chip { background: var(--glass-strong); }
 .rpl-map-chip--accent.is-on { background: rgba(107, 60, 43, 0.9); }

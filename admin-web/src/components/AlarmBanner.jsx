@@ -4,6 +4,7 @@ import { consoleOf, soundCategories } from '../lib/access.js';
 import { useLiveFeed } from '../live/LiveFeed.jsx';
 import { CATEGORY_LABEL, categoriesOf } from '../sound/cues.js';
 import { useConsole } from './ConsoleShell.jsx';
+import Icon from './ui/Icon.jsx';
 import {
   askDesktopPermission,
   kindOf,
@@ -14,6 +15,7 @@ import {
 } from '../sound/alarm.js';
 import { t } from '../i18n/i18n.jsx';
 import { fireName } from '../lib/place.js';
+import { alarmKey, senderOf } from '../lib/requests.js';
 import { alarmLabel } from '../lib/status.js';
 
 const BASE_TITLE = typeof document !== 'undefined' ? document.title : 'RepLiT Admin';
@@ -53,14 +55,17 @@ function useTitleFlash(count) {
 }
 
 /* The incidents still ringing, on top of every screen until each is answered;
+ * for whoever sets the alarm level, each new request to raise one (v1.12.62);
  * and, when the console has lost the server, that none can ring (v1.12.61).
  *
  * Opening one answers it and takes the admin to it; Acknowledge answers it in
  * place. It also says when the alarm cannot be heard — the browser holds sound
  * back until someone clicks the page — and offers desktop alerts for when the
  * console is behind another window. */
-export default function AlarmBanner({ onOpen }) {
-  const { alarms, acknowledge, raises, dismissRaise, silent, refresh } = useLiveFeed();
+export default function AlarmBanner({ onOpen, onOpenRequest }) {
+  const {
+    alarms, acknowledge, raises, dismissRaise, asks, dismissAsk, silent, refresh,
+  } = useLiveFeed();
   const { console: access } = useConsole() ?? {};
   const sounding = soundCategories(access ?? consoleOf(null));
   const alarm = useAlarmSettings();
@@ -70,13 +75,15 @@ export default function AlarmBanner({ onOpen }) {
   useTitleFlash(alarms.length);
 
   // Keep "n min ago" honest while the banner is up.
+  const timed = alarms.length + asks.length;
   useEffect(() => {
-    if (!alarms.length) return undefined;
+    if (!timed) return undefined;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 20_000);
     return () => clearInterval(timer);
-  }, [alarms.length]);
+  }, [timed]);
 
-  if (!alarms.length && !raises.length && !silent) return null;
+  if (!alarms.length && !raises.length && !asks.length && !silent) return null;
 
   const many = alarms.length > 1;
 
@@ -101,11 +108,26 @@ export default function AlarmBanner({ onOpen }) {
           </div>
         </div>
       )}
+      {asks.map((r) => (
+        <div className="rpl-alarm is-request" key={alarmKey(r)}>
+          <span className="rpl-alarm-plate"><Icon name="escalate" /></span>
+          <div className="rpl-alarm-text">
+            <p className="rpl-alarm-eyebrow">{t('Alarm escalation requested')}</p>
+            <p className="rpl-alarm-title">{t('{level}: {fire}', { level: alarmLabel(r.requested_alarm_level), fire: fireName(r.area_designation) })}</p>
+            <p className="rpl-alarm-body">
+              {[senderOf(r), r.requested_by_organization_name].filter(Boolean).join(' · ')} ·{' '}
+              <span title={new Date(r.created_at).toLocaleString()}>
+                {clock(r.created_at)}, {ago(r.created_at, now)}
+              </span>
+            </p>
+          </div>
+          <button type="button" className="rpl-text-button" onClick={() => dismissAsk(alarmKey(r))}>{t('Dismiss')}</button>
+          <button type="button" className="rpl-button rpl-button--primary" onClick={() => onOpenRequest(alarmKey(r))}>{t('Open request')}</button>
+        </div>
+      ))}
       {raises.map((inc) => (
         <div className="rpl-alarm is-raise" key={`raise-${inc.id}`}>
-          <span className="rpl-alarm-plate" aria-hidden="true">
-            <img src="/icons/volume.svg" alt="" width="20" height="20" />
-          </span>
+          <span className="rpl-alarm-plate"><Icon name="volume" /></span>
           <div className="rpl-alarm-text">
             <p className="rpl-alarm-eyebrow">{t('Alarm raised')}</p>
             <p className="rpl-alarm-title">{t('{level}: {fire}', { level: alarmLabel(inc.alarm_level), fire: fireName(inc.designation) })}</p>
@@ -130,9 +152,7 @@ export default function AlarmBanner({ onOpen }) {
         const heard = categoriesOf(inc).filter((c) => sounding.includes(c)).map((c) => CATEGORY_LABEL[c]).join(' · ') || kind;
         return (
           <div className="rpl-alarm" key={inc.id}>
-            <span className="rpl-alarm-plate" aria-hidden="true">
-              <img src="/icons/fire.svg" alt="" width="20" height="20" />
-            </span>
+            <span className="rpl-alarm-plate"><Icon name="fire" /></span>
             <div className="rpl-alarm-text">
               <p className="rpl-alarm-eyebrow">{t('New incident ·')}{' '}{heard}{' '}{t('sound playing')}</p>
               <p className="rpl-alarm-title">{kind}{' '}{t('reported —')}{' '}{fireName(inc.designation)}</p>
@@ -150,7 +170,7 @@ export default function AlarmBanner({ onOpen }) {
         );
       })}
 
-      {(alarms.length > 0 || raises.length > 0) && (!canSound || alarm.permission === 'default') && (
+      {(timed > 0 || raises.length > 0) && (!canSound || alarm.permission === 'default') && (
         <div className="rpl-alarms-hints">
           {!canSound && (
             <p>{t('The browser is blocking the alarm sound. Click anywhere to let it ring.')}</p>

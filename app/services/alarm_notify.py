@@ -3,8 +3,9 @@
 22 Nov 2026: the app said "Everyone on this fire sees it now" and only whoever
 had asked was told. Answered "Staff loud, residents quiet":
 
-- the crews on the fire and the coordinators of its agencies: with the fire
-  alarm's sound;
+- the crews on the fire and the coordinators of its agencies: aloud, "Fire
+  escalated" in their language since v1.12.62 (the fire alarm on an app before
+  v2.0.6);
 - the residents who reported it, or were alerted to it: without a sound;
 - Admins hear it in the console, which watches the live feed
   (admin-web/src/live/LiveFeed.jsx); they have no phone to push to.
@@ -24,7 +25,7 @@ from uuid import UUID
 
 from app.core.logging import get_logger
 from app.db.session import Database
-from app.integrations.fcm import PushService, token_versions
+from app.integrations.fcm import PushService, staff_voice, token_versions
 from app.schemas.alarm import alarm_label
 from app.services import citizen_copy, staff_copy
 from app.services.access import FIRE_AGENCIES
@@ -128,7 +129,7 @@ async def _send(
                 title=title,
                 body=body,
                 data=data,
-                sound="fire" if loud else None,
+                sound=staff_voice("alarm_raised", language) if loud else None,
                 silent=not loud,
                 tag=tag,
                 versions=token_versions(batch),

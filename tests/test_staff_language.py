@@ -225,7 +225,11 @@ async def test_an_alarm_request_reaches_bfp_in_their_language(sent: Any) -> None
         "Humiling si Juan Dela Cruz (Hercules) ng 2nd alarm para sa sunog malapit sa "
         "F. Victor Street."
     )
-    assert {s["sound"] for s in push.sent} == {"fire"}, "still the alarm, in both"
+    # v1.12.62: "Fire escalation request", each in their language too.
+    assert {s["tokens"][0]: s["sound"] for s in push.sent} == {
+        f"tok-{english}": "alarm_request_en",
+        f"tok-{tagalog}": "alarm_request_tl",
+    }
 
 
 @pytest.mark.parametrize(

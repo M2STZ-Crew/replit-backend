@@ -1221,6 +1221,8 @@ export const TAGALOG = {
   'Everyone sees the fire’s alarm level again.': 'Makikita ulit ng lahat ang antas ng alarma ng sunog.',
   'Only on an acknowledged fire routed to your organization.': 'Sa sunog lang na acknowledged at naka-route sa organisasyon mo.',
   'This declares the fire under control: everyone, citizens too, will see it.': 'Idedeklara nitong under control ang sunog: makikita ito ng lahat, pati ng mga mamamayan.',
+  'Alarm escalation requested': 'May hiling na itaas ang alarma',
+  'Open request': 'Buksan ang request',
   'Alarm raised': 'Itinaas ang alarma',
   'Alarm raised: {level}': 'Itinaas ang alarma: {level}',
   '{level}: {fire}': '{level}: {fire}',

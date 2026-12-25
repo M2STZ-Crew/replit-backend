@@ -7,6 +7,46 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.62 — 25 December 2026 — Escalation requests, raised alarms and fire codes are said aloud
+
+Server and Admin console. No migration. Goes with app v2.0.6; a phone on an
+older app keeps the fire alarm for all three. From 25 December 2026: "put the
+sounds", six recordings, each in English and in Filipino. All three rang as a
+new fire before.
+
+**Which one plays when, in each person's language**
+
+- **"Fire escalation request"**: the phones of BFP's coordinators when someone
+  on a fire asks BFP for a higher alarm, and, new, the console of BFP's Admins.
+- **"Fire escalated"**: the phones of the crews and coordinators on a fire when
+  BFP raises its alarm, whoever asked when BFP approves, and the console of the
+  Admins on that fire.
+- **"Fire code"**: phones, for the codes that ask for help: FC-6 water, FC-7
+  more units, FC-8 casualty.
+- Unchanged: FC-1 to FC-5 only vibrate, a declined request keeps the fire alarm,
+  and citizens feel a raised alarm without a sound.
+
+**Admin console**
+
+- **A new escalation request is on top of every page** for whoever sets the
+  alarm level: the level, the fire and who asked, with Open request. Only the
+  number in the menu changed before. It stays until it is opened, dismissed or
+  answered by anyone, and a desktop alert says it when the tab is out of sight.
+  After a reload, one of the last half hour that nobody answered here is told
+  again, like a new incident.
+- The voices wait their turn: never over each other, nor over a ringing fire.
+  They follow the volume and mute of their category in Settings, and a voice
+  that won't load is that category's alarm.
+
+**Server**
+
+- `send_to_tokens` picks the sound for each phone: the voices need the channels
+  app v2.0.6 makes (`STAFF_VOICES_SINCE`).
+
+`npm test` in `admin-web` checks the voices.
+
+---
+
 ## v1.12.61 — 25 December 2026 — The console stays signed in past the hour; a hydrant has a name in the CIAR
 
 Server and Admin console. No migration. Every app version keeps working. Found

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { CATEGORY_LABEL, categoriesOf } from './cues.js';
 import { t } from '../i18n/i18n.jsx';
 import { fireName } from '../lib/place.js';
+import { alarmKey } from '../lib/requests.js';
 import { alarmLabel } from '../lib/status.js';
 
 /// The repeating incident alarm (Admin Console).
@@ -23,8 +24,10 @@ import { alarmLabel } from '../lib/status.js';
 /// would ring for every open incident at once.
 export const CATCH_UP_MS = 30 * 60 * 1000;
 
-/// A desktop alert's click asks the console to open this incident.
+/// A desktop alert's click asks the console to open this incident, or this
+/// request (its key on the Requests page).
 export const OPEN_INCIDENT_EVENT = 'replit:open-incident';
+export const OPEN_REQUEST_EVENT = 'replit:open-request';
 
 const KEY = 'replit.alarm.v1';
 const ACK_KEY = 'replit.ack.v1';
@@ -98,8 +101,7 @@ export function recordAcknowledged(ids) {
   acks = { ...acks };
   for (const id of ids) {
     acks[id] = at;
-    shown.get(id)?.close();
-    shown.delete(id);
+    closeDesktop(id);
   }
   try {
     localStorage.setItem(ACK_KEY, JSON.stringify(acks));
@@ -199,6 +201,40 @@ export function notifyDesktopRaised(incidents) {
       /* some browsers only allow notifications from a service worker */
     }
   }
+}
+
+/// A desktop alert that someone at a fire asks BFP for a higher alarm
+/// (v1.12.62), only while the console is out of sight. It stays until it is
+/// clicked, closed or answered (closeDesktop).
+export function notifyDesktopRequested(requests) {
+  if (!settings.desktop || desktopPermission() !== 'granted') return;
+  if (typeof document !== 'undefined' && !document.hidden) return;
+  for (const r of requests) {
+    const key = alarmKey(r);
+    try {
+      const n = new Notification(t('Alarm escalation requested'), {
+        body: t('{level}: {fire}', { level: alarmLabel(r.requested_alarm_level), fire: fireName(r.area_designation) }),
+        tag: key,
+        renotify: true,
+        requireInteraction: true,
+        icon: '/assets/logo-mark.png',
+      });
+      n.onclick = () => {
+        window.focus();
+        window.dispatchEvent(new CustomEvent(OPEN_REQUEST_EVENT, { detail: key }));
+        n.close();
+      };
+      shown.set(key, n);
+    } catch {
+      /* some browsers only allow notifications from a service worker */
+    }
+  }
+}
+
+/// Takes a desktop alert away: its incident or request is answered.
+export function closeDesktop(key) {
+  shown.get(key)?.close();
+  shown.delete(key);
 }
 
 /// Whether the browser will let the alarm make a sound yet: until someone has
