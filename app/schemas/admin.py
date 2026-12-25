@@ -61,14 +61,14 @@ class VerificationApproveRequest(BaseModel):
 
 
 class VerificationReviewRequest(BaseModel):
-    """Why a verification was rejected. The resident reads the notes in the app."""
+    """Why a verification was rejected. The citizen reads the notes in the app."""
 
     notes: str | None = Field(default=None, max_length=1000)
     philsys_result: Literal["deactivated", "unreadable"] | None = Field(
         default=None,
         description=(
             "What PhilSys Check said, if that is why. PSA asks relying parties to "
-            "record a failed check, in case the resident reports non-acceptance."
+            "record a failed check, in case the citizen reports non-acceptance."
         ),
     )
 

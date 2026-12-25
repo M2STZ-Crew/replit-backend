@@ -48,7 +48,7 @@ class NotificationRespondRequest(BaseModel):
     response: Literal["report", "ignore", "safe", "need_help", "not_in_area"] = Field(
         description=(
             "'report' to confirm a fire nearby; 'ignore' to dismiss future alerts; "
-            "'safe', 'need_help' or 'not_in_area' to answer the roll call (residents "
+            "'safe', 'need_help' or 'not_in_area' to answer the roll call (citizens "
             "the alert reached, while it is live)."
         ),
     )

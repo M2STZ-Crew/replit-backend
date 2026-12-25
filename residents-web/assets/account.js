@@ -1,4 +1,4 @@
-// RepLiT's residents' site (v1.12.35): delete an account, or restore it within
+// RepLiT's citizens' site (v1.12.35): delete an account, or restore it within
 // its 30 days, without the app. The server checks the email and password each
 // time (POST /auth/delete, /auth/restore); nothing is kept in this browser but
 // the language chosen.
@@ -11,8 +11,8 @@
 
   var TEXT = {
     en: {
-      brandSub: 'For residents of Metro Manila',
-      kicker: 'For residents',
+      brandSub: 'For citizens of Metro Manila',
+      kicker: 'For citizens',
       title: 'Delete your RepLiT account',
       lede: 'Your account is frozen for 30 days first. In those 30 days you can still restore it; after them it is deleted for good.',
       whatHappens: 'What happens',
@@ -48,12 +48,12 @@
       unavailable: 'Deleting or restoring an account is not available just now. Try again later.',
       offline: 'Could not reach RepLiT. Check your internet connection and try again. It can take up to a minute to wake.',
       generic: 'Something went wrong. Try again in a minute.',
-      home: 'RepLiT for residents',
+      home: 'RepLiT for citizens',
       privacyLink: 'Privacy policy'
     },
     tl: {
-      brandSub: 'Para sa mga residente ng Metro Manila',
-      kicker: 'Para sa mga residente',
+      brandSub: 'Para sa mga mamamayan ng Metro Manila',
+      kicker: 'Para sa mga mamamayan',
       title: 'Burahin ang RepLiT account mo',
       lede: 'Ifi-freeze muna ang account mo nang 30 araw. Sa loob ng 30 araw na iyon, puwede mo pa itong ibalik; pagkatapos noon, buburahin na ito nang tuluyan.',
       whatHappens: 'Ano ang mangyayari',
@@ -89,7 +89,7 @@
       unavailable: 'Hindi pa puwedeng magbura o magbalik ng account ngayon. Subukan ulit mamaya.',
       offline: 'Hindi maabot ang RepLiT. Tingnan ang internet connection mo at subukan ulit. Puwedeng umabot ng isang minuto bago ito magising.',
       generic: 'May nagkaproblema. Subukan ulit pagkalipas ng isang minuto.',
-      home: 'RepLiT para sa mga residente',
+      home: 'RepLiT para sa mga mamamayan',
       privacyLink: 'Privacy policy'
     }
   };

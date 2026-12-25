@@ -422,7 +422,7 @@ async def give(
     moment = now or datetime.now(UTC)
     if len(reason.strip()) < 3:
         raise BadRequestError(
-            "Say what staff found. The resident reads it.", error_code="reason_required"
+            "Say what staff found. The citizen reads it.", error_code="reason_required"
         )
     reporter = await db.fetchrow(
         """
@@ -441,7 +441,7 @@ async def give(
         raise BadRequestError("This report's account no longer exists.", error_code="reporter_gone")
     if reporter["role"] != "general_user":
         raise BadRequestError(
-            "Only a resident's report can be marked as a prank.",
+            "Only a citizen's report can be marked as a prank.",
             error_code="not_a_resident_report",
         )
     marked = await db.fetchval(

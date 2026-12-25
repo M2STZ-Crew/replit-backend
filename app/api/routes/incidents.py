@@ -795,7 +795,7 @@ async def _strike_first_report(
     serious: bool,
     source: str,
 ) -> report_strikes.Strike | None:
-    """A prank: a strike on the first resident's report of this incident.
+    """A prank: a strike on the first citizen's report of this incident.
 
     In a savepoint: the reject or decline stands even if the strike cannot be
     given (a report two Areas share, already marked; or a fault). ``source``
@@ -943,8 +943,8 @@ async def decline_incident(
     burning (409 ``fire_confirmed`` after). One transaction: the status, the
     decline report, every unit's dispatch completed (their location sharing
     stops), and the audit row with the report's words. Every organisation that
-    saw the incident reads it; the residents who reported hear "No emergency
-    found". A prank gives the first resident's report a strike, as a
+    saw the incident reads it; the citizens who reported hear "No emergency
+    found". A prank gives the first citizen's report a strike, as a
     Coordinator's reject does. No Post-Incident Report and no CIAR follow.
     """
     text = " ".join(narrative.split())
@@ -1771,13 +1771,13 @@ async def list_responder_locations(
     summary="The safety roll call and fire-out votes",
 )
 async def get_roll_call(incident_id: UUID, user: StaffUser, db: DatabaseDep) -> RollCall:
-    """What residents within 100 m said (v1.12.55; Figma C11c, C11d).
+    """What citizens within 100 m said (v1.12.55; Figma C11c, C11d).
 
     Anyone who can see the incident reads the counts and the fire-out votes.
     Who asked for help, where and their number are for the team going to the
     fire: its Coordinator and units (answered "Coordinator and units on
     scene"). An Admin reads the count, never the person (v1.12.57; Figma
-    ADM-26p). A resident who asked and then said something else of themselves
+    ADM-26p). A citizen who asked and then said something else of themselves
     is no longer listed.
     """
     await _load_status(db, incident_id, user)
@@ -1812,7 +1812,7 @@ async def get_roll_call(incident_id: UUID, user: StaffUser, db: DatabaseDep) -> 
         rows = await db.fetch(
             """
             select h.user_id,
-                   coalesce(nullif(trim(u.full_name), ''), 'A resident') as name,
+                   coalesce(nullif(trim(u.full_name), ''), 'A citizen') as name,
                    coalesce(nullif(trim(u.phone), ''), nullif(trim(u.mobile), '')) as phone,
                    h.lat, h.lng, h.accuracy_m, h.raised_at
             from public.help_requests h

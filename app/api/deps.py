@@ -226,10 +226,10 @@ def phone_gate_applies(user: AuthenticatedUser) -> bool:
 
 
 def email_gate_applies(user: AuthenticatedUser) -> bool:
-    """True when this resident must confirm their email before using the app
+    """True when this citizen must confirm their email before using the app
     (v1.12.38: "Later" let an address nobody owns keep a working account).
 
-    Residents only, as with the phone: staff accounts are made by an Admin.
+    Citizens only, as with the phone: staff accounts are made by an Admin.
     Shared by the HTTP dependency and the WebSocket handshake.
     """
     return (

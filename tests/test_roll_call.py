@@ -277,13 +277,13 @@ async def test_a_failed_push_does_not_lose_the_call_for_help(
 # --------------------------------------------------------------------------- #
 def test_the_push_says_who_asked_and_what_to_do() -> None:
     title, body = staff_copy.help_requested("en", "Near F. Victor Street", going=True)
-    assert title == "A resident needs help"
+    assert title == "A citizen needs help"
     assert "within 100 m of the fire near F. Victor Street" in body
     assert body.endswith("Open it to see where they are.")
     _, before = staff_copy.help_requested("en", "Near F. Victor Street", going=False)
     assert before.endswith("Tap I am going to see where they are.")
     title, body = staff_copy.help_requested("tl", "Near F. Victor Street", going=True)
-    assert title == "May residenteng humihingi ng tulong"
+    assert title == "May mamamayang humihingi ng tulong"
     assert "sunog malapit sa F. Victor Street" in body
     _, before = staff_copy.help_requested("tl", None, going=False)
     assert "I-tap ang I am going" in before

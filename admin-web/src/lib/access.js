@@ -1,4 +1,5 @@
 import { currentLanguage, t } from '../i18n/i18n.jsx';
+import { OFF_FEED } from './status.js';
 /* What this Admin may do in the console (ARBAC; PRD v13/v14 §4.6; REPLIT
  * (MAIN) 10 · A00 "Four permission variants").
  *
@@ -95,10 +96,12 @@ export function acknowledgedByUs(access, incident) {
 /// The "Your org" chip of an incident row (A21, A22): routed and still to
 /// acknowledge, routed and acknowledged, or someone else's (view only). The
 /// first says "To acknowledge" since v1.12.50: the filter's and the
-/// Dashboard card's rule, even where another organisation acknowledged.
+/// Dashboard card's rule, even where another organisation acknowledged. Once
+/// an incident is over there is nothing left to do: it says so (v1.12.59).
 export function yourOrg(access, incident) {
   if (!actsOn(access, incident)) return { key: 'view', label: t('View only'), tone: 'neutral' };
   if (acknowledgedByUs(access, incident)) return { key: 'acknowledged', label: t('Acknowledged'), tone: 'ok' };
+  if (OFF_FEED.includes(incident?.status)) return { key: 'passed', label: t('Not acknowledged'), tone: 'neutral' };
   return { key: 'routed', label: t('To acknowledge'), tone: 'accent' };
 }
 

@@ -86,7 +86,7 @@ export default function FireCodesPanel({ d, declares = true, onPressed }) {
         eyebrow={pressing ? pressing.code_number : ''}
         title={pressing ? t('Press {name} on {fire}?', { name: pressing.name, fire: fireAt(d.designation) }) : ''}
         description={pressing?.code_number === DECLARES
-          ? t('This declares the fire under control: everyone, residents too, will see it. Its crews and coordinators are told quietly.')
+          ? t('This declares the fire under control: everyone, citizens too, will see it. Its crews and coordinators are told quietly.')
           : pressing && ASKS.includes(pressing.code_number)
             ? t('It goes on the incident’s timeline everywhere, and the people it asks for are alerted with the fire alarm.')
             : t('It goes on the incident’s timeline everywhere, and its crews and coordinators are told quietly.')}

@@ -112,7 +112,7 @@ async def _alert_everyone(
     db: Database, area_id: UUID, level: str, raised_by: UUID, answered: list[UUID]
 ) -> None:
     """A raise reaches every screen on the fire, and alerts (v1.12.49: "Staff
-    loud, residents quiet"; app/services/alarm_notify.py). [answered] asked
+    loud, citizens quiet"; app/services/alarm_notify.py). [answered] asked
     for it and get BFP's answer instead. Best-effort: the level stands."""
     try:
         detail = await build_incident_detail(db, area_id)

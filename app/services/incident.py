@@ -84,6 +84,18 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
 }
 
 
+def status_for_citizen_app(status: str | None) -> str | None:
+    """The status an app is told where a citizen follows a report (v1.12.59).
+
+    'declined' (a unit found no fire, v1.12.56) goes out as 'rejected', an
+    ending every version of the app knows. Up to 2.0.2 the app took a status it
+    did not know for a report still waiting to be accepted: SOS led back to it
+    for twelve hours, and no new report could be sent. ``declined_at`` beside it
+    says which of the two endings it was, for the versions that know both.
+    """
+    return "rejected" if status == "declined" else status
+
+
 def _status_exclusion_sql(statuses: tuple[str, ...], alias: str) -> str:
     """Render ``[alias.]status not in (...)`` for a tuple of area_status values."""
     prefix = f"{alias}." if alias else ""

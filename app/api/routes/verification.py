@@ -568,7 +568,7 @@ async def confirm_email_verification(
     says what to do next, never an error in JSON. Opening it again says
     confirmed again and changes nothing. Every page has an Open RepLiT button
     back to the app (12 Nov 2026), where the waiting sheet sees the address
-    confirmed, or the resident sends a new link.
+    confirmed, or the citizen sends a new link.
     """
     settings = get_settings()
     back = ("Open RepLiT", open_app_href(request.headers.get("user-agent")))

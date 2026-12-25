@@ -87,7 +87,7 @@ function timelineOf(d, evidence, rollCall) {
   const votes = rollCall?.fire_out_votes ?? 0;
   push(
     votes > 0 && rollCall.fire_out_last_at,
-    t('Residents say the fire looks out'),
+    t('Citizens say the fire looks out'),
     votes === 1
       ? t('{count} vote within 100 m in {minutes} minutes — the Coordinator decides', { count: votes, minutes: rollCall.fire_out_window_minutes })
       : t('{count} votes within 100 m in {minutes} minutes — the Coordinator decides', { count: votes, minutes: rollCall.fire_out_window_minutes }),
@@ -245,8 +245,8 @@ function RollCall({ counts }) {
           <div className="rpl-alert-text">
             <p className="rpl-alert-title">
               {counts.need_help === 1
-                ? t('{count} resident needs help', { count: counts.need_help })
-                : t('{count} residents need help', { count: counts.need_help })}
+                ? t('{count} citizen needs help', { count: counts.need_help })
+                : t('{count} citizens need help', { count: counts.need_help })}
             </p>
             <p className="rpl-alert-body">{t('Their details go only to the responding Coordinator and units. You see the count, not the person.')}</p>
           </div>
@@ -370,7 +370,7 @@ export default function IncidentDetail({
 
   async function confirmMark() {
     const reason = markReason.trim();
-    if (reason.length < 3) throw new Error(t('Say what staff found. The resident reads it.'));
+    if (reason.length < 3) throw new Error(t('Say what staff found. The citizen reads it.'));
     await api.markPrank(marking.id, reason, markSerious);
     setMarking(null);
     onEvidenceChanged?.();
@@ -533,8 +533,8 @@ export default function IncidentDetail({
                     ? (
                       <ZoomablePhoto
                         src={r.photo_url}
-                        alt={t('the scene reported by {name}', { name: r.reporter_name || t('a resident') })}
-                        caption={`${r.reporter_name || t('A resident')} · ${clock(r.created_at)} · ${fireName(d.designation)}`}
+                        alt={t('the scene reported by {name}', { name: r.reporter_name || t('a citizen') })}
+                        caption={`${r.reporter_name || t('A citizen')} · ${clock(r.created_at)} · ${fireName(d.designation)}`}
                         imageClassName="rpl-evidence-photo"
                       />
                     )
@@ -596,7 +596,7 @@ export default function IncidentDetail({
       <ConfirmDialog
         open={Boolean(marking)}
         eyebrow={t('Prank or malicious report')}
-        title={t('Mark {name}’s report as a prank?', { name: marking?.reporter_name || t('the resident') })}
+        title={t('Mark {name}’s report as a prank?', { name: marking?.reporter_name || t('the citizen') })}
         description={t('Only for a report made up or sent to cause trouble, never an honest mistake. This would be their {step}. Calling 911 and fire alerts are never blocked.', {
           step: stepText(nextStep(marking?.reporter_strikes, markSerious)),
         })}
@@ -610,7 +610,7 @@ export default function IncidentDetail({
             <label className="rpl-field">
               <span className="rpl-field-label">{t('What did staff find?')}</span>
               <textarea value={markReason} onChange={(e) => setMarkReason(e.target.value)} maxLength={500} rows={3} placeholder={t('e.g. The photo was copied from the internet, and no fire was found.')} />
-              <span className="rpl-field-help">{t('The resident reads this in the app. It is also kept with the strike.')}</span>
+              <span className="rpl-field-help">{t('The citizen reads this in the app. It is also kept with the strike.')}</span>
             </label>
             <label className="rpl-check">
               <input type="checkbox" checked={markSerious} onChange={(e) => setMarkSerious(e.target.checked)} />

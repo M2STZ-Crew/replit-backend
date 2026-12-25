@@ -1,7 +1,7 @@
-"""Prank-report strikes: a resident's standing and appeals, and the console's
+"""Prank-report strikes: a citizen's standing and appeals, and the console's
 review (v1.12.41; the ladder and its reasons are app/services/report_strikes.py).
 
-Residents: GET /report-strikes/me, POST /report-strikes/me/{id}/appeal and
+Citizens: GET /report-strikes/me, POST /report-strikes/me/{id}/appeal and
 /lesson. A coordinator gives the everyday strike while rejecting a fire
 (POST /incidents/{id}/reject with ``prank``); the central hub's Admins mark any
 other report, check 3rd and 4th steps, and decide appeals here.
@@ -64,7 +64,7 @@ def _item(item: dict[str, object], reviewer: AuthenticatedUser) -> StrikeReviewI
 @router.get(
     "/me",
     response_model=ReportingStanding,
-    summary="Can I send reports, and if not, until when (residents)",
+    summary="Can I send reports, and if not, until when (citizens)",
 )
 async def my_standing(user: CurrentUser, db: DatabaseDep) -> ReportingStanding:
     standing = await strikes.standing_of(db, user)
@@ -83,7 +83,7 @@ async def my_standing(user: CurrentUser, db: DatabaseDep) -> ReportingStanding:
 @router.post(
     "/me/{strike_id}/appeal",
     response_model=StrikeView,
-    summary="Appeal one of my strikes (residents)",
+    summary="Appeal one of my strikes (citizens)",
 )
 async def appeal_my_strike(
     strike_id: UUID,
@@ -106,7 +106,7 @@ async def appeal_my_strike(
 @router.post(
     "/me/{strike_id}/lesson",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="I read the lesson on what a false alarm costs (residents)",
+    summary="I read the lesson on what a false alarm costs (citizens)",
 )
 async def my_lesson_read(strike_id: UUID, user: CurrentUser, db: DatabaseDep) -> Response:
     if not await strikes.lesson_seen(db, strike_id=strike_id, user=user):
@@ -221,7 +221,7 @@ async def decline_strike(
 @router.post(
     "/{strike_id}/appeal-decision",
     response_model=StrikeReviewItem,
-    summary="Uphold or overturn a resident's appeal (console)",
+    summary="Uphold or overturn a citizen's appeal (console)",
 )
 async def decide_appeal(
     strike_id: UUID,

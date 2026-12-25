@@ -30,7 +30,7 @@ from app.services.alarm_status import under_control_at_sql
 from app.services.clustering import cluster_report
 from app.services.exif import extract_gps, validate_image
 from app.services.geo import haversine_m
-from app.services.incident import active_area_sql
+from app.services.incident import active_area_sql, status_for_citizen_app
 from app.services.incident_notify import notify_staff_new_incident
 from app.services.map_feed import publish_area_change
 from app.workers.neighborhood import notify_area_neighbors
@@ -354,6 +354,7 @@ async def list_my_reports(
                a.id as area_id,
                a.designation as area_designation,
                a.status::text as area_status,
+               a.declined_at as area_declined_at,
                a.confidence_band::text as area_confidence_band,
                a.alarm_level::text as area_alarm_level,
                {under_control_at_sql("a")} as area_under_control_at
@@ -391,7 +392,8 @@ async def list_my_reports(
                 created_at=r["created_at"],
                 area_id=r["area_id"],
                 area_designation=r["area_designation"],
-                area_status=r["area_status"],
+                area_status=status_for_citizen_app(r["area_status"]),
+                area_declined_at=r.get("area_declined_at"),
                 area_confidence_band=r["area_confidence_band"],
                 area_alarm_level=r.get("area_alarm_level"),
                 area_under_control_at=r.get("area_under_control_at"),

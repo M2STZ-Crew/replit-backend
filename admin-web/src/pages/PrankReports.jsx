@@ -38,7 +38,7 @@ const VIEWS = [
   { key: 'all', get label() { return t('All strikes'); } },
 ];
 
-const nameOf = (s) => s.resident_name || t('Unnamed resident');
+const nameOf = (s) => s.resident_name || t('Unnamed citizen');
 
 /* Each action: its dialog, what the resident is told, and whether a note is required. */
 const ACTIONS = {
@@ -50,17 +50,17 @@ const ACTIONS = {
     noteRequired: false,
     destructive: true,
     run: (s, note) => api.confirmStrike(s.id, note),
-    get done() { return t('Strike confirmed. The resident was told.'); },
+    get done() { return t('Strike confirmed. The citizen was told.'); },
   },
   decline: {
     get label() { return t('Decline'); },
     title: (s) => t('Decline {name}’s strike?', { name: nameOf(s) }),
-    description: () => t('The strike is removed and its 24-hour pause ends. The resident is told it was removed.'),
+    description: () => t('The strike is removed and its 24-hour pause ends. The citizen is told it was removed.'),
     get noteLabel() { return t('Why (for the record)'); },
     noteRequired: true,
     destructive: false,
     run: (s, note) => api.declineStrike(s.id, note),
-    get done() { return t('Strike declined and removed. The resident was told.'); },
+    get done() { return t('Strike declined and removed. The citizen was told.'); },
   },
   overturned: {
     get label() { return t('Overturn'); },
@@ -80,7 +80,7 @@ const ACTIONS = {
     noteRequired: true,
     destructive: true,
     run: (s, note) => api.decideStrikeAppeal(s.id, 'upheld', note),
-    get done() { return t('Appeal not accepted. The resident was told.'); },
+    get done() { return t('Appeal not accepted. The citizen was told.'); },
   },
 };
 
@@ -142,7 +142,7 @@ export default function PrankReports() {
 
   const empty = {
     to_check: t('A 3rd or 4th strike waits here for a second staff member, who is never the one who gave it.'),
-    appeals: t('A resident’s appeal of a strike waits here. Whoever gave the strike can’t decide it.'),
+    appeals: t('A citizen’s appeal of a strike waits here. Whoever gave the strike can’t decide it.'),
     all: t('Strikes appear here once a report is marked a prank. Each is deleted 12 months after it took effect.'),
   }[view];
 

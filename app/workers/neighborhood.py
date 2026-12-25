@@ -7,9 +7,10 @@ corroboration"; PRD v13/v14 §4.2 had 150 m, and 300 m before it dragged in too
 many unrelated households in dense Pasay) and was reported within the last
 NEIGHBORHOOD_LOCATION_MAX_AGE_MINUTES (30): a location the phone sent hours ago is
 where they were, not where they are (5 Nov 2026, issue list 2.2) — excluding the area's reporters,
-users who already responded (Report/Ignore), users at the 10-alert cap, and anyone
-alerted in the last 60 s — and records per-(area, user) state. Stops automatically
-once an incident is resolved or rejected (only active areas are processed).
+users who already responded (Report/Ignore), users at the 10-alert cap, anyone
+alerted in the last 60 s, and the teams at work on the fire (v1.12.59) — and
+records per-(area, user) state. Stops automatically once an incident is resolved
+or rejected (only active areas are processed).
 """
 
 from __future__ import annotations
@@ -38,6 +39,29 @@ NEIGHBORHOOD_RADIUS_M = 100
 _MAX_ALERTS = 10
 
 _scheduler: AsyncIOScheduler | None = None
+
+
+def _at_work_on_it_sql(area: str, user: str) -> str:
+    """SQL predicate: ``user`` is on the fire ``area`` for work — sent or gone to
+    it, or staff of a team that acknowledged it or has a unit there.
+
+    25 Dec 2026: a crew parked at the fire was asked "Is there a fire near you?"
+    ten times, with the alert's sound. A withdrawn unit counts as a neighbour
+    again, and so does the staff of a team that has nothing to do with it.
+    """
+    return f"""
+        (exists (
+            select 1 from public.dispatch_logs d
+             where d.area_id = {area} and d.responder_id = {user}.id
+               and d.status <> 'withdrawn')
+         or ({user}.role::text <> 'general_user' and exists (
+            select 1 from public.dispatch_logs d
+             where d.area_id = {area} and d.organization_id = {user}.primary_org_id
+               and d.status <> 'withdrawn'
+            union all
+            select 1 from public.area_acceptances x
+             where x.area_id = {area} and x.organization_id = {user}.primary_org_id)))
+    """
 
 
 async def notify_area_neighbors(
@@ -74,6 +98,7 @@ async def notify_area_neighbors(
               join public.reports r on r.id = ar.report_id
               where ar.area_id = $1 and r.reporter_id is not null
           )
+          and not {_at_work_on_it_sql("$1", "u")}
           and not exists (
               select 1 from public.neighborhood_notifications nn
               where nn.area_id = $1 and nn.user_id = u.id

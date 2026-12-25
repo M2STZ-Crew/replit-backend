@@ -288,7 +288,7 @@ if (import.meta.env.DEV) {
       { id: id(720), at: night('22:31:05'), by_name: 'Example Admin', by_role: 'admin', organization: 'Example Fire Volunteers', field: 'fire_type', label: 'Fire type', was: 'Structural — Residential', now: 'Structural — Commercial', reason: 'Fictional example: the captain confirmed the ground floor is a store, not a home.' },
     ] : [],
     verifications: [
-      { id: id(600), user_id: id(60), email: 'resident@example.test', full_name: 'Example Resident', type: 'national_id', status: 'manual_review', provider: 'manual', submitted_at: at(130), id_image_url: placeholder('Example ID card'), selfie_image_url: placeholder('Example selfie'), qr_image_url: placeholder('Example QR code'), qr_download_url: placeholder('Example QR code') },
+      { id: id(600), user_id: id(60), email: 'citizen@example.test', full_name: 'Example Citizen', type: 'national_id', status: 'manual_review', provider: 'manual', submitted_at: at(130), id_image_url: placeholder('Example ID card'), selfie_image_url: placeholder('Example selfie'), qr_image_url: placeholder('Example QR code'), qr_download_url: placeholder('Example QR code') },
     ],
     affiliates: [
       { id: id(400), organization_name: 'Example Rescue Brigade', agency_type: 'fire_volunteer', status: 'pending', contact_name: 'Example Contact', contact_email: 'brigade@example.test', contact_phone: '0900 000 0000', address: 'Sample Street corner Example Avenue', details: { roster: [{ full_name: 'Example Member' }, { full_name: 'Sample Member' }], equipment: [], sec_certificate_name: null }, created_at: at(600), updated_at: at(600) },
@@ -298,6 +298,11 @@ if (import.meta.env.DEV) {
       { id: id(800), actor_user_id: id(1), actor_role: 'admin', actor_agency: null, action: 'incident.accept', entity_type: 'area', entity_id: id(101), area_id: id(101), area_designation: 'Example Area 2.1', metadata: {}, created_at: at(12) },
       { id: id(802), actor_user_id: null, actor_role: null, actor_agency: null, action: 'area.merge', entity_type: 'area', entity_id: id(107), area_id: id(107), area_designation: 'Example Area 7', metadata: { merged_designation: 'Example Area 7.1' }, created_at: at(1600) },
       { id: id(803), actor_user_id: id(1), actor_role: 'admin', actor_agency: 'fire_volunteer', actor_name: 'Example Admin', actor_organization: 'Example Fire Volunteers', action: 'user.coordinator_updated', entity_type: 'user', entity_id: id(22), area_id: null, metadata: { coordinator: 'Example Captain', changed: ['title', 'mobile'] }, created_at: at(700) },
+      // About no incident: a map place, an ID, and what a clean-up wrote.
+      ...['map_layer.create', 'map_layer.delete', 'kyc.approve', 'kyc.reject', 'incidents.old_fires_made_practice'].map((action, i) => ({
+        id: id(810 + i), actor_user_id: id(1), actor_role: 'admin', actor_agency: 'fire_volunteer', actor_name: 'Example Admin', actor_organization: 'Example Fire Volunteers',
+        action, entity_type: action.startsWith('kyc') ? 'user_verification' : 'map_layer', entity_id: id(990 + i), area_id: null, area_designation: null, metadata: {}, created_at: at(60 * 30 + i),
+      })),
       ...[
         ['21:41:12', 'incident.verify', {}, {}],
         ['21:43:30', 'incident.en_route', {}, {}],
@@ -734,7 +739,7 @@ if (import.meta.env.DEV) {
       const area = [...fixtures.incidents, ...fixtures.past].find((i) => i.id === areaEvidence[1]);
       if (!area) return json([]);
       return json([
-        { id: id(900), reporter_id: id(61), reporter_name: 'Example Resident', photo_url: placeholder('Example scene photo'), device_lat: area.centroid_lat + 0.0002, device_lng: area.centroid_lng - 0.0001, has_exif: true, gps_discrepancy_flag: false, user_verified_percent: 60, selected_agencies: area.requested_agencies, notes: 'Fictional example: smoke from a second floor.', created_at: area.reported_at },
+        { id: id(900), reporter_id: id(61), reporter_name: 'Example Citizen', photo_url: placeholder('Example scene photo'), device_lat: area.centroid_lat + 0.0002, device_lng: area.centroid_lng - 0.0001, has_exif: true, gps_discrepancy_flag: false, user_verified_percent: 60, selected_agencies: area.requested_agencies, notes: 'Fictional example: smoke from a second floor.', created_at: area.reported_at },
         { id: id(901), reporter_id: id(62), reporter_name: 'Sample Neighbour', photo_url: null, device_lat: area.centroid_lat - 0.0001, device_lng: area.centroid_lng + 0.0002, has_exif: false, gps_discrepancy_flag: false, user_verified_percent: 10, selected_agencies: area.requested_agencies, notes: null, created_at: area.updated_at },
       ]);
     }

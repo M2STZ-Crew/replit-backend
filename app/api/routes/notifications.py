@@ -5,7 +5,7 @@ answer its roll call (PRD v14 §4.2, §4.11, §17; Figma CIT-10B-D). Recording a
 response stops further alerts for that (area, user): the worker in
 ``app.workers.neighborhood`` excludes recipients whose ``response`` is set.
 
-The roll call (I am safe, I need help, Not in the area) is for a resident the
+The roll call (I am safe, I need help, Not in the area) is for a citizen the
 alert reached, while the Area is live, and only ever from them saying so. An
 answer stands once given: a later Report or Ignore does not take it back, and
 only another roll-call answer replaces it. "I need help" keeps where the phone
@@ -76,7 +76,7 @@ def _may_answer_roll_call(state: Record) -> bool:
 async def _record_help(
     db: Database, payload: NotificationRespondRequest, user_id: UUID
 ) -> None:
-    """Keep where the resident is: the phone's own fix when it sent one, else
+    """Keep where the citizen is: the phone's own fix when it sent one, else
     the last location it sent if that is recent (the alert's own rule), else
     unknown. Asking again moves the pin and the time."""
     lat, lng, accuracy = payload.lat, payload.lng, payload.accuracy_m
@@ -219,7 +219,7 @@ async def respond_to_alert(
         if state["status"] in OFF_FEED_STATUSES:
             raise ConflictError("This fire is over, so there is nothing to answer.")
         if state["alerts_sent"] <= 0:
-            raise ForbiddenError("Only residents alerted about this fire can answer it.")
+            raise ForbiddenError("Only citizens alerted about this fire can answer it.")
 
     # response::text: comparing to the enum's literals would fail on a database
     # without the migrations that added them, and Report and Ignore must keep

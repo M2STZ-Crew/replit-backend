@@ -1,8 +1,8 @@
 """The safety roll call and "Fire looks out?" (v1.12.55).
 
-Residents the 100 m alert reached answer "Are you safe?" (Figma CIT-10B-D);
+Citizens the 100 m alert reached answer "Are you safe?" (Figma CIT-10B-D);
 the team going to the fire reads the counts and who asked for help (C11c,
-C11d). Once responders are on scene, residents within 100 m can say the fire
+C11d). Once responders are on scene, citizens within 100 m can say the fire
 looks out (CIT-22); the Captain still decides.
 """
 
@@ -20,7 +20,7 @@ FIRE_OUT_RADIUS_M = 100
 
 
 class HelpRequestItem(BaseModel):
-    """A resident near the fire who said "I need help"."""
+    """A citizen near the fire who said "I need help"."""
 
     user_id: UUID
     name: str
@@ -32,7 +32,7 @@ class HelpRequestItem(BaseModel):
 
 
 class RollCall(BaseModel):
-    """What residents near a fire said, for the staff who can see it."""
+    """What citizens near a fire said, for the staff who can see it."""
 
     safe: int = 0
     need_help: int = 0
@@ -51,7 +51,7 @@ class RollCall(BaseModel):
     help: list[HelpRequestItem] = Field(default_factory=list)
     fire_out_votes: int = Field(
         default=0,
-        description="Residents within 100 m who said the fire looks out in the window.",
+        description="Citizens within 100 m who said the fire looks out in the window.",
     )
     fire_out_window_minutes: int = FIRE_OUT_WINDOW_MINUTES
     fire_out_last_at: datetime | None = None
@@ -71,7 +71,7 @@ class FireOutVoteState(BaseModel):
     open: bool = Field(
         default=False,
         description=(
-            "Responders are on scene and the caller is a resident: the app offers "
+            "Responders are on scene and the caller is a citizen: the app offers "
             "the vote when its own location is within ``radius_m`` of the fire."
         ),
     )
