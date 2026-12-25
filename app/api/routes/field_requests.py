@@ -63,6 +63,7 @@ from app.services.incident_notify import (
 )
 from app.services.org_standing import not_frozen_sql
 from app.services.practice import recipients_sql, same_world_sql
+from app.services.water_names import hydrant_code_sql, hydrant_place_sql
 from app.services.water_status import CHECKED_SOURCES, checks_water, save_check, status_sql
 
 log = get_logger(__name__)
@@ -730,7 +731,7 @@ _NEAREST_WATER_SQL = f"""
     with area as (select centroid from public.areas where id = $1),
     source as (
         select 'hydrant' as source_type, h.id,
-               coalesce(nullif(btrim(h.code), ''), nullif(btrim(h.address), ''), 'Hydrant')
+               coalesce({hydrant_code_sql("h")}, {hydrant_place_sql("h")}, 'Fire hydrant')
                    as name,
                h.location, {status_sql("h")} as status,
                h.ground_truth_at as checked_at, h.ground_truth_by as checked_by

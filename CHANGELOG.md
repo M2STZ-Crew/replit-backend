@@ -7,6 +7,50 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.61 — 25 December 2026 — The console stays signed in past the hour; a hydrant has a name in the CIAR
+
+Server and Admin console. No migration. Every app version keeps working. Found
+while testing app 2.0.4 with the practice accounts.
+
+**Admin console**
+
+- **New fires keep ringing after the first hour.** A sign-in is good for one
+  hour, and the console kept nothing to renew it with: from then on the server
+  refused every request, and a console left open neither showed nor sounded a
+  new fire. It now renews by itself, five minutes before the hour ends, as the
+  app always has. One renewal runs at a time, across the browser's tabs too.
+- A sign-in that can't be renewed (the account was opened on another device, or
+  turned off) goes to the sign-in page, which says why.
+- **"New fires can’t reach this console"** is on top of every page once the
+  server hasn't answered for about half a minute, until it does. Only Incidents
+  said so.
+- A console that was closed for 12 hours asks for the password again. One that
+  stays open doesn't.
+- Signing out in one tab signs out the browser's others.
+- On a narrow phone the Dashboard no longer cuts "Mga request na sasagutin", and
+  an alert's button is in line with its text.
+
+**Server**
+
+- **A password change keeps the device it was made on signed in**, as it says.
+  It was set with the service key, and Supabase then ends every sign-in: the
+  phone or console couldn't renew, and was signed out within the hour. `POST
+  /auth/me/password` now sets it through the device's own sign-in.
+- **A moment without Supabase no longer looks like a bad sign-in.** The server
+  asks it for its signing keys every ten minutes. When it didn't answer, every
+  request just then was a 401, which the app and the console sign out on. The
+  keys the server has now stay good meanwhile, and a sign-in it truly can't
+  check is a 502.
+- **The CIAR names a hydrant.** 1,254 of the 1,274 hydrants have only a city for
+  an address, so it said "Water used: Pasig City". It now says "Fire hydrant,
+  225 m from the fire", and the full address when there is one. The server gives
+  the names whatever the app sent, and a hydrant two teams used is listed once.
+  A CIAR already written stays as it is.
+
+`npm test` in `admin-web` checks the sign-in.
+
+---
+
 ## v1.12.60 — 25 December 2026 — Hydrants are Unverified, Functional or Non-functional; map layers for all of Metro Manila; shorter texts
 
 Server and Admin console. One migration to apply **before** this deploys, then

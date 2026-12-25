@@ -70,6 +70,7 @@ from app.services.incident import (
 from app.services.incident_records import ANSWERED_SQL, water_used_sql
 from app.services.pir_queue import PirProgress, expected_teams_sql, pir_progress
 from app.services.practice import same_world_sql
+from app.services.water_names import named_by_the_map
 
 log = get_logger(__name__)
 
@@ -212,6 +213,7 @@ async def file_post_incident_report(
     if incident_at is not None and fire_out_at is not None and fire_out_at < incident_at:
         raise BadRequestError("The fire cannot be out before the incident happened.")
 
+    water_used = await named_by_the_map(db, incident_id, payload.water_used)
     roster = [member.model_dump(mode="json", exclude_none=True) for member in payload.roster]
     units = [unit.model_dump(mode="json") for unit in payload.units]
     async with db.acquire() as conn, conn.transaction():
@@ -277,7 +279,7 @@ async def file_post_incident_report(
                 json.dumps(units),
                 list(payload.smoke_colours),
                 list(payload.scene_signs),
-                json.dumps([w.model_dump(mode="json") for w in payload.water_used]),
+                json.dumps([w.model_dump(mode="json") for w in water_used]),
                 json.dumps([b.model_dump(mode="json") for b in payload.backup_arrived]),
             )
         except asyncpg.UniqueViolationError as exc:

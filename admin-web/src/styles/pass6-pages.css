@@ -779,7 +779,7 @@
 .rpl-alert p + .rpl-alert-body { margin-top: 2px; }
 .rpl-alert-title { color: var(--text); font-size: 13px; font-weight: 800; letter-spacing: -0.2px; }
 .rpl-alert-body { color: var(--text-2); font-size: 13px; line-height: 18px; }
-.rpl-alert .rpl-text-button { margin-left: -4px; }
+.rpl-alert .rpl-text-button { margin-left: -8px; }
 .web-table-wrap.is-stale tbody { opacity: 0.55; }
 
 /* ── Form dialogs (10 · A49 Create Coordinator; 04 · Text field) ──────── */

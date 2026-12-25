@@ -70,6 +70,10 @@ export function LiveFeedProvider({ children }) {
   // poll keeps the last list on screen but must say so (10 · A82): a stale
   // list read as a live one is worse than an error.
   const [failed, setFailed] = useState(false);
+  // Why no new fire can ring here, once three polls in a row have failed: said
+  // on top of every page (AlarmBanner) until one arrives (v1.12.61).
+  const [silent, setSilent] = useState(null);
+  const missed = useRef(0);
   const [loadedAt, setLoadedAt] = useState(null);
   const [seenAt, setSeenAt] = useState(readSeen);
   // Incidents ringing until acknowledged, newest first.
@@ -77,8 +81,9 @@ export function LiveFeedProvider({ children }) {
   const known = useRef(null);
 
   const refresh = useCallback(async () => {
+    let why = null;
     const [list, s] = await Promise.all([
-      api.incidents({ limit: 200 }).catch(() => null),
+      api.incidents({ limit: 200 }).catch((e) => { why = e; return null; }),
       api.incidentStats().catch(() => null),
     ]);
     if (list) {
@@ -124,9 +129,13 @@ export function LiveFeedProvider({ children }) {
       setIncidents(list);
       setLoaded(true);
       setFailed(false);
+      missed.current = 0;
+      setSilent(null);
       setLoadedAt(new Date().toISOString());
     } else {
       setFailed(true);
+      missed.current += 1;
+      if (missed.current >= 3) setSilent((was) => (was?.status === why.status ? was : why));
     }
     if (s) setStats(s);
   }, []);
@@ -218,7 +227,7 @@ export function LiveFeedProvider({ children }) {
   return (
     <LiveFeedContext.Provider
       value={{
-        incidents, stats, loaded, failed, loadedAt, seenAt, markSeen, newSince, refresh, alarms, acknowledge,
+        incidents, stats, loaded, failed, silent, loadedAt, seenAt, markSeen, newSince, refresh, alarms, acknowledge,
         raises, dismissRaise,
       }}
     >

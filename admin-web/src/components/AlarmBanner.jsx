@@ -52,14 +52,15 @@ function useTitleFlash(count) {
   }, [count]);
 }
 
-/* The incidents still ringing, on top of every screen until each is answered.
+/* The incidents still ringing, on top of every screen until each is answered;
+ * and, when the console has lost the server, that none can ring (v1.12.61).
  *
  * Opening one answers it and takes the admin to it; Acknowledge answers it in
  * place. It also says when the alarm cannot be heard — the browser holds sound
  * back until someone clicks the page — and offers desktop alerts for when the
  * console is behind another window. */
 export default function AlarmBanner({ onOpen }) {
-  const { alarms, acknowledge, raises, dismissRaise } = useLiveFeed();
+  const { alarms, acknowledge, raises, dismissRaise, silent, refresh } = useLiveFeed();
   const { console: access } = useConsole() ?? {};
   const sounding = soundCategories(access ?? consoleOf(null));
   const alarm = useAlarmSettings();
@@ -75,7 +76,7 @@ export default function AlarmBanner({ onOpen }) {
     return () => clearInterval(timer);
   }, [alarms.length]);
 
-  if (!alarms.length && !raises.length) return null;
+  if (!alarms.length && !raises.length && !silent) return null;
 
   const many = alarms.length > 1;
 
@@ -86,6 +87,20 @@ export default function AlarmBanner({ onOpen }) {
   // without leaving the page.
   return (
     <section className="rpl-alarms" role="alert" aria-live="assertive">
+      {silent && (
+        <div className="rpl-alert rpl-alert--danger">
+          <span className="rpl-alert-mark" aria-hidden="true">!</span>
+          <div className="rpl-alert-text">
+            <p className="rpl-alert-title">{t('New fires can’t reach this console')}</p>
+            <p className="rpl-alert-body">
+              {silent.status
+                ? silent.message
+                : t('Check your connection. Alerts with sound start again when the console reconnects.')}
+            </p>
+            <button type="button" className="rpl-text-button" onClick={refresh}>{t('Try again')}</button>
+          </div>
+        </div>
+      )}
       {raises.map((inc) => (
         <div className="rpl-alarm is-raise" key={`raise-${inc.id}`}>
           <span className="rpl-alarm-plate" aria-hidden="true">
@@ -135,7 +150,7 @@ export default function AlarmBanner({ onOpen }) {
         );
       })}
 
-      {(!canSound || alarm.permission === 'default') && (
+      {(alarms.length > 0 || raises.length > 0) && (!canSound || alarm.permission === 'default') && (
         <div className="rpl-alarms-hints">
           {!canSound && (
             <p>{t('The browser is blocking the alarm sound. Click anywhere to let it ring.')}</p>

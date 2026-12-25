@@ -705,6 +705,7 @@ export const TAGALOG = {
   'Couldn’t load incidents': 'Hindi ma-load ang mga insidente',
   '{fetchError} Check your connection, then try again.': '{fetchError} Tingnan ang connection mo, saka subukan ulit.',
   'Check your connection. Alerts with sound start again when the console reconnects.': 'Tingnan ang connection mo. Babalik ang mga alertong may tunog kapag nakakonekta ulit ang console.',
+  'New fires can’t reach this console': 'Hindi umaabot sa console na ito ang mga bagong sunog',
   'Nothing closed yet': 'Wala pang sarado',
   'Nothing routed to you': 'Walang ipinasa sa iyo',
   'No active incidents in Metro Manila': 'Walang aktibong insidente sa Metro Manila',
@@ -1085,6 +1086,7 @@ export const TAGALOG = {
   'The link to set their password goes here, and so do password resets.': 'Dito ipapadala ang link para itakda ang password nila, pati ang mga password reset.',
   'Temporary email addresses can’t be used. Use your own, like Gmail.': 'Hindi puwede ang pansamantalang email. Gamitin ang sarili mong email, gaya ng Gmail.',
   'Your account was opened on another device and signed out here.': 'Binuksan ang account mo sa ibang device at na-sign out dito.',
+  'Your sign-in has ended. Sign in again.': 'Natapos na ang pag-sign in mo. Mag-sign in ulit.',
   'Coordinator account created: {name} signs in as {address}': 'Nagawa ang Coordinator account: magsa-sign in si {name} bilang {address}',
 
   // v1.12.28: an affiliate's standing.

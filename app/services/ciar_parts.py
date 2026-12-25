@@ -367,7 +367,8 @@ def _merged_water(reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
     sources: dict[tuple[str, str], dict[str, Any]] = {}
     for report in reports:
         for used in report.get("water_used") or []:
-            kept = sources.setdefault((str(used.get("source_type")), used["name"]), dict(used))
+            source = (str(used.get("source_type")), str(used.get("source_id") or used["name"]))
+            kept = sources.setdefault(source, dict(used))
             if (worked := source_worked(used)) is not None:
                 kept["worked"] = worked
     return list(sources.values())

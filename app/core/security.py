@@ -18,10 +18,13 @@ import jwt
 from jwt import InvalidTokenError, PyJWK
 
 from app.core.config import get_settings
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import ExternalServiceError, UnauthorizedError
 from app.core.logging import get_logger
 
 log = get_logger(__name__)
+
+# How long to go on with the keys it has when Supabase can't be asked for them.
+_ASK_AGAIN_SECONDS = 30
 
 
 class JWKSCache:
@@ -41,9 +44,13 @@ class JWKSCache:
             )
             response.raise_for_status()
             data = response.json()
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, ValueError) as exc:
             log.error("jwks_fetch_failed", error=str(exc))
-            raise UnauthorizedError("Unable to fetch token signing keys.") from exc
+            # Never a 401 (v1.12.61): the app and the console end the sign-in
+            # on one, and nothing is wrong with it.
+            raise ExternalServiceError(
+                "The server could not check your sign-in. Try again in a minute."
+            ) from exc
 
         keys: dict[str, PyJWK] = {}
         for jwk in data.get("keys", []):
@@ -59,9 +66,17 @@ class JWKSCache:
         log.info("jwks_refreshed", key_count=len(keys))
 
     async def get_key(self, client: httpx.AsyncClient, kid: str) -> PyJWK | None:
-        """Return the signing key for `kid`, refreshing the cache if needed."""
+        """Return the signing key for `kid`, refreshing the cache if needed.
+
+        While Supabase can't be asked, a key it gave before is still good.
+        """
         if time.monotonic() >= self._expires_at or kid not in self._keys:
-            await self._refresh(client)
+            try:
+                await self._refresh(client)
+            except ExternalServiceError:
+                if kid not in self._keys:
+                    raise
+                self._expires_at = time.monotonic() + _ASK_AGAIN_SECONDS
         return self._keys.get(kid)
 
 

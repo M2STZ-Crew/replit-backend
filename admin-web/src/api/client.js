@@ -1,4 +1,5 @@
 import { t as tr } from '../i18n/i18n.jsx';
+import { EARLY, endSession, getToken, renew, timeLeft } from './session.js';
 // Thin fetch wrapper around the RepLiT FastAPI backend.
 //
 // The trailing slash is stripped deliberately. Paths below all start with "/",
@@ -9,20 +10,10 @@ import { t as tr } from '../i18n/i18n.jsx';
 // mistake to make in a hosting dashboard, and the symptom points nowhere near
 // the cause.
 const BASE = (import.meta.env.VITE_API_BASE || 'http://localhost:8000').replace(/\/+$/, '');
-const TOKEN_KEY = 'replit_admin_token';
 
 /// The server's live channel (v1.12.53; live/socket.js).
 export function liveSocketUrl(token) {
   return `${BASE.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(token)}`;
-}
-
-export function getToken() {
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(token) {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
 }
 
 /// How long a request may take before it is given up. The free-tier API can
@@ -60,60 +51,112 @@ const OWN_WORDS = new Map([
   ['too_many_requests', () => tr('Too many sign-ins right now. Try again in a few minutes.')],
 ]);
 
-/// One device per account (v1.12.27): the newest sign-in wins. When the API
-/// says this session was replaced, the console signs out here and the sign-in
-/// page says why (pages/Login.jsx reads the note).
+/// Why this console signed out by itself, for the sign-in page to say
+/// (pages/Login.jsx reads the note).
 export const SIGNED_OUT_NOTE = 'replit_admin_signed_out';
 
-function signedInElsewhere(message) {
-  setToken(null);
+export function signOutSaying(message) {
+  endSession();
   try {
     sessionStorage.setItem(SIGNED_OUT_NOTE, message);
   } catch {
     // Private window: the sign-in page simply shows no note.
   }
+}
+
+function leave(message) {
+  signOutSaying(message);
   window.location.assign('/');
 }
 
-async function request(path, { method = 'GET', body, auth = true } = {}) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (auth) {
-    const t = getToken();
-    if (t) headers.Authorization = `Bearer ${t}`;
-  }
+const noAnswer = () => new ApiError(tr('The server did not answer. Try again in a minute.'), 0, 'no_answer');
+
+/// Sends one request, and reads what comes back.
+async function ask(path, init) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  let resp;
-  let text;
   try {
-    resp = await fetch(`${BASE}${path}`, {
-      method,
-      headers,
-      body: body ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-    });
-    text = await resp.text();
+    const resp = await fetch(`${BASE}${path}`, { ...init, signal: controller.signal });
+    return { ok: resp.ok, status: resp.status, text: await resp.text() };
   } catch (e) {
-    if (e?.name === 'AbortError') {
-      throw new ApiError(tr('The server did not answer. Try again in a minute.'), 0, 'no_answer');
-    }
+    if (e?.name === 'AbortError') throw noAnswer();
     throw new ApiError(tr('Cannot reach the server. Check your connection and try again.'), 0, 'offline');
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function askRenewal(refreshToken) {
+  const { status, text } = await ask('/auth/refresh', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* a host's own error page */ }
+  return { status, data };
+}
+
+/// Buys the next hour. A sign-in that is over goes to the sign-in page, which
+/// says so: until v1.12.60 the console stayed as it was, and heard nothing.
+async function renewSession(token) {
+  const outcome = await renew(token, askRenewal);
+  if (outcome === 'renewed') return;
+  if (outcome === 'later') throw noAnswer();
+  const message = tr('Your sign-in has ended. Sign in again.');
+  leave(message);
+  throw new ApiError(message, 401, 'sign_in_ended');
+}
+
+/// The token to send now. One about to run out is renewed meanwhile; one that
+/// has run out, after a night asleep, is renewed first.
+export async function currentToken() {
+  const token = getToken();
+  const left = token ? timeLeft() : Infinity;
+  if (left > EARLY) return token;
+  const renewed = renewSession(token);
+  if (left > 0) {
+    renewed.catch(() => {}); // asked again with the next request
+    return token;
+  }
+  await renewed;
+  return getToken();
+}
+
+/// Sends a request as the signed-in Admin: once more with a new token, should
+/// the server refuse the one it had.
+async function withSession(send) {
+  const token = await currentToken();
+  const resp = await send(token);
+  if (resp.status !== 401 || !token) return resp;
+  await renewSession(token);
+  return send(getToken());
+}
+
+async function request(path, { method = 'GET', body, auth = true } = {}) {
+  const send = (token) => ask(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const { ok, status, text } = auth ? await withSession(send) : await send(null);
   let data = {};
   if (text) {
     try {
       data = JSON.parse(text);
     } catch {
       // A host's own error page (HTML) rather than the API's JSON.
-      throw new ApiError(tr('The server sent an unexpected answer ({status}). Try again in a minute.', { status: resp.status }), resp.status);
+      throw new ApiError(tr('The server sent an unexpected answer ({status}). Try again in a minute.', { status }), status);
     }
   }
-  if (!resp.ok) {
+  if (!ok) {
     const own = OWN_WORDS.get(data.error);
-    if (data.error === 'signed_in_elsewhere' && auth) signedInElsewhere(own());
-    throw new ApiError(own ? own(data) : data.message || tr('Request failed ({status}).', { status: resp.status }), resp.status, data.error ?? null);
+    const message = own ? own(data) : data.message || tr('Request failed ({status}).', { status });
+    // One device per account (v1.12.27): the newest sign-in wins, and this one
+    // is over. So it is when a token this new is refused: the account was
+    // turned off.
+    if (auth && getToken() && (status === 401 || data.error === 'signed_in_elsewhere')) leave(message);
+    throw new ApiError(message, status, data.error ?? null);
   }
   return data;
 }
@@ -123,10 +166,11 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
 async function download(path, filename) {
   let resp;
   try {
-    resp = await fetch(`${BASE}${path}`, {
-      headers: { Authorization: `Bearer ${getToken() ?? ''}` },
-    });
-  } catch {
+    resp = await withSession((token) => fetch(`${BASE}${path}`, {
+      headers: { Authorization: `Bearer ${token ?? ''}` },
+    }));
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
     throw new Error(tr('Cannot reach the server. Check your connection and try again.'));
   }
   if (!resp.ok) {
