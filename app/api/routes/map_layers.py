@@ -36,6 +36,7 @@ from app.schemas.map_layer import (
     RiskZoneResponse,
 )
 from app.services.access import MANAGE_MAP, admin_access
+from app.services.fire_levels import level_of
 from app.services.water_status import CISTERN_COLS, HYDRANT_COLS
 
 log = get_logger(__name__)
@@ -293,11 +294,10 @@ async def get_cistern(
 # --------------------------------------------------------------------------- #
 # Barangays (v1.12.45)
 # --------------------------------------------------------------------------- #
-# What the map calls a High zone: research-based, never a BFP designation
-# (the user's risk file, 19 Nov 2026).
+# What app 2.0.8 and before write for a High zone: research-based, never a BFP
+# designation (the user's risk file, 19 Nov 2026).
 RISK_LABEL = "High fire-risk zone (research-based)"
-# And outside Pasay, where no list exists (25 Dec 2026): scripts/fire_risk.py's
-# estimate, from how crowded a barangay is and how far its nearest fire station.
+# And outside Pasay, where no list exists (25 Dec 2026).
 ESTIMATE_LABEL = "High fire risk (estimate, not from BFP)"
 
 # The outlines at 5 decimals (about 1 m), each drawn simplified to 2 m but for
@@ -309,10 +309,10 @@ select b.pcode, b.name, b.kind, b.number, b.zone, b.district, b.city,
                 else extensions.ST_Transform(b.geom, 4326) end, 5) as area_geojson,
        r.zone_id as risk_zone, r.risk_level, r.risk_source,
        r.assessment_start, r.assessment_end,
-       e.pcode is not null as estimated_high
+       coalesce(e.high, false) as estimated_high, e.people_per_hectare, e.station_m
   from public.barangays b
   left join public.fire_risk_barangays r on r.pcode = b.pcode
-  left join public.fire_risk_estimates e on e.pcode = b.pcode and e.high
+  left join public.fire_risk_estimates e on e.pcode = b.pcode
  order by b.pcode
 """
 
@@ -335,7 +335,8 @@ def _barangay_row(r: Any) -> dict[str, Any]:
             "official_bfp_designation": False,
         }
     # Pasay's own list first; elsewhere the estimate. ``risk`` stays Pasay's
-    # alone: app 2.0.3 and before draw every one as research-based.
+    # alone: app 2.0.3 and before draw every one as research-based. And
+    # ``fire_risk`` stays high alone: app 2.0.8 and before paint any of them red.
     fire_risk = None
     if risk is not None:
         fire_risk = {"level": "High", "estimate": False, "label": RISK_LABEL}
@@ -352,6 +353,12 @@ def _barangay_row(r: Any) -> dict[str, Any]:
         "area_geojson": r["area_geojson"],
         "risk": risk,
         "fire_risk": fire_risk,
+        "fire_level": level_of(
+            r["pcode"],
+            listed=risk is not None,
+            people_per_hectare=r["people_per_hectare"],
+            station_m=r["station_m"],
+        ),
     }
 
 
@@ -375,7 +382,7 @@ async def barangay_layer(db: Database) -> tuple[bytes, bytes]:
 
 @router.get(
     "/barangays",
-    summary="Metro Manila's barangay outlines, with those at high fire risk",
+    summary="Metro Manila's barangay outlines, with their fire risk",
     responses={
         200: {"description": "A JSON list of barangays.", "content": {"application/json": {}}}
     },
@@ -387,10 +394,12 @@ async def list_barangays(request: Request, user: CurrentUser, db: DatabaseDep) -
 
     Each row: PSGC code, name ("Barangay 76", "Bel-Air"), kind, number, zone,
     Manila district, city, outline (GeoJSON MultiPolygon, ``area_geojson``),
-    ``risk`` for the 86 barangays of Pasay's High fire-risk zones ("High
-    fire-risk zone (research-based)", never a BFP designation), else null; and
-    ``fire_risk`` for every barangay at high risk in Metro Manila (v1.12.60),
-    from that list in Pasay and an estimate elsewhere, else null.
+    and ``fire_level``: "high", "medium" or "low" (v1.12.63, by
+    app/services/fire_levels.py), or null where nobody lives.
+
+    For app 2.0.8 and before: ``risk`` for the 86 barangays of Pasay's High
+    fire-risk zones, else null; and ``fire_risk`` for every barangay at high
+    risk in Metro Manila (v1.12.60), else null.
     About 1.3 MB, sent gzipped to any client that accepts it.
     """
     body, packed = await barangay_layer(db)

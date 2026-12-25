@@ -15,7 +15,7 @@ import {
   notifyDesktopRequested,
   recordAcknowledged,
 } from '../sound/alarm.js';
-import { announce, categoriesOf, stopCues } from '../sound/cues.js';
+import { announce, categoriesOf, stopCues, unlock } from '../sound/cues.js';
 import { alarmRank, isRaise } from '../lib/alarmStatus.js';
 import { openLiveSocket, useLiveEvents } from './socket.js';
 
@@ -46,7 +46,11 @@ import { openLiveSocket, useLiveEvents } from './socket.js';
 /// dismissed or answered by anyone; after a reload one of the last half hour is
 /// told again, like an incident.
 
+/// v1.12.63: `justIn` says which incidents have only just come in, for what
+/// slides, glows or drops in as they do.
+
 const POLL_MS = 12_000;
+const JUST_IN_MS = 4000;
 const SEEN_KEY = 'replit.seen.v1';
 
 const LiveFeedContext = createContext(null);
@@ -83,6 +87,7 @@ export function LiveFeedProvider({ children }) {
     if (!lines.current.length || ringing.current.length) return;
     announce([], soundCategories(accessRef.current), lines.current.splice(0));
   }, []);
+  useEffect(() => { unlock(); }, []);
   const [incidents, setIncidents] = useState([]);
   const [stats, setStats] = useState(null);
   const [loaded, setLoaded] = useState(false);
@@ -99,6 +104,9 @@ export function LiveFeedProvider({ children }) {
   // Incidents ringing until acknowledged, newest first.
   const [alarmIds, setAlarmIds] = useState([]);
   const known = useRef(null);
+  // When each incident came in while this console was open.
+  const cameIn = useRef(new Map());
+  const justIn = useCallback((id) => Date.now() - (cameIn.current.get(id) ?? 0) < JUST_IN_MS, []);
 
   const refresh = useCallback(async () => {
     let why = null;
@@ -130,6 +138,7 @@ export function LiveFeedProvider({ children }) {
       const ours = (inc) => actsOn(accessRef.current, inc);
       if (known.current) {
         const fresh = list.filter((inc) => !known.current.has(inc.id));
+        fresh.forEach((inc) => cameIn.current.set(inc.id, Date.now()));
         ring = fresh.filter((inc) => !isAcknowledged(inc.id) && ours(inc));
         notifyDesktop(ring);
       } else {
@@ -279,7 +288,7 @@ export function LiveFeedProvider({ children }) {
     <LiveFeedContext.Provider
       value={{
         incidents, stats, loaded, failed, silent, loadedAt, seenAt, markSeen, newSince, refresh, alarms, acknowledge,
-        raises, dismissRaise, asks, dismissAsk,
+        raises, dismissRaise, asks, dismissAsk, justIn,
       }}
     >
       {children}

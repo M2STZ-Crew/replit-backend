@@ -4,7 +4,7 @@ import { api } from '../api/client.js';
 import { useConsole } from '../components/ConsoleShell.jsx';
 import Place from '../components/Place.jsx';
 import {
-  ConfirmDialog, EmptyState, PageHeader, Pager, StatePanel, StatusChip, usePager,
+  ConfirmDialog, EmptyState, PageHeader, Pager, StatePanel, StatusChip, Tabs, usePager,
 } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
 import { stepText } from '../lib/strikes.js';
@@ -165,21 +165,16 @@ export default function PrankReports() {
       />
 
       <div className="rpl-toolbar">
-        <div className="rpl-tabs" role="tablist" aria-label={t('Prank reports')}>
-          {VIEWS.map((v) => (
-            <button
-              key={v.key}
-              type="button"
-              role="tab"
-              aria-selected={view === v.key}
-              className={`rpl-tab${view === v.key ? ' is-active' : ''}`}
-              onClick={() => setView(v.key)}
-            >
-              {v.label}
-              {counts[v.key] > 0 && <span className="web-count-badge" aria-label={t('{count} waiting', { count: counts[v.key] })}>{counts[v.key]}</span>}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label={t('Prank reports')}
+          at={view}
+          onPick={setView}
+          tabs={VIEWS.map(({ key, label }) => ({
+            key,
+            label,
+            badge: counts[key] > 0 && <span className="web-count-badge" aria-label={t('{count} waiting', { count: counts[key] })}>{counts[key]}</span>,
+          }))}
+        />
       </div>
 
       {phase === 'loading' ? (

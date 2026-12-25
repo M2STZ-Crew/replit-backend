@@ -1,11 +1,13 @@
 import { AGENCY_LABEL, ago, statusLabel } from '../../lib/status.js';
 import Place from '../Place.jsx';
 import { RAIL_BELOW, useMedia } from '../../lib/useMedia.js';
+import GlideRows from '../ui/GlideRows.jsx';
 import Icon from '../ui/Icon.jsx';
 import StatusChip from '../ui/StatusChip.jsx';
 import LifecycleChip from './LifecycleChip.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
 import { t } from '../../i18n/i18n.jsx';
+import { useLiveFeed } from '../../live/LiveFeed.jsx';
 import { fireName } from '../../lib/place.js';
 import { AlarmBadge } from './AlarmStatus.jsx';
 
@@ -20,7 +22,10 @@ import { AlarmBadge } from './AlarmStatus.jsx';
  * every row. The address line is the street, looked up by the console until
  * the server stores resolved_address (PRD v13 §4.10), beside the degrees.
  *
- * Below 1280 px, beside the rail, the rows stack as cards (A85). */
+ * Below 1280 px, beside the rail, the rows stack as cards (A85).
+ *
+ * v1.12.63: a new fire slides in on top and glows once, and the others glide
+ * to their new place (ui/GlideRows.jsx). `list` names what is listed. */
 
 const BAND = { get high() { return t('High'); }, get medium() { return t('Medium'); }, get low() { return t('Low'); } };
 
@@ -37,7 +42,7 @@ export function confidenceOf(inc) {
 }
 
 function IncidentCards({
-  incidents, isNew, selectedId, onOpen, loading, emptyMessage, staleAt, yourOrg,
+  incidents, isNew, selectedId, onOpen, loading, emptyMessage, staleAt, yourOrg, list, justIn,
 }) {
   if (incidents.length === 0) {
     return loading ? (
@@ -50,7 +55,12 @@ function IncidentCards({
     );
   }
   return (
-    <ul className={`rpl-incident-cards${staleAt ? ' is-stale' : ''}`} aria-busy={loading || undefined}>
+    <GlideRows
+      list={list}
+      isNew={justIn}
+      className={`rpl-incident-cards${staleAt ? ' is-stale' : ''}`}
+      aria-busy={loading || undefined}
+    >
       {incidents.map((inc) => {
         const unread = isNew(inc);
         // With no column heading, the organization's chip says whose it is,
@@ -63,7 +73,7 @@ function IncidentCards({
           [staleAt ? t('Last loaded') : t('Updated'), staleAt ? LOADED.format(new Date(staleAt)) : ago(inc.updated_at ?? inc.reported_at)],
         ];
         return (
-          <li key={inc.id} className={`rpl-incident-card${unread ? ' is-unread' : ''}${inc.id === selectedId ? ' is-selected' : ''}`}>
+          <li key={inc.id} data-row={inc.id} className={`rpl-incident-card${unread ? ' is-unread' : ''}${inc.id === selectedId ? ' is-selected' : ''}`}>
             <span className="rpl-incident-card-chips">
               <LifecycleChip status={inc.status} ciarPending={inc.ciar_pending} />
               <AlarmBadge incident={inc} />
@@ -89,14 +99,15 @@ function IncidentCards({
           </li>
         );
       })}
-    </ul>
+    </GlideRows>
   );
 }
 
 export default function IncidentTable({
   incidents, lastViewed, selectedId, onOpen, loading = false, emptyMessage, staleAt = null,
-  yourOrg = null,
+  yourOrg = null, list = '',
 }) {
+  const { justIn } = useLiveFeed();
   const stacked = useMedia(RAIL_BELOW);
   const lastMs = lastViewed ? new Date(lastViewed).getTime() : Infinity;
   const isNew = (inc) => new Date(inc.reported_at).getTime() > lastMs;
@@ -112,6 +123,8 @@ export default function IncidentTable({
         emptyMessage={emptyMessage}
         staleAt={staleAt}
         yourOrg={yourOrg}
+        list={list}
+        justIn={justIn}
       />
     );
   }
@@ -132,13 +145,14 @@ export default function IncidentTable({
             <th scope="col"><span className="web-sr-only">{t('Open')}</span></th>
           </tr>
         </thead>
-        <tbody>
+        <GlideRows as="tbody" list={list} isNew={justIn}>
           {incidents.map((inc) => {
             const unread = isNew(inc);
             const selected = inc.id === selectedId;
             return (
               <tr
                 key={inc.id}
+                data-row={inc.id}
                 className={`web-table-row${selected ? ' is-selected' : ''}${unread ? ' is-unread' : ''}`}
               >
                 <th scope="row">
@@ -190,7 +204,7 @@ export default function IncidentTable({
               </td>
             </tr>
           )}
-        </tbody>
+        </GlideRows>
       </table>
     </div>
   );

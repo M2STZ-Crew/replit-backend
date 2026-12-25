@@ -1,7 +1,8 @@
 import L from 'leaflet';
-import { useMemo } from 'react';
-import { GeoJSON } from 'react-leaflet';
+import { useMemo, useState } from 'react';
+import { GeoJSON, useMap, useMapEvents } from 'react-leaflet';
 
+import { FIRE_RISK } from '../components/map/markers.js';
 import { t } from '../i18n/i18n.jsx';
 
 /* The barangay layer (v1.12.45; 19 Nov 2026: "barangay map outline refers to
@@ -9,25 +10,17 @@ import { t } from '../i18n/i18n.jsx';
  * as a clean layer so you can color-code and highlight fire risk zones").
  *
  * `rows` are GET /map/barangays: Metro Manila's 1,712 PSA/NAMRIA outlines,
- * with a `fire_risk` on those at high risk. Two switches: `outlines` draws
- * every barangay's border; `risk` fills the high ones. Pasay's 86 come from
- * research. Everywhere else it is an estimate from how crowded a barangay is
- * and how far the nearest fire station (v1.12.60), so those are lighter, with
- * a dashed edge. Neither is a BFP designation, and both say so. Drawn on a
- * canvas: 50,000 points as SVG would slow the map. */
+ * each with its `fire_level`. Two switches: `outlines` draws every barangay's
+ * border; `risk` paints each by its level (v1.12.63, 25 Dec 2026: "high =
+ * red, medium = orange, low = yellow"). The levels are RepLiT's own estimate,
+ * and Pasay's high ones come from research: none is a BFP designation, and
+ * the legend's sources say so. Drawn on a canvas: 50,000 points as SVG would
+ * slow the map. */
 
 // A dashed slate line reads as a boundary on light and dark tiles alike.
 const OUTLINE = { color: '#5f6f8f', weight: 1.5, opacity: 0.95, dashArray: '5 4', fill: true, fillOpacity: 0 };
-const HIGH = { color: '#ff5a4e', weight: 1.5, opacity: 0.9, fillColor: '#ff5a4e', fillOpacity: 0.16 };
-const ESTIMATE = { ...HIGH, weight: 1, opacity: 0.7, dashArray: '3 3', fillOpacity: 0.08 };
-
-/// What the map says of a barangay at high risk; null for the rest.
-export function riskWords(b) {
-  if (!b.fire_risk) return null;
-  return b.fire_risk.estimate
-    ? t('High fire risk (estimate, not from BFP)')
-    : t('High fire-risk zone (research-based)');
-}
+// Further out, every barangay's edge at once would be a tangle.
+const EDGE_MIN_ZOOM = 13;
 
 export const BARANGAY_ATTRIBUTION = 'Barangay boundaries: PSA/NAMRIA via UN OCHA (CC BY-IGO)';
 
@@ -51,10 +44,22 @@ export default function BarangayLayer({ rows, outlines, risk }) {
   const data = useMemo(() => ({
     type: 'FeatureCollection',
     features: (rows ?? [])
-      .filter((r) => r.area_geojson && (outlines || (risk && r.fire_risk)))
+      .filter((r) => r.area_geojson && (outlines || (risk && r.fire_level)))
       .map(feature)
       .filter(Boolean),
   }), [rows, outlines, risk]);
+  const map = useMap();
+  const [close, setClose] = useState(() => map.getZoom() >= EDGE_MIN_ZOOM);
+  useMapEvents({ zoomend: () => setClose(map.getZoom() >= EDGE_MIN_ZOOM) });
+  // One function until what it draws changes: GeoJSON styles every barangay
+  // again for a new one.
+  const style = useMemo(() => (f) => {
+    const { tone, wash } = (risk && FIRE_RISK[f.properties.fire_level]) || {};
+    if (!tone) return OUTLINE;
+    const filled = { fill: true, fillColor: tone, fillOpacity: wash };
+    if (outlines) return { ...OUTLINE, ...filled };
+    return { color: tone, weight: 1, opacity: close ? 0.6 : 0, ...filled };
+  }, [outlines, risk, close]);
 
   if (data.features.length === 0) return null;
   return (
@@ -63,14 +68,10 @@ export default function BarangayLayer({ rows, outlines, risk }) {
       key={`${outlines ? 'o' : ''}${risk ? 'r' : ''}${data.features.length}`}
       data={data}
       renderer={renderer}
-      style={(f) => {
-        const high = risk && f.properties.fire_risk;
-        if (!high) return OUTLINE;
-        return high.estimate ? ESTIMATE : HIGH;
-      }}
+      style={style}
       onEachFeature={(f, layer) => {
         const b = f.properties;
-        const tip = [barangayPlace(b), risk && riskWords(b)].filter(Boolean).join(' · ');
+        const tip = [barangayPlace(b), risk && FIRE_RISK[b.fire_level]?.label].filter(Boolean).join(' · ');
         layer.bindTooltip(tip, { sticky: true, direction: 'top' });
       }}
     />

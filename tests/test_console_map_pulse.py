@@ -12,7 +12,8 @@ import re
 from pathlib import Path
 
 CONSOLE = Path(__file__).resolve().parents[1] / "admin-web" / "src"
-MAPS = ("pages/LiveMapPage.jsx", "pages/MapManagement.jsx", "components/incidents/AreaMap.jsx")
+# The live map draws each fire with map/FireMarker.jsx (v1.12.63).
+MAPS = ("map/FireMarker.jsx", "pages/MapManagement.jsx", "components/incidents/AreaMap.jsx")
 
 
 def test_no_map_path_takes_its_class_through_path_options() -> None:
@@ -30,3 +31,4 @@ def test_every_map_with_fires_draws_the_one_pulse() -> None:
     assert 'className="rpl-halo"' in pulse
     for name in MAPS:
         assert "<FirePulse" in (CONSOLE / name).read_text(encoding="utf-8"), name
+    assert "<FireMarker" in (CONSOLE / "pages" / "LiveMapPage.jsx").read_text(encoding="utf-8")

@@ -236,20 +236,33 @@ nwr(area.ncr)["amenity"="hospital"];
 nwr(area.ncr)["leisure"="pitch"]["sport"~"basketball"];
 ```
 
-### High fire risk, an estimate
+### Fire risk, an estimate
 
 No public list of BFP's fire-prone barangays was found, so outside Pasay the
-map shows RepLiT's own estimate, always marked "estimate, not from BFP".
-`scripts/fire_risk.py` makes it from three files here and writes
-`metro-manila-fire-risk-estimates.csv`. A barangay is high when it has
+map shows RepLiT's own estimate. `scripts/fire_risk.py` makes it from three
+files here and writes `metro-manila-fire-risk-estimates.csv`. The levels (since
+v1.12.63: "high = red, medium = orange, low = yellow"), by people per hectare
+and how far a barangay's middle is from the nearest fire station:
 
-- 900 or more people per hectare, or
-- 500 or more, with the nearest fire station over 1 km from its middle.
+| Level | On the map | People per hectare | Over 1 km from a station |
+|---|---|---:|---:|
+| High | red | 900 or more | 500 or more |
+| Medium | orange | 500 or more | 250 or more |
+| Low | yellow | fewer | fewer |
 
 People are the 2020 Census's (`metro-manila-population-2020.csv`), hectares are
-the whole barangay by PSA's outline, and stations are the list above. The
-result: 279 of 1,509 barangays, 223 of them in Manila and 32 in Caloocan, and
-none in nine of the other cities.
+the whole barangay by PSA's outline, and stations are the list above. High are
+279 of 1,509 barangays, 223 of them in Manila and 32 in Caloocan, and none in
+nine of the other cities.
+
+In Pasay only the 86 barangays on its own list (below) are high. The same rule
+tells the other 115 apart, with those it calls high as medium: 65 medium and 50
+low. In all of Metro Manila, 365 barangays are high, 457 medium and 888 low. Low
+doesn't mean safe.
+
+The maps no longer write "estimate, not from BFP" over it (asked for on 25
+December 2026). The app's Help center, its Map credits for crews and the
+console's legend say whose estimate it is.
 
 **How weak it is.** Pasay's list (below) comes from fire records, so the rule
 was checked against it: it calls 54 of Pasay's 201 barangays high, and 30 of
@@ -354,11 +367,11 @@ What the file carries beyond PSA's names:
   176-F, so none are invented.
 
 **High fire-risk zones in Pasay** (`pasay-high-fire-risk-barangays.csv`; other
-cities have [an estimate](#high-fire-risk-an-estimate)): the 86
+cities have [an estimate](#fire-risk-an-estimate)): the 86
 barangays of Pasay's Zones 8, 11, 13, 14, 15, 16, 19 and 20, from RepLiT's
 research-based fire incident assessment (2022-01-01 to 2026-11-19). They are
-shown as "High fire-risk zone (research-based)", never as a BFP designation,
-and keep their outlines as drawn. Zones come from the revision of *Barangays
+high on the map, never called a BFP designation, and keep their outlines as
+drawn. Zones come from the revision of *Barangays
 of Pasay* the assessment cites:
 
 > Wikipedia contributors. (2023, September 12). *Barangays of Pasay*

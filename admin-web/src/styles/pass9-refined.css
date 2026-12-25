@@ -540,7 +540,6 @@
 /* The first note under the list sits below a short rule, as in Figma. */
 .rpl-map-legend ul + .rpl-map-legend-note { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .rpl-map-legend-note .rpl-legend-swatch { flex: none; margin: 2px 0 0; }
-.rpl-legend-swatch--risk { border-width: 1px; }
 .rpl-map-legend-note--source { color: var(--muted); font-size: 11px; }
 
 /* Its zoom buttons: 40 px, in one 12 px frame, 16 in from the right and

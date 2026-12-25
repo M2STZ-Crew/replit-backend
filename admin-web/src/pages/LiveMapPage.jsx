@@ -1,17 +1,16 @@
 import 'leaflet/dist/leaflet.css';
 
-import { useEffect, useMemo, useState } from 'react';
-import {
-  Circle, CircleMarker, MapContainer, Marker, Tooltip, ZoomControl, useMap, useMapEvents,
-} from 'react-leaflet';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Circle, MapContainer, ZoomControl } from 'react-leaflet';
 
 import { api } from '../api/client.js';
 import { agenciesOf, confidenceOf } from '../components/incidents/IncidentTable.jsx';
 import LifecycleChip from '../components/incidents/LifecycleChip.jsx';
+import NewFireCard from '../components/map/NewFireCard.jsx';
 import PlaceMarker from '../components/map/PlaceMarker.jsx';
 import PointDetail, { EDITOR_LAYER } from '../components/map/PointDetail.jsx';
 import {
-  MARKER_KINDS, RISK_CIRCLE_STYLE, markerIcon, markerKind, markerLook, riskRadius, unitIcon,
+  FIRE_RISK, MARKER_KINDS, markerKind, markerLook, riskCircleStyle, riskRadius,
 } from '../components/map/markers.js';
 import Place from '../components/Place.jsx';
 import Icon from '../components/ui/Icon.jsx';
@@ -21,17 +20,18 @@ import { useLiveUnits } from '../live/useLiveUnits.js';
 import { PERM, can, governsAll } from '../lib/access.js';
 import { AGENCY_LABEL, statusOf } from '../lib/status.js';
 import { foundOf, waterStatusOf } from '../lib/water.js';
-import { AREA_RING, AREA_RING_RADIUS_PX } from '../map/areaRing.js';
 import BarangayLayer, { BARANGAY_ATTRIBUTION } from '../map/BarangayLayer.jsx';
 import BaseTiles, { useConsoleTheme } from '../map/BaseTiles.jsx';
+import FireMarker from '../map/FireMarker.jsx';
+import { useFlight } from '../map/flight.js';
 import { METRO_MANILA } from '../map/home.js';
 import OpenOnFires from '../map/OpenOnFires.jsx';
 import { TILE_ATTRIBUTION } from '../map/tiles.js';
+import UnitsLayer from '../map/UnitsLayer.jsx';
+import { useNewFires } from '../map/useNewFires.js';
 import ZoomGate, { ICON_MIN_ZOOM } from '../map/ZoomGate.jsx';
-import { groupOnScreen } from '../map/unitGroups.js';
 import { t } from '../i18n/i18n.jsx';
-import { fireAt, fireName } from '../lib/place.js';
-import FirePulse from '../map/FirePulse.jsx';
+import { fireName, placeOf } from '../lib/place.js';
 import { AlarmBadge } from '../components/incidents/AlarmStatus.jsx';
 import Mark from '../components/ui/Mark.jsx';
 
@@ -57,8 +57,14 @@ import Mark from '../components/ui/Mark.jsx';
  * opens it in the editor.
  *
  * v1.12.60 (25 Dec 2026, "in the whole metro manila"): stations, hospitals and
- * open courts in every city, and Risk zones fills the barangays at high fire
- * risk along with the zones an Admin drew. */
+ * open courts in every city. Risk zones paints every barangay by its fire risk
+ * (v1.12.63: "high = red, medium = orange, low = yellow") along with the zones
+ * an Admin drew.
+ *
+ * v1.12.63 ("The live map moves"): it glides to the fire that is picked
+ * (map/flight.js) and to a new one, whose card comes up with its photo
+ * (map/useNewFires.js); a new fire drops in (map/FireMarker.jsx) and units
+ * glide from fix to fix (map/UnitsLayer.jsx). */
 
 // How close the map opens on a fire, the places around it as icons, and how
 // far out with none to show: the whole of Metro Manila on a desktop.
@@ -71,7 +77,7 @@ const LAYERS = [
   { key: 'water', get label() { return t('Water'); }, tone: 'info' },
   { key: 'shelters', get label() { return t('Shelters'); }, tone: 'ok' },
   { key: 'facilities', get label() { return t('Stations and hospitals'); }, tone: 'facility' },
-  // The zones an Admin drew, and the barangays at high fire risk
+  // The zones an Admin drew, and every barangay's fire risk
   // (map/BarangayLayer.jsx).
   { key: 'risk', get label() { return t('Risk zones'); }, tone: 'danger' },
   // v1.12.45: PSA/NAMRIA's barangay outlines.
@@ -130,49 +136,6 @@ function tipOf(key, r) {
   ].filter(Boolean).join(' · ');
 }
 
-function seen(iso) {
-  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 60) return t('just now');
-  return t('{mins} min ago', { mins: Math.round(s / 60) });
-}
-
-/* The units on the map, merged where they would overlap at this zoom. */
-function UnitsLayer({ units, onSelect }) {
-  const map = useMap();
-  const [, setView] = useState(0);
-  useMapEvents({ zoomend: () => setView((v) => v + 1), moveend: () => setView((v) => v + 1) });
-  const groups = groupOnScreen(units.map((u) => map.latLngToLayerPoint([u.lat, u.lng])));
-  return groups.map((g) => {
-    const members = g.map((i) => units[i]);
-    const lat = members.reduce((s, u) => s + u.lat, 0) / members.length;
-    const lng = members.reduce((s, u) => s + u.lng, 0) / members.length;
-    const stale = members.every((u) => u.stale);
-    const names = members.map((u) => u.label);
-    const title = members.length === 1
-      ? t('{name}, to {fire}', { name: names[0], fire: fireAt(members[0].designation) })
-      : t('{count} units: {names}', { count: members.length, names: names.join(', ') });
-    return (
-      <Marker
-        key={members.map((u) => u.key).join('|')}
-        position={[lat, lng]}
-        icon={unitIcon(members.length, stale)}
-        title={title}
-        zIndexOffset={500}
-        eventHandlers={{ click: () => onSelect(members[0].incidentId) }}
-      >
-        <Tooltip direction="top" offset={[0, -18]}>
-          {members.map((u) => (
-            <span className="rpl-unit-tip" key={u.key}>
-              <strong>{u.label}</strong>
-              {` · ${fireName(u.designation)} · ${u.stale ? t('last seen {seen}', { seen: seen(u.at) }) : t('live')}`}
-            </span>
-          ))}
-        </Tooltip>
-      </Marker>
-    );
-  });
-}
-
 function Selected({ inc, onClose, onOpen }) {
   const first = (inc.accepted_agencies ?? []).map((a) => AGENCY_LABEL[a] ?? a);
   const facts = [
@@ -206,8 +169,12 @@ function Selected({ inc, onClose, onOpen }) {
   );
 }
 
-export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
-  const { incidents } = useLiveFeed();
+/* `focus`, { id }: a fire an alert asked to show. `closedCards`: the new fires
+ * whose card was closed here (pages/Dashboard.jsx). */
+export default function LiveMapPage({
+  onOpenIncident, onManage, onEditPoint, focus, closedCards, onCloseCards,
+}) {
+  const { incidents, justIn, acknowledge } = useLiveFeed();
   const { console: access } = useConsole();
   const managesMap = can(access, PERM.MANAGE_MAP);
   const [on, setOn] = useState(() => new Set(LAYERS.map((l) => l.key).filter((k) => !OFF_AT_FIRST.includes(k))));
@@ -255,18 +222,41 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
   // One panel at a time: a fire's, or a place's.
   const selectIncident = (id) => { setSelectedId(id); setPoint(null); };
   const selectPoint = (kind, id) => { setPoint({ kind, id }); setSelectedId(null); };
+  const closePanel = () => { setSelectedId(null); setPoint(null); };
+  const isOpen = Boolean(selected || pointRow);
 
-  // Escape closes the panel.
+  const frame = useRef(null);
+  const [map, setMap] = useState(null);
+  const flight = useFlight(map, frame, STREET_ZOOM);
+  const news = useNewFires({
+    map,
+    frame,
+    flight,
+    busy: isOpen,
+    closed: closedCards,
+    onClose: onCloseCards,
+    onGo: () => {
+      closePanel();
+      setOn((prev) => (prev.has('incidents') ? prev : new Set([...prev, 'incidents'])));
+    },
+    focus,
+  });
+  const pickFire = (fire) => {
+    if (fire.id !== news.fire?.id) selectIncident(fire.id);
+    flight.flyTo(placeOf(fire));
+  };
+
+  // Escape closes the panel, then a new fire's card.
+  const closeTop = useRef(null);
+  closeTop.current = isOpen ? closePanel : news.fire && news.close;
   useEffect(() => {
-    if (!point && !selectedId) return undefined;
     const close = (e) => {
-      if (e.key !== 'Escape') return;
-      setPoint(null);
-      setSelectedId(null);
+      // An enlarged photo has its own.
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeTop.current?.();
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [point, selectedId]);
+  }, []);
   const units = useLiveUnits(incidents);
   const theme = useConsoleTheme();
 
@@ -277,8 +267,9 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
   });
 
   return (
-    <div className="rpl-map">
+    <div className="rpl-map" ref={frame}>
       <MapContainer
+        ref={setMap}
         center={METRO_MANILA}
         zoom={REGION_ZOOM}
         zoomControl={false}
@@ -300,7 +291,7 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
               key={`zone-${r.id}`}
               center={[r.centroid_lat, r.centroid_lng]}
               radius={riskRadius(r)}
-              pathOptions={RISK_CIRCLE_STYLE}
+              pathOptions={riskCircleStyle(r.risk_level)}
               eventHandlers={{ click: () => selectPoint('risk', r.id) }}
             />
           ))}
@@ -322,30 +313,19 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
             />
           )))}
         </ZoomGate>
-        {on.has('incidents') && incidents
-          .filter((i) => i.centroid_lat != null && i.centroid_lng != null)
-          .flatMap((i) => [
-            // Web / Map area radius: 120 px across at every zoom, under the
-            // marker, so a fire stands out from the places around it (A30).
-            <CircleMarker
-              key={`r-${i.id}`}
-              center={[i.centroid_lat, i.centroid_lng]}
-              radius={AREA_RING_RADIUS_PX}
-              pathOptions={AREA_RING[theme]}
-              interactive={false}
-            />,
-            <FirePulse key={`p-${i.id}`} lat={i.centroid_lat} lng={i.centroid_lng} />,
-            <Marker
-              key={`i-${i.id}`}
-              position={[i.centroid_lat, i.centroid_lng]}
-              icon={markerIcon('incident', i.id === selectedId)}
-              eventHandlers={{ click: () => selectIncident(i.id) }}
-              title={`${fireName(i.designation)}, ${statusOf(i.status).label}`}
-            />,
-          ])}
+        {on.has('incidents') && incidents.filter(placeOf).map((i) => (
+          <FireMarker
+            key={i.id}
+            fire={i}
+            theme={theme}
+            selected={i.id === selectedId || i.id === news.fire?.id}
+            fallsIn={justIn(i.id) ? news.due(i) : null}
+            onSelect={() => pickFire(i)}
+          />
+        ))}
         <UnitsLayer units={units} onSelect={selectIncident} />
         {/* Last, so every layer above already listens when it moves the map. */}
-        <OpenOnFires incidents={incidents} zoom={STREET_ZOOM} />
+        <OpenOnFires incidents={incidents} zoom={STREET_ZOOM} taken={Boolean(news.fire)} />
       </MapContainer>
       {/* The tiles' licence asks for this credit (Leaflet's own box is off). */}
       <span className="rpl-map-credit">{TILE_ATTRIBUTION}</span>
@@ -414,27 +394,40 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
               </li>
             ))}
           </ul>
-          {on.has('risk') && (
-            <>
-              <p className="rpl-map-legend-note">
-                <span className="rpl-legend-swatch rpl-legend-swatch--risk" aria-hidden="true" />
-                {t('High fire-risk zone (research-based)')}
-              </p>
-              <p className="rpl-map-legend-note">
-                <span className="rpl-legend-swatch rpl-legend-swatch--estimate" aria-hidden="true" />
-                {t('High fire risk (estimate, not from BFP)')}
-              </p>
-            </>
-          )}
+          {on.has('risk') && Object.entries(FIRE_RISK).map(([level, { tone, label }]) => (
+            <p key={level} className="rpl-map-legend-note">
+              <span className="rpl-legend-swatch" style={{ background: tone }} aria-hidden="true" />
+              {label}
+            </p>
+          ))}
           {!governsAll(access) && (
             <p className="rpl-map-legend-note">{t('Other organizations’ vehicles are never shown.')}</p>
+          )}
+          {on.has('risk') && (
+            <p className="rpl-map-legend-note rpl-map-legend-note--source">{t('Fire risk: RepLiT estimate')}</p>
           )}
           {wantsBarangays && <p className="rpl-map-legend-note rpl-map-legend-note--source">{BARANGAY_ATTRIBUTION}</p>}
         </section>
       )}
 
+      {news.fire && (
+        <NewFireCard
+          key={news.fire.id}
+          fire={news.fire}
+          ringing={news.isRinging}
+          more={news.more}
+          beside={isOpen}
+          onOpen={() => onOpenIncident(news.fire.id)}
+          onStop={() => acknowledge(news.fire.id)}
+          onGo={news.there ? null : news.go}
+          onNext={news.next}
+          onClose={news.close}
+        />
+      )}
+
       {selected && (
         <Selected
+          key={selected.id}
           inc={selected}
           onClose={() => setSelectedId(null)}
           onOpen={() => onOpenIncident(selected.id)}

@@ -6,7 +6,7 @@ import CiarView from '../components/reports/CiarView.jsx';
 import FiledReport from '../components/reports/FiledReport.jsx';
 import { useConsole } from '../components/ConsoleShell.jsx';
 import {
-  EmptyState, Mark, PageHeader, Pager, StatePanel, StatusChip, usePager,
+  EmptyState, Mark, PageHeader, Pager, StatePanel, StatusChip, Tabs, usePager,
 } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
 import { momentText, useCiar } from '../lib/ciar.js';
@@ -14,6 +14,7 @@ import { fireAt, fireName, placeTitle } from '../lib/place.js';
 import { fireTypeText } from '../lib/status.js';
 import SearchBox from '../components/ui/SearchBox.jsx';
 import BackButton from '../components/ui/BackButton.jsx';
+import ButtonFace, { useStage } from '../components/ui/ButtonFace.jsx';
 
 /* Reports & CIAR (REPLIT (MAIN) 10 · A60 878:8055, A61 878:8354, A62 878:8549,
  * A66 879:9446).
@@ -98,6 +99,7 @@ function ReportView({
   const [view, setView] = useState(openedOn ?? 'report');
   const [team, setTeam] = useState({ phase: 'loading', count: 0 });
   const [pdf, setPdf] = useState({ busy: false, error: null });
+  const pdfStage = useStage(pdf.busy, pdf.error);
   const [correcting, setCorrecting] = useState(false);
   const [notice, setNotice] = useState(null);
   const [onRecord, setOnRecord] = useState(0);
@@ -162,27 +164,14 @@ function ReportView({
         description={sub}
         actions={(
           <button type="button" className="rpl-button rpl-button--secondary" onClick={download} disabled={pdf.busy}>
-            {pdf.busy ? t('Preparing PDF…') : t('Download PDF')}
+            <ButtonFace stage={pdfStage} working={t('Preparing PDF…')}>{t('Download PDF')}</ButtonFace>
           </button>
         )}
       />
       {pdf.error && <p className="rpl-inline-error" role="alert">{pdf.error}</p>}
 
       <div className="rpl-toolbar">
-        <div className="rpl-tabs" role="tablist" aria-label={t('Report')}>
-          {TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={view === tab.key}
-              className={`rpl-tab${view === tab.key ? ' is-active' : ''}`}
-              onClick={() => setView(tab.key)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <Tabs label={t('Report')} at={view} onPick={setView} tabs={TABS} />
         {team.phase === 'ready' && team.count > 1 && (
           <p className="rpl-table-foot">{t('{count} teams filed for {fire}; the PDF has every one.', { count: team.count, fire: fireAt(report.area_designation) })}</p>
         )}

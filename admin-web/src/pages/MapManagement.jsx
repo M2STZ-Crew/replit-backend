@@ -20,12 +20,12 @@ import { useConsole } from '../components/ConsoleShell.jsx';
 import PlaceMarker from '../components/map/PlaceMarker.jsx';
 import { PointFacts, RISK } from '../components/map/PointDetail.jsx';
 import {
-  ConfirmDialog, Icon, Pager, SearchBox, Select, StatusChip, usePager,
+  ConfirmDialog, Icon, Pager, SearchBox, Select, StatusChip, Tabs, usePager,
 } from '../components/ui/index.js';
 import Skeleton from '../components/ui/Skeleton.jsx';
 import {
-  FACILITY_KINDS, MARKER_KINDS, RISK_CIRCLE_STYLE, RISK_RADIUS_M, RISK_RADIUS_MAX_M, RISK_RADIUS_MIN_M,
-  checkedDot, markerIcon, riskRadius,
+  FACILITY_KINDS, MARKER_KINDS, RISK_RADIUS_M, RISK_RADIUS_MAX_M, RISK_RADIUS_MIN_M,
+  checkedDot, markerIcon, riskCircleStyle, riskRadius,
 } from '../components/map/markers.js';
 import WaterRequests, { WATER_REQUEST_LAYERS } from '../components/water/WaterRequests.jsx';
 import { PERM, can } from '../lib/access.js';
@@ -751,7 +751,12 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
 
   const tabs = [
     { key: 'map', label: t('Map') },
-    { key: 'requests', label: t('Water requests'), count: requests.rows.length },
+    {
+      key: 'requests',
+      label: t('Water requests'),
+      badge: requests.rows.length > 0
+        && <span className="web-count-badge" aria-label={t('{count} waiting', { count: requests.rows.length })}>{requests.rows.length}</span>,
+    },
   ];
 
   return (
@@ -762,21 +767,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
           <h1 className="web-page-title">{t('Map settings')}</h1>
         </div>
         {manages ? (
-          <div className="rpl-tabs mm-tabs" role="tablist" aria-label={t('Map settings')}>
-            {tabs.map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={view === tab.key}
-                className={`rpl-tab${view === tab.key ? ' is-active' : ''}`}
-                onClick={() => setView(tab.key)}
-              >
-                {tab.label}
-                {tab.count > 0 && <span className="web-count-badge" aria-label={t('{count} waiting', { count: tab.count })}>{tab.count}</span>}
-              </button>
-            ))}
-          </div>
+          <Tabs label={t('Map settings')} className="mm-tabs" at={view} onPick={setView} tabs={tabs} />
         ) : (
           <p className="mm-bar-note">
             {deletesWater
@@ -852,7 +843,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
                   key={`halo-${r.id}`}
                   center={[p.lat, p.lng]}
                   radius={riskRadius(r)}
-                  pathOptions={RISK_CIRCLE_STYLE}
+                  pathOptions={riskCircleStyle(r.risk_level)}
                   // While a marker is being placed, a click inside a zone
                   // places it rather than opening that zone.
                   eventHandlers={form ? undefined : { click: () => openPlace('risk', r) }}
@@ -940,7 +931,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
               <Circle
                 center={[formPoint.lat, formPoint.lng]}
                 radius={formPoint.radius}
-                pathOptions={{ ...RISK_CIRCLE_STYLE, dashArray: '6 4', fillOpacity: 0.18 }}
+                pathOptions={{ ...riskCircleStyle(form.values.risk_level), dashArray: '6 4' }}
                 interactive={false}
               />
             )}
@@ -1183,9 +1174,9 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
                 <div className="mm-panel-foot">
                   <button type="button" className="mm-back" onClick={() => setForm(null)} disabled={saving}>{t('Cancel')}</button>
                   <button type="button" className="mm-add" onClick={submitForm} disabled={saving}>
-                    {saving
-                      ? t('Saving…')
-                      : form.mode === 'edit' ? t('Save changes') : t('Add {thing}', { thing: cfgOf(form.layer).singular.toLowerCase() })}
+                    <ButtonFace stage={saving ? 'working' : 'idle'} working={t('Saving…')}>
+                      {form.mode === 'edit' ? t('Save changes') : t('Add {thing}', { thing: cfgOf(form.layer).singular.toLowerCase() })}
+                    </ButtonFace>
                   </button>
                 </div>
               )}

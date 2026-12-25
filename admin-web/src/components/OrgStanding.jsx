@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { api } from '../api/client.js';
 import { t } from '../i18n/i18n.jsx';
+import ButtonFace from './ui/ButtonFace.jsx';
 import Select from './ui/Select.jsx';
 
 /* An affiliate's standing, and what the central hub may do about it
@@ -204,7 +205,7 @@ export default function OrgStanding({ org, canManage, onChanged }) {
                 onClick={confirm}
                 disabled={busy || (action === 'delete' && name.trim().toLowerCase() !== org.name.trim().toLowerCase())}
               >
-                {busy ? t('Working…') : ACTIONS[action].label()}
+                <ButtonFace stage={busy ? 'working' : 'idle'}>{ACTIONS[action].label()}</ButtonFace>
               </button>
             </div>
           </div>

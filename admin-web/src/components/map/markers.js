@@ -82,8 +82,21 @@ export const RISK_RADIUS_M = 150;
 export const RISK_RADIUS_MIN_M = 10;
 export const RISK_RADIUS_MAX_M = 5000;
 
-/// The circle a risk zone is drawn in, on every map.
-export const RISK_CIRCLE_STYLE = { color: '#e5675f', weight: 1.5, fillColor: '#e5675f', fillOpacity: 0.12 };
+/// A place's fire risk on every map (25 Dec 2026: "high = red, medium =
+/// orange, low = yellow"), as the app paints it. Most of Metro Manila is low,
+/// so that wash is faint.
+export const FIRE_RISK = {
+  high: { tone: '#ff3b30', wash: 0.36, get label() { return t('High fire risk'); } },
+  medium: { tone: '#ff9500', wash: 0.3, get label() { return t('Medium fire risk'); } },
+  low: { tone: '#ffcc00', wash: 0.16, get label() { return t('Low fire risk'); } },
+};
+
+/// The circle of a zone an Admin drew, in its level's colour (`critical` is
+/// high too).
+export function riskCircleStyle(level) {
+  const { tone, wash } = FIRE_RISK[level] ?? FIRE_RISK.high;
+  return { color: tone, weight: 1.5, fillColor: tone, fillOpacity: wash };
+}
 
 export function riskRadius(zone) {
   const r = Number(zone?.radius_m);
@@ -93,18 +106,21 @@ export function riskRadius(zone) {
 const cache = new Map();
 
 /// `found`: what a check says of a hydrant or cistern (lib/water.js foundOf).
-export function markerIcon(kind, selected = false, found = null) {
-  const key = `${kind}:${selected}:${found}`;
+/// `fallsIn`: it drops onto the map after so many ms (map/FireMarker.jsx).
+export function markerIcon(kind, selected = false, found = null, fallsIn = null) {
+  const key = `${kind}:${selected}:${found}:${fallsIn}`;
   if (cache.has(key)) return cache.get(key);
   const { tone, icon: glyph, sign } = markerLook(kind, found);
   const size = 48;
+  const html =
+    `<span class="rpl-marker-backing${selected ? ' is-selected' : ''}"></span>` +
+    `<span class="rpl-marker-disc rpl-tone--${tone}${selected ? ' is-selected' : ''}">` +
+    `<img src="/icons/map/${glyph}.svg" alt="" width="${selected ? 24 : 20}" height="${selected ? 24 : 20}"></span>` +
+    (sign ? `<span class="rpl-marker-sign rpl-marker-sign--${sign}"></span>` : '');
   const icon = L.divIcon({
     className: 'rpl-marker',
-    html:
-      `<span class="rpl-marker-backing${selected ? ' is-selected' : ''}"></span>` +
-      `<span class="rpl-marker-disc rpl-tone--${tone}${selected ? ' is-selected' : ''}">` +
-      `<img src="/icons/map/${glyph}.svg" alt="" width="${selected ? 24 : 20}" height="${selected ? 24 : 20}"></span>` +
-      (sign ? `<span class="rpl-marker-sign rpl-marker-sign--${sign}"></span>` : ''),
+    // Leaflet holds the marker itself in place.
+    html: fallsIn == null ? html : `<span class="rpl-marker-fall" style="--wait: ${fallsIn}ms">${html}</span>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });

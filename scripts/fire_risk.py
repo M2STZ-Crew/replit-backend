@@ -1,11 +1,9 @@
-"""Estimate which barangays outside Pasay are at high fire risk (v1.12.60).
+"""Estimate the fire risk of the barangays outside Pasay (v1.12.60).
 
     python scripts/fire_risk.py
 
-A barangay is high when it is very crowded, or crowded and far from help:
-
-- 900 or more people per hectare, or
-- 500 or more, with the nearest fire station over 1 km from its middle.
+A barangay's level is high, medium or low by how crowded it is and how far its
+middle is from the nearest fire station (the rule: app/services/fire_levels.py).
 
 It reads only files in docs/ (the 2020 Census, PSA's outlines, OpenStreetMap's
 fire stations), writes docs/metro-manila/metro-manila-fire-risk-estimates.csv
@@ -21,12 +19,18 @@ import gzip
 import json
 import math
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-DOCS = Path(__file__).resolve().parents[1] / "docs"
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from app.services.fire_levels import Level, level  # noqa: E402
+
+DOCS = ROOT / "docs"
 OUTLINES = DOCS / "barangays" / "ncr-barangays-psa.geojson.gz"
 BARANGAYS = DOCS / "barangays" / "metro-manila-barangays.csv"
 PASAY = DOCS / "barangays" / "pasay-high-fire-risk-barangays.csv"
@@ -34,9 +38,6 @@ PEOPLE = DOCS / "metro-manila" / "metro-manila-population-2020.csv"
 STATIONS = DOCS / "metro-manila" / "metro-manila-fire-stations-osm.csv"
 ESTIMATES = DOCS / "metro-manila" / "metro-manila-fire-risk-estimates.csv"
 
-VERY_CROWDED = 900  # people per hectare
-CROWDED = 500
-FAR_M = 1000
 # When the people, the outlines and the stations were last read together.
 ESTIMATED_ON = date(2026, 12, 25)
 
@@ -56,10 +57,12 @@ class Estimate:
     station_m: int
 
     @property
+    def level(self) -> Level:
+        return level(self.people_per_hectare, self.station_m)
+
+    @property
     def high(self) -> bool:
-        return self.people_per_hectare >= VERY_CROWDED or (
-            self.people_per_hectare >= CROWDED and self.station_m > FAR_M
-        )
+        return self.level == "high"
 
 
 def metres(lng: float, lat: float) -> Point:
@@ -122,6 +125,17 @@ def estimate() -> list[Estimate]:
     return sorted(estimates, key=lambda e: e.pcode)
 
 
+def pasays_medium(estimates: list[Estimate]) -> set[int]:
+    """Pasay's barangays, by number, that are not on its list and not low by the
+    rule: what app/services/fire_levels.py keeps."""
+    listed = {r["pcode"] for r in _rows(PASAY)}
+    return {
+        int(e.pcode[-3:])
+        for e in estimates
+        if e.city == "Pasay" and e.pcode not in listed and e.level != "low"
+    }
+
+
 def agreement(estimates: list[Estimate]) -> tuple[int, int, int, int]:
     """Pasay's barangays: how many the rule calls high, how many of those are on
     Pasay's own list, and how many are on the list and in the city at all."""
@@ -150,10 +164,11 @@ def main() -> int:
     estimates = estimate()
     write(estimates)
     elsewhere = [e for e in estimates if e.city != "Pasay"]
-    high = [e for e in elsewhere if e.high]
-    print(f"{len(high)} of {len(elsewhere)} barangays outside Pasay are high:")
+    print(f"{len(elsewhere)} barangays outside Pasay; high, medium and low:")
     for city in sorted({e.city for e in elsewhere}):
-        print(f"  {city}: {sum(e.city == city for e in high)}")
+        levels = Counter(e.level for e in elsewhere if e.city == city)
+        print(f"  {city}: {levels['high']}, {levels['medium']}, {levels['low']}")
+    print(f"Medium in Pasay, beside its list: {sorted(pasays_medium(estimates))}")
     called, right, listed, pasay = agreement(estimates)
     print(
         f"In Pasay the same rule calls {called} of {pasay} high; {right} of them "

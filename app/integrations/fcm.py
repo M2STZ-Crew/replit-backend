@@ -133,8 +133,8 @@ SOUND_CHANNELS_V2: dict[SoundCategory, str] = {
     # app v1.12.53 and later have these two (FAR_VOICE_SINCE).
     "far_en": "citizen_far_en_v1",
     "far_tl": "citizen_far_tl_v1",
-    # v1.12.62: staff voices, by language. Only app v2.0.6 and later have
-    # these six (STAFF_VOICES_SINCE).
+    # v1.12.62: staff voices, by language. Only app v2.0.6 to v2.0.8 have
+    # these six (STAFF_VOICES_SINCE); a later one has RHYTHM_CHANNELS.
     "alarm_request_en": "alarm_request_en_v1",
     "alarm_request_tl": "alarm_request_tl_v1",
     "alarm_raised_en": "alarm_raised_en_v1",
@@ -192,6 +192,34 @@ def has_staff_voices(installed: str | None) -> bool:
     """Whether a phone on ``installed`` has the staff voices (app v2.0.6)."""
     version = app_version_of(installed)
     return version is not None and version >= STAFF_VOICES_SINCE
+
+
+# v1.12.63 (25 Dec 2026, answered: "Own rhythm per alert"): a crew can tell a
+# new fire, a call for help and a raised alarm apart with the phone in a
+# pocket. In milliseconds: off, on, off, on ... Three long ones are a new fire
+# and all other news. The app has the same (Rhythm in lib/alerts/buzz.dart).
+_HELP = (0, 120, 90, 120, 90, 480)
+_RAISED = (0, 260, 110, 260, 110, 260, 110, 260)
+RHYTHMS: dict[SoundCategory, tuple[int, ...]] = {
+    "alarm_request_en": _HELP,
+    "alarm_request_tl": _HELP,
+    "alarm_raised_en": _RAISED,
+    "alarm_raised_tl": _RAISED,
+    "fire_code_en": _HELP,
+    "fire_code_tl": _HELP,
+}
+
+# A channel's vibration is fixed once the phone has made it, so app v2.0.9
+# makes these channels in place of the staff voices' first ones, and deletes
+# those.
+RHYTHMS_SINCE = (2, 0, 9)
+RHYTHM_CHANNELS: dict[SoundCategory, str] = {sound: f"{sound}_v2" for sound in RHYTHMS}
+
+
+def has_rhythms(installed: str | None) -> bool:
+    """Whether a phone on ``installed`` has RHYTHM_CHANNELS (app v2.0.9)."""
+    version = app_version_of(installed)
+    return version is not None and version >= RHYTHMS_SINCE
 
 
 # What a phone lights up and shows on its lock screen for: a new fire, and
@@ -413,6 +441,7 @@ def android_config(
     channel: str | None = None,
     recording: str | None = None,
     modern: bool = False,
+    rhythms: bool = False,
 ) -> messaging.AndroidConfig:
     """How Android shows the push: which channel, and so which sound.
 
@@ -430,13 +459,20 @@ def android_config(
     (``SOUND_CHANNELS_V2``). An older app has no channel for the National
     ID's sounds, so it hears those as before, on ``UPDATES_CHANNEL`` with its
     own tone.
+
+    ``rhythms`` (v1.12.63): the phone has app v2.0.9's channels, where a staff
+    voice also vibrates in a rhythm of its own (``RHYTHMS``). Android before 8
+    has no channels and vibrates as the push says.
     """
+    rhythm: tuple[int, ...] | None = None
     if silent:
         channel_id, file, phone_tone, urgent = SILENT_CHANNEL, None, False, True
     elif sound is not None and (modern or sound in SOUND_CHANNELS):
         channels = SOUND_CHANNELS_V2 if modern else SOUND_CHANNELS
         channel_id, file, phone_tone = channels[sound], f"sound_{sound}", False
         urgent = sound in _URGENT
+        if rhythms and sound in RHYTHMS:
+            channel_id, rhythm = RHYTHM_CHANNELS[sound], RHYTHMS[sound]
     else:
         channel_id, file, urgent = channel or UPDATES_CHANNEL, recording, False
         phone_tone = recording is None
@@ -446,7 +482,8 @@ def android_config(
             channel_id=channel_id,
             sound=file,
             default_sound=phone_tone,
-            default_vibrate_timings=True,
+            default_vibrate_timings=rhythm is None,
+            vibrate_timings_millis=list(rhythm) if rhythm else None,
             priority="max" if urgent else "high",
             visibility="public",
             tag=tag,
@@ -498,27 +535,34 @@ class PushService:
         there rather than the phone's tone ("No phone tone anywhere"); every
         other phone, and every phone when ``versions`` is left out, on the
         channels an older app has. A staff voice (v1.12.62) is the fire
-        recording on a phone without it.
+        recording on a phone without it, and vibrates in its own rhythm on app
+        v2.0.9 and later (v1.12.63).
         """
         if not tokens or _fcm_app is None:
             return PushResult()
 
-        def _heard(token: str) -> tuple[bool, SoundCategory | None]:
-            """Whether this phone has the new channels, and the sound it plays."""
+        def _heard(token: str) -> tuple[bool, bool, SoundCategory | None]:
+            """Whether this phone has the new channels and the rhythms, and the
+            sound it plays."""
             installed = versions.get(token) if versions is not None else None
             modern = has_new_channels(installed)
-            if sound in STAFF_VOICE_SOUNDS and not has_staff_voices(installed):
-                return modern, "fire"
+            if sound in STAFF_VOICE_SOUNDS:
+                if not has_staff_voices(installed):
+                    return modern, False, "fire"
+                return modern, has_rhythms(installed), sound
             if modern and sound is None and not silent and channel is None:
-                return modern, "citizen"
-            return modern, sound
+                return modern, False, "citizen"
+            return modern, False, sound
 
-        groups: dict[tuple[bool, SoundCategory | None], list[str]] = {}
+        groups: dict[tuple[bool, bool, SoundCategory | None], list[str]] = {}
         for token in tokens:
             groups.setdefault(_heard(token), []).append(token)
 
         def _message(
-            group: list[str], modern: bool, group_sound: SoundCategory | None
+            group: list[str],
+            modern: bool,
+            rhythms: bool,
+            group_sound: SoundCategory | None,
         ) -> messaging.MulticastMessage:
             payload = dict(data or {})
             if silent:
@@ -536,14 +580,15 @@ class PushService:
                     channel=channel,
                     recording=recording,
                     modern=modern,
+                    rhythms=rhythms,
                 ),
             )
 
         def _send() -> PushResult:
             total = PushResult()
-            for (modern, group_sound), group in groups.items():
+            for (modern, rhythms, group_sound), group in groups.items():
                 batch = messaging.send_each_for_multicast(
-                    _message(group, modern, group_sound), app=_fcm_app
+                    _message(group, modern, rhythms, group_sound), app=_fcm_app
                 )
                 total.success_count += batch.success_count
                 total.failure_count += batch.failure_count

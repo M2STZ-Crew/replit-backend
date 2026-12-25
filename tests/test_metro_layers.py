@@ -14,6 +14,8 @@ from typing import Any
 
 import pytest
 
+from app.services import fire_levels
+from app.services.fire_levels import level_of
 from scripts import fire_risk
 from scripts.fire_risk import Estimate
 from scripts.load_metro_layers import check, read
@@ -70,19 +72,50 @@ def test_a_wrong_file_is_never_loaded(change: Any, problem: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("per_hectare", "station_m", "high"),
+    ("per_hectare", "station_m", "level"),
     [
-        (900.0, 100, True),
-        (899.9, 1000, False),
-        (899.9, 1001, True),
-        (500.0, 1001, True),
-        (499.9, 5000, False),
+        (900.0, 100, "high"),
+        (899.9, 1000, "medium"),
+        (899.9, 1001, "high"),
+        (500.0, 1001, "high"),
+        (500.0, 1000, "medium"),
+        (499.9, 5000, "medium"),
+        (499.9, 1000, "low"),
+        (250.0, 1001, "medium"),
+        (249.9, 5000, "low"),
     ],
 )
-def test_high_is_very_crowded_or_crowded_and_far_from_a_station(
-    per_hectare: float, station_m: int, high: bool
+def test_a_level_is_how_crowded_it_is_and_how_far_help_is(
+    per_hectare: float, station_m: int, level: str
 ) -> None:
-    assert Estimate("PH1303901001", "Manila", 1000, per_hectare, station_m).high is high
+    estimate = Estimate("PH1303901001", "Manila", 1000, per_hectare, station_m)
+    assert estimate.level == level
+    assert estimate.high is (level == "high")
+
+
+def test_the_map_paints_each_barangay_its_level() -> None:
+    def level(pcode: str, listed: bool = False, **known: Any) -> str | None:
+        numbers = {"people_per_hectare": None, "station_m": None, **known}
+        return level_of(pcode, listed=listed, **numbers)
+
+    assert level("PH1303901070", people_per_hectare=950.0, station_m=300) == "high"
+    assert level("PH1303901070", people_per_hectare=600.0, station_m=300) == "medium"
+    assert level("PH1303901070", people_per_hectare=90.0, station_m=300) == "low"
+    # Nobody was counted there.
+    assert level("PH1303901071") is None
+    # Pasay: its own list is high, whatever the rule; no other is.
+    assert level("PH1307605183", listed=True) == "high"
+    assert level("PH1307605001") == "medium"
+    assert level("PH1307605076") == "low"
+
+
+def test_pasays_levels_are_what_the_rule_makes() -> None:
+    """fire_levels.py keeps them, because the database holds no numbers for
+    Pasay."""
+    estimates = fire_risk.estimate()
+    medium = fire_risk.pasays_medium(estimates)
+    assert medium == fire_levels._PASAY_MEDIUM
+    assert len(medium) == 65
 
 
 def test_a_barangays_size_leaves_out_its_holes() -> None:
@@ -135,6 +168,10 @@ def test_the_notes_give_the_estimates_true_numbers() -> None:
         f"Manila and {high['Caloocan']} in Caloocan, and none in nine of the other cities"
     ) in notes
     assert len(CITIES - {"Pasay"} - high.keys()) == 9
+    red = sum(high.values()) + listed
+    orange = sum(e.level == "medium" for e in elsewhere) + len(fire_risk.pasays_medium(estimates))
+    yellow = len(estimates) - red - orange
+    assert f"{red} barangays are high, {orange} medium and {yellow} low" in notes
     assert (
         f"it calls {called} of Pasay's {pasay} barangays high, and {right} of those "
         f"({right / called:.0%}) are on the list, which holds {listed / pasay:.0%} of the city"

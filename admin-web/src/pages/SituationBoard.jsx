@@ -5,6 +5,7 @@ import AwayNotice from '../components/AwayNotice.jsx';
 import { useConsole } from '../components/ConsoleShell.jsx';
 import OrgConsoles from '../components/OrgConsoles.jsx';
 import StatisticsPanel from '../components/stats/StatisticsPanel.jsx';
+import CountUp from '../components/ui/CountUp.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import { PageHeader, StatusChip } from '../components/ui/index.js';
 import { useLiveFeed, useSurfaceVisit } from '../live/LiveFeed.jsx';
@@ -63,7 +64,7 @@ function QueueCard({ icon, count, label, note, onOpen, loading, attention = fals
         ) : (
           <>
             <span className="rpl-queue-main">
-              <span className="rpl-queue-count">{count}</span>
+              <span className="rpl-queue-count"><CountUp value={count} /></span>
               <span className="rpl-queue-label">{label}</span>
             </span>
             {note && <span className="rpl-queue-note">{note}</span>}
