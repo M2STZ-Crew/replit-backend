@@ -1,11 +1,15 @@
+import { useId } from 'react';
+
 import { t } from '../../i18n/i18n.jsx';
+import CountUp from '../ui/CountUp.jsx';
 
 /* Alarm levels as a ring (ADM-20, 6 Dec 2026; Web / Legend row): each
  * level's share of the period's fires, in the ladder's colours from 12
  * o'clock, round the total. The legend beside it is the ring's table, with
  * every count and share, so nothing rests on colour or hover. 144 px across,
  * 23 thick, 2 px between segments at both edges. `rows`: [{ key, name,
- * count, color }], `color` a CSS variable. */
+ * count, color }], `color` a CSS variable. It is uncovered clockwise as it
+ * comes in (v1.12.63): the mask's stroke runs once round. */
 
 const SIZE = 144;
 const OUTER = 72;
@@ -34,6 +38,7 @@ function segment(from, to) {
 }
 
 export default function AlarmRing({ caption, nameHeading, rows, total, empty }) {
+  const mask = `rpl-ring-${useId().replace(/\W/g, '')}`;
   const sum = rows.reduce((n, row) => n + row.count, 0);
   if (!total || !sum) return <p className="rpl-chart-none is-inline">{empty}</p>;
 
@@ -50,19 +55,34 @@ export default function AlarmRing({ caption, nameHeading, rows, total, empty }) 
     <div className="rpl-ring-wrap">
       <div className="rpl-ring" aria-hidden="true">
         <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} focusable="false">
-          {drawn.length === 1 ? (
+          <mask id={mask} maskUnits="userSpaceOnUse" x="0" y="0" width={SIZE} height={SIZE}>
             <circle
+              className="rpl-ring-reveal"
               cx={MIDDLE}
               cy={MIDDLE}
               r={(OUTER + INNER) / 2}
+              pathLength="1"
               fill="none"
-              strokeWidth={OUTER - INNER}
-              style={{ stroke: `var(${drawn[0].color})` }}
+              stroke="#fff"
+              strokeWidth={OUTER - INNER + 4}
+              transform={`rotate(-90 ${MIDDLE} ${MIDDLE})`}
             />
-          ) : arcs.map(({ row, d }) => d && <path key={row.key} d={d} style={{ fill: `var(${row.color})` }} />)}
+          </mask>
+          <g mask={`url(#${mask})`}>
+            {drawn.length === 1 ? (
+              <circle
+                cx={MIDDLE}
+                cy={MIDDLE}
+                r={(OUTER + INNER) / 2}
+                fill="none"
+                strokeWidth={OUTER - INNER}
+                style={{ stroke: `var(${drawn[0].color})` }}
+              />
+            ) : arcs.map(({ row, d }) => d && <path key={row.key} d={d} style={{ fill: `var(${row.color})` }} />)}
+          </g>
         </svg>
         <span className="rpl-ring-total">
-          <span className="rpl-ring-count">{total}</span>
+          <span className="rpl-ring-count"><CountUp value={total} /></span>
           <span className="rpl-ring-unit">{total === 1 ? t('fire') : t('fires')}</span>
         </span>
       </div>

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from datetime import date
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -211,7 +212,7 @@ class _LayerDb:
                 "number": "76", "zone": 10, "district": None, "city": "Pasay",
                 "area_geojson": outline, "risk_zone": None, "risk_level": None,
                 "risk_source": None, "assessment_start": None, "assessment_end": None,
-                "estimated_high": False,
+                "estimated_high": False, "people_per_hectare": None, "station_m": None,
             },
             {
                 "pcode": "PH1307605183", "name": "Barangay 183", "kind": "numbered",
@@ -219,14 +220,21 @@ class _LayerDb:
                 "area_geojson": outline, "risk_zone": 20, "risk_level": "High",
                 "risk_source": "RepLiT research-based fire incident assessment",
                 "assessment_start": date(2022, 1, 1), "assessment_end": date(2026, 11, 19),
-                "estimated_high": False,
+                "estimated_high": False, "people_per_hectare": None, "station_m": None,
             },
             {
                 "pcode": "PH1303901070", "name": "Barangay 70", "kind": "numbered",
                 "number": "70", "zone": 6, "district": "Tondo", "city": "Manila",
                 "area_geojson": outline, "risk_zone": None, "risk_level": None,
                 "risk_source": None, "assessment_start": None, "assessment_end": None,
-                "estimated_high": True,
+                "estimated_high": True, "people_per_hectare": Decimal("1210.4"), "station_m": 640,
+            },
+            {
+                "pcode": "PH1303901071", "name": "Barangay 71", "kind": "numbered",
+                "number": "71", "zone": 6, "district": "Tondo", "city": "Manila",
+                "area_geojson": outline, "risk_zone": None, "risk_level": None,
+                "risk_source": None, "assessment_start": None, "assessment_end": None,
+                "estimated_high": False, "people_per_hectare": Decimal("640"), "station_m": 700,
             },
         ]
 
@@ -251,7 +259,7 @@ def test_everyone_gets_the_layer_gzipped_with_the_high_zones_labelled(
     response = layer_client.get("/map/barangays", headers={"Accept-Encoding": "gzip"})
     assert response.status_code == 200
     assert response.headers["content-encoding"] == "gzip"
-    plain, high, estimated = response.json()  # the client unpacks it
+    plain, high, estimated, medium = response.json()  # the client unpacks it
     assert (plain["name"], plain["zone"], plain["risk"]) == ("Barangay 76", 10, None)
     assert plain["fire_risk"] is None
     assert high["risk"] == {
@@ -274,9 +282,15 @@ def test_everyone_gets_the_layer_gzipped_with_the_high_zones_labelled(
         "estimate": True,
         "label": "High fire risk (estimate, not from BFP)",
     }
+    # And every barangay's level (v1.12.63). Only the high ones are in the
+    # older fields: apps up to 2.0.8 paint whatever is there red.
+    assert [b["fire_level"] for b in (plain, high, estimated, medium)] == [
+        "low", "high", "high", "medium",
+    ]  # fmt: skip
+    assert medium["risk"] is None and medium["fire_risk"] is None
     unpacked = layer_client.get("/map/barangays", headers={"Accept-Encoding": "identity"})
     assert "content-encoding" not in unpacked.headers
-    assert len(unpacked.json()) == 3
+    assert len(unpacked.json()) == 4
 
 
 def test_before_its_migration_the_layer_is_empty(layer_client: TestClient) -> None:

@@ -7,7 +7,7 @@ import { ManageAccountDialog, PasswordLinkDialog, accountEyebrow } from '../comp
 import { useConsole } from '../components/ConsoleShell.jsx';
 import Pager, { usePager } from '../components/ui/Pager.jsx';
 import {
-  ConfirmDialog, EmptyState, PageHeader, StatePanel, StatusChip,
+  ConfirmDialog, EmptyState, PageHeader, StatePanel, StatusChip, Tabs,
 } from '../components/ui/index.js';
 import { PERM, can, governsAll } from '../lib/access.js';
 import { fireAt, fireName } from '../lib/place.js';
@@ -260,24 +260,15 @@ export default function Accounts({ onOpenIncident }) {
       )}
 
       <div className="rpl-toolbar">
-        <div className="rpl-tabs" role="tablist" aria-label={t('Accounts')}>
-          {[
+        <Tabs
+          label={t('Accounts')}
+          at={tab}
+          onPick={setTab}
+          tabs={[
             { key: 'sub_admin', label: t('Coordinators') },
             { key: 'response_team', label: managesResponders ? t('Responders') : t('Responders · view only') },
-          ].map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.key}
-              className={`rpl-tab${tab === t.key ? ' is-active' : ''}`}
-              onClick={() => setTab(t.key)}
-            >
-              {t.label}
-              {!loading && <span className="rpl-tab-count">{counts[t.key]}</span>}
-            </button>
-          ))}
-        </div>
+          ].map((one) => ({ ...one, badge: !loading && <span className="rpl-tab-count">{counts[one.key]}</span> }))}
+        />
         <SearchBox label={t('Search accounts')} placeholder={t('Search names, emails and titles')} value={query} onChange={setQuery} />
       </div>
 

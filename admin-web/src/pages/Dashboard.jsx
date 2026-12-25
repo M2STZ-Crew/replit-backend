@@ -1,12 +1,16 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+} from 'react';
 
 import { useAuth } from '../auth.jsx';
 import AlarmBanner from '../components/AlarmBanner.jsx';
 import ConsoleShell from '../components/ConsoleShell.jsx';
-import { MOVED, destinationKeys } from '../components/shell/nav.js';
+import { MOVED, NAV, SETTINGS, destinationKeys } from '../components/shell/nav.js';
 import { StatePanel } from '../components/ui/index.js';
 import * as records from '../integrations/records.js';
 import { consoleOf } from '../lib/access.js';
+import { play } from '../lib/motion.js';
+import { placeOf } from '../lib/place.js';
 import { LiveFeedProvider } from '../live/LiveFeed.jsx';
 import { OPEN_INCIDENT_EVENT, OPEN_REQUEST_EVENT } from '../sound/alarm.js';
 import SituationBoard from './SituationBoard.jsx';
@@ -63,6 +67,25 @@ function followMove() {
   window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/${key}`);
 }
 
+/* A page comes in from the side of the menu it is on (v1.12.63). Only as it is
+ * opened: a page that moves would hold its own messages and sheets. The maps
+ * fill the screen, so they only fade. */
+const ORDER = [...NAV, SETTINGS].map((item) => item.key);
+
+function usePageFlow(active) {
+  const scroll = useRef(null);
+  const was = useRef(active);
+  useLayoutEffect(() => {
+    const way = Math.sign(ORDER.indexOf(active) - ORDER.indexOf(was.current));
+    was.current = active;
+    const page = way && scroll.current.querySelector(':scope > .rpl-page');
+    if (page) {
+      play(page, [{ opacity: 0, transform: `translateY(${way * 12}px)` }, { opacity: 1, transform: 'none' }]);
+    }
+  }, [active]);
+  return scroll;
+}
+
 export default function Dashboard() {
   return (
     <LiveFeedProvider>
@@ -71,7 +94,7 @@ export default function Dashboard() {
   );
 }
 
-function Destination({ active, focusId, focusTab, focusPoint, go }) {
+function Destination({ active, focusId, focusTab, focusPoint, go, map }) {
   switch (active) {
     case 'dashboard':
       return <SituationBoard onNavigate={go} />;
@@ -91,6 +114,7 @@ function Destination({ active, focusId, focusTab, focusPoint, go }) {
           onOpenIncident={(incidentId) => go('incidents', { incidentId })}
           onManage={() => go('mapsettings')}
           onEditPoint={(layer, id) => go('mapsettings', { tab: layer, point: { layer, id } })}
+          {...map}
         />
       );
     case 'requests':
@@ -154,6 +178,10 @@ function Console() {
   const [focusTab, setFocusTab] = useState(null);
   // The place Edit was pressed for on the live map (v1.12.47).
   const [focusPoint, setFocusPoint] = useState(null);
+  // The fire an alert asked the live map to show, and the new ones whose card
+  // was closed there: those are among the alerts on top again (v1.12.63).
+  const [focusFire, setFocusFire] = useState(null);
+  const [closedCards, setClosedCards] = useState([]);
 
   const go = useCallback((wanted, opts = {}) => {
     const moved = MOVED[wanted] ?? wanted;
@@ -162,6 +190,7 @@ function Console() {
     setFocusId(opts.incidentId ?? opts.requestKey ?? null);
     setFocusTab(opts.tab ?? null);
     setFocusPoint(opts.point ?? null);
+    setFocusFire(opts.fireId ? { id: opts.fireId } : null);
     const hash = key === 'dashboard' ? '' : `#/${key}`;
     if (window.location.hash !== hash) {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hash}`);
@@ -170,6 +199,11 @@ function Console() {
 
   const openIncident = useCallback((incidentId) => go('incidents', { incidentId }), [go]);
   const openRequest = useCallback((requestKey) => go('requests', { requestKey }), [go]);
+  const showOnMap = useCallback((fireId) => {
+    setClosedCards((prev) => prev.filter((id) => id !== fireId));
+    go('map', { fireId });
+  }, [go]);
+  const closeCards = useCallback((ids) => setClosedCards((prev) => [...new Set([...prev, ...ids])]), []);
 
   // A desktop alert was clicked: bring its incident up, or its request.
   // Opening an incident there acknowledges the alarm, as any open of one does.
@@ -194,6 +228,7 @@ function Console() {
       setFocusId(null);
       setFocusTab(null);
       setFocusPoint(null);
+      setFocusFire(null);
     };
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
@@ -210,18 +245,34 @@ function Console() {
     return () => clearTimeout(t);
   }, []);
 
+  const scroll = usePageFlow(active);
   const flush = active === 'map' || active === 'mapsettings';
-  const banner = <AlarmBanner onOpen={openIncident} onOpenRequest={openRequest} />;
+  const banner = (
+    <AlarmBanner
+      onOpen={openIncident}
+      onOpenRequest={openRequest}
+      onShowOnMap={showOnMap}
+      overMap={flush}
+      hasCard={active === 'map' ? (fire) => placeOf(fire) && !closedCards.includes(fire.id) : null}
+    />
+  );
 
   return (
     <ConsoleShell active={active} onNavigate={go}>
       {/* The ringing Areas sit at the top of the page (A21); over the
           full-bleed map they sit above it instead. */}
       {flush && banner}
-      <div className={`db-scroll rpl-scroll${flush ? ' db-scroll-flush' : ''}`}>
+      <div className={`db-scroll rpl-scroll${flush ? ' db-scroll-flush' : ''}`} ref={scroll}>
         {!flush && banner}
         <Suspense fallback={<StatePanel kind="loading" skeleton="detail" rows={3} title={t('Opening…')} busy />}>
-          <Destination active={active} focusId={focusId} focusTab={focusTab} focusPoint={focusPoint} go={go} />
+          <Destination
+            active={active}
+            focusId={focusId}
+            focusTab={focusTab}
+            focusPoint={focusPoint}
+            go={go}
+            map={{ focus: focusFire, closedCards, onCloseCards: closeCards }}
+          />
         </Suspense>
       </div>
     </ConsoleShell>

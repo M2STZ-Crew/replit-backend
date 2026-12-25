@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import AgencyPlate from '../ui/AgencyPlate.jsx';
+import Glide from '../ui/Glide.jsx';
 import Icon from '../ui/Icon.jsx';
 import { GROUPS, SETTINGS } from './nav.js';
 import { t } from '../../i18n/i18n.jsx';
@@ -10,7 +11,8 @@ import { t } from '../../i18n/i18n.jsx';
  * the toggle beside the logo, v1.12.50, and until then below 1280 px) a
  * 72 px rail of icon-only destinations whose label is the accessible name and
  * the tooltip. Active is the mobile nav treatment — coral tint, 1.5 px coral
- * edge, bright icon, bold label; inactive icons stay icon/secondary.
+ * edge, bright icon, bold label; inactive icons stay icon/secondary. The tint
+ * and its edge glide to the destination picked (v1.12.63, ui/Glide.jsx).
  *
  * Only the destinations scroll: the toggle, Settings and the account stay in
  * view however many destinations there are. */
@@ -33,6 +35,7 @@ function SidebarItem({ item, active, count, countLabel, onClick }) {
       onClick={onClick}
       aria-current={on ? 'page' : undefined}
     >
+      {on && <span className="rpl-nav-glow" data-glide aria-hidden="true" />}
       <Icon name={item.icon} />
       <span className="rpl-nav-label">{item.label}</span>
       <CountBadge count={count} label={countLabel} />
@@ -51,6 +54,7 @@ function RailItem({ item, active, count, countLabel, onClick, tip }) {
       aria-label={count ? `${item.label}, ${countLabel}` : item.label}
       {...tip(count ? `${item.label} · ${count}` : item.label)}
     >
+      {on && <span className="rpl-nav-glow" data-glide aria-hidden="true" />}
       <Icon name={item.icon} size={24} />
       {count > 0 && <span className="rpl-count rpl-rail-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
     </button>
@@ -147,7 +151,7 @@ export default function Sidebar({
 
   const Item = rail ? RailItem : SidebarItem;
   return (
-    <aside className={`rpl-sidebar${rail ? ' is-rail' : ''}`} aria-label={t('Console')}>
+    <Glide as="aside" at={active} className={`rpl-sidebar${rail ? ' is-rail' : ''}`} aria-label={t('Console')}>
       <Brand rail={rail} onToggle={onToggle} tip={tip} />
       <Organization org={org} rail={rail} />
 
@@ -216,6 +220,6 @@ export default function Sidebar({
       {rail && hint && (
         <span className="rpl-rail-tip" style={{ top: hint.top, left: hint.left }} aria-hidden="true">{hint.text}</span>
       )}
-    </aside>
+    </Glide>
   );
 }

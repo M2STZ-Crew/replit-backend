@@ -1,6 +1,6 @@
 [project]
 name = "replit-backend"
-version = "1.12.62"
+version = "1.12.63"
 description = "RepLiT — fire reporting and response for Metro Manila (FastAPI backend)"
 readme = "README.md"
 requires-python = ">=3.11"

@@ -9,6 +9,7 @@ import {
 } from '../../lib/requests.js';
 import { fireTypeText, statusOf } from '../../lib/status.js';
 import { useConsole } from '../ConsoleShell.jsx';
+import ButtonFace from '../ui/ButtonFace.jsx';
 import { BackButton, ConfirmDialog, PageHeader, StatusChip } from '../ui/index.js';
 import { Answer, Facts, History } from './parts.jsx';
 
@@ -55,7 +56,8 @@ export default function HelpDetail({ request: r, onBack, onOpenIncident, onAsk, 
   const [water, setWater] = useState(null);
   const [asking, setAsking] = useState(null);
   const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
+  // The answer on its way, if any.
+  const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
 
   const between = Boolean(r.to_organization_id);
@@ -135,14 +137,14 @@ export default function HelpDetail({ request: r, onBack, onOpenIncident, onAsk, 
   }
 
   async function press(status) {
-    setBusy(true);
+    setBusy(status);
     setError(null);
     try {
       await answer(status);
     } catch (e) {
       setError(e?.message || t('Your answer was not saved. Try again.'));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -215,23 +217,27 @@ export default function HelpDetail({ request: r, onBack, onOpenIncident, onAsk, 
             <div className="rpl-reply-actions">
               {between ? (
                 <>
-                  <button type="button" className="rpl-button rpl-button--primary rpl-button--run" disabled={busy} onClick={() => ask('accepted')}>{t('Accept')}</button>
+                  <button type="button" className="rpl-button rpl-button--primary rpl-button--run" disabled={Boolean(busy)} onClick={() => ask('accepted')}>{t('Accept')}</button>
                   <p className="rpl-reply-help">{t('Say what is on its way.')}</p>
                 </>
               ) : asksOthers(access) && (
                 <>
-                  <button type="button" className="rpl-button rpl-button--primary rpl-button--run" disabled={busy || !canAsk} onClick={onAsk}>{t('Ask another organization')}</button>
+                  <button type="button" className="rpl-button rpl-button--primary rpl-button--run" disabled={Boolean(busy) || !canAsk} onClick={onAsk}>{t('Ask another organization')}</button>
                   <p className="rpl-reply-help">{askHelp}</p>
                 </>
               )}
               <div className="rpl-reply-row">
                 {r.status === 'sent' && (
-                  <button type="button" className="rpl-button rpl-button--secondary" disabled={busy} onClick={() => press('acknowledged')}>{t('Acknowledge')}</button>
+                  <button type="button" className="rpl-button rpl-button--secondary" disabled={Boolean(busy)} onClick={() => press('acknowledged')}>
+                    <ButtonFace stage={busy === 'acknowledged' ? 'working' : 'idle'}>{t('Acknowledge')}</ButtonFace>
+                  </button>
                 )}
                 {r.status === 'acknowledged' && !between && (
-                  <button type="button" className="rpl-button rpl-button--secondary" disabled={busy} onClick={() => press('done')}>{t('Mark done')}</button>
+                  <button type="button" className="rpl-button rpl-button--secondary" disabled={Boolean(busy)} onClick={() => press('done')}>
+                    <ButtonFace stage={busy === 'done' ? 'working' : 'idle'}>{t('Mark done')}</ButtonFace>
+                  </button>
                 )}
-                <button type="button" className="rpl-button rpl-button--secondary" disabled={busy} onClick={() => ask('declined')}>{t('Decline')}</button>
+                <button type="button" className="rpl-button rpl-button--secondary" disabled={Boolean(busy)} onClick={() => ask('declined')}>{t('Decline')}</button>
               </div>
               {error && (
                 <div className="rpl-alert rpl-alert--danger" role="alert">

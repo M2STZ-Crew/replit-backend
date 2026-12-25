@@ -8,6 +8,7 @@ import {
 import ZoomablePhoto from '../components/ui/ZoomablePhoto.jsx';
 import { t } from '../i18n/i18n.jsx';
 import BackButton from '../components/ui/BackButton.jsx';
+import ButtonFace from '../components/ui/ButtonFace.jsx';
 import Mark from '../components/ui/Mark.jsx';
 
 /* ID reviews (REPLIT (MAIN) 10 · A50 875:7972, A51 875:8156; Section 2.1
@@ -307,7 +308,7 @@ function Review({ item, onBack, onDecided }) {
               disabled={busy}
             >{t('Ask to try again')}</button>
             <button type="button" className="rpl-button rpl-button--primary" onClick={approve} disabled={busy || result !== 'verified'}>
-              {busy ? t('Approving…') : t('Approve ID')}
+              <ButtonFace stage={busy ? 'working' : 'idle'} working={t('Approving…')}>{t('Approve ID')}</ButtonFace>
             </button>
           </div>
         </section>

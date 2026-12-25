@@ -14,3 +14,4 @@ export { default as Pager, usePager } from './Pager.jsx';
 export { default as SearchBox } from './SearchBox.jsx';
 export { default as Select } from './Select.jsx';
 export { default as Switch } from './Switch.jsx';
+export { default as Tabs } from './Tabs.jsx';

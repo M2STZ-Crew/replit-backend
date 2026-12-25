@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { useConsole } from '../components/ConsoleShell.jsx';
 import { useSoundSettings } from '../components/SoundSettings.jsx';
 import { Icon, Mark, PageHeader } from '../components/ui/index.js';
+import ButtonFace, { useStage } from '../components/ui/ButtonFace.jsx';
 import Switch from '../components/ui/Switch.jsx';
 import {
   askDesktopPermission,
@@ -132,6 +133,7 @@ function PasswordPanel() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const stage = useStage(busy, result?.tone === 'error');
 
   const submit = async (e) => {
     e.preventDefault();
@@ -214,7 +216,7 @@ function PasswordPanel() {
           className="rpl-button rpl-button--primary"
           disabled={busy || !current || !next || !again}
         >
-          {busy ? t('Changing…') : t('Change password')}
+          <ButtonFace stage={stage} working={t('Changing…')}>{t('Change password')}</ButtonFace>
         </button>
       </form>
     </section>

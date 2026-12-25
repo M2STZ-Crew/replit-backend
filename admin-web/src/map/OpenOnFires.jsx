@@ -5,12 +5,14 @@ import { useMap, useMapEvents } from 'react-leaflet';
  * view and no closer than the street. Metro Manila is 40 km from end to end, so
  * a map that opened on one city hid a fire in the next. Once only: a fire
  * reported later, or one that arrives after the Admin has moved the map, never
- * moves it under their hands. */
-export default function OpenOnFires({ incidents, zoom }) {
+ * moves it under their hands. Not at all when the map is `taken`: it opens on a
+ * new fire (map/useNewFires.js). */
+export default function OpenOnFires({ incidents, zoom, taken }) {
   const map = useMap();
   const placed = useRef(false);
   useMapEvents({ movestart: () => { placed.current = true; } });
   useEffect(() => {
+    if (taken) placed.current = true;
     if (placed.current) return;
     const fires = incidents
       .filter((i) => i.centroid_lat != null && i.centroid_lng != null)
@@ -18,6 +20,6 @@ export default function OpenOnFires({ incidents, zoom }) {
     if (!fires.length) return;
     placed.current = true;
     map.fitBounds(fires, { padding: [96, 96], maxZoom: zoom, animate: false });
-  }, [map, incidents, zoom]);
+  }, [map, incidents, zoom, taken]);
   return null;
 }

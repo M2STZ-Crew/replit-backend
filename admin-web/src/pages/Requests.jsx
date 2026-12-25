@@ -9,7 +9,7 @@ import HelpDetail from '../components/requests/HelpDetail.jsx';
 import NewRequestDialog from '../components/requests/NewRequestDialog.jsx';
 import { Answer, Arrowed, Parties } from '../components/requests/parts.jsx';
 import {
-  EmptyState, Icon, Mark, PageHeader, Pager, SearchBox, Select, StatePanel, StatusChip, usePager,
+  EmptyState, Icon, Mark, PageHeader, Pager, SearchBox, Select, StatePanel, StatusChip, Tabs, usePager,
 } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
 import { PERM, actsOn, can, mayWithdraw } from '../lib/access.js';
@@ -309,23 +309,17 @@ export default function Requests({
       {forms}
 
       <div className="rpl-toolbar">
-        <div className="rpl-tabs" role="tablist" aria-label={t('Alarm Escalations')}>
-          {folders.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              role="tab"
-              aria-selected={folder.key === f.key}
-              className={`rpl-tab${folder.key === f.key ? ' is-active' : ''}`}
-              onClick={() => open(f.key)}
-            >
-              {f.label}
-              {f.key === 'inbox' && waiting > 0 && (
-                <span className="web-count-badge" aria-label={t('{count} pending', { count: waiting })}>{waiting}</span>
-              )}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label={t('Alarm Escalations')}
+          at={folder.key}
+          onPick={open}
+          tabs={folders.map(({ key, label }) => ({
+            key,
+            label,
+            badge: key === 'inbox' && waiting > 0
+              && <span className="web-count-badge" aria-label={t('{count} pending', { count: waiting })}>{waiting}</span>,
+          }))}
+        />
         {!mixed && search}
       </div>
       {mixed && searches && (

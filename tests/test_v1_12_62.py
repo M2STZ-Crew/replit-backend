@@ -103,7 +103,8 @@ async def test_a_phone_without_the_voice_rings_with_the_fire_alarm(
         tag="alarm-1",
         versions={
             "new": "2.0.6 (100) play",
-            "new2": "2.1.0",
+            # App v2.0.9 has channels of its own: test_v1_12_63.py.
+            "new2": "2.0.8 (102) play",
             "old": "2.0.5 (99) play",
             "older": "1.12.40",
             "unknown": None,

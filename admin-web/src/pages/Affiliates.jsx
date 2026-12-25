@@ -6,7 +6,7 @@ import { useConsole } from '../components/ConsoleShell.jsx';
 import OrgDialog from '../components/OrgDialog.jsx';
 import { standingLabel } from '../components/OrgStanding.jsx';
 import {
-  ConfirmDialog, EmptyState, Icon, PageHeader, Pager, StatePanel, StatusChip, usePager,
+  ConfirmDialog, EmptyState, Icon, PageHeader, Pager, StatePanel, StatusChip, Tabs, usePager,
 } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
 import { whenText } from '../lib/requests.js';
@@ -359,25 +359,17 @@ export default function Affiliates() {
       />
 
       <div className="rpl-toolbar">
-        <div className="rpl-tabs" role="tablist" aria-label={t('Affiliate requests')}>
-          {TABS.map((t) => {
-            const count = t.key === 'network' ? orgs.length : lists[t.key]?.length ?? 0;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.key}
-                className={`rpl-tab${tab === t.key ? ' is-active' : ''}`}
-                onClick={() => { setTab(t.key); setSelectedId(null); }}
-              >
-                {t.label}
-                {phase === 'ready' && t.key === 'pending' && count > 0 && <span className="web-count-badge">{count}</span>}
-                {phase === 'ready' && t.key === 'network' && <span className="rpl-tab-count">{count}</span>}
-              </button>
-            );
-          })}
-        </div>
+        <Tabs
+          label={t('Affiliate requests')}
+          at={tab}
+          onPick={(key) => { setTab(key); setSelectedId(null); }}
+          tabs={TABS.map(({ key, label }) => ({
+            key,
+            label,
+            badge: phase === 'ready' && (key === 'network' ? <span className="rpl-tab-count">{orgs.length}</span>
+              : key === 'pending' && lists.pending?.length > 0 && <span className="web-count-badge">{lists.pending.length}</span>),
+          }))}
+        />
       </div>
 
       {phase === 'loading' ? (

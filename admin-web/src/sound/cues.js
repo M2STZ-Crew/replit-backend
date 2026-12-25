@@ -152,7 +152,11 @@ function bufferFor(name) {
 /// Browsers refuse to start audio before the user has interacted with the page,
 /// so the context is created (or resumed) on the first click or key press, and
 /// the recordings start loading then, ready for the first alarm.
-function unlock() {
+///
+/// The live feed makes it as it starts (v1.12.63): on a console nobody has
+/// touched yet, making it held the page up for a third of a second just as the
+/// first alert came down.
+export function unlock() {
   try {
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state === 'suspended') ctx.resume();

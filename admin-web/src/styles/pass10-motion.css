@@ -1,0 +1,189 @@
+/* What moves on the console (v1.12.63), with lib/motion.js and the components
+ * that use it. 25 Dec 2026: "New fires stand out, The live map moves, Fire
+ * progress, Alert until answered", "Pages flow, Buttons answer, Dashboard
+ * counts up". One easing (--ease); a computer that asks for less motion gets
+ * every end state at once (index.css), and what beats for good says the same
+ * standing still. */
+
+/* ── Pages flow ───────────────────────────────────────────────────────────
+   The highlight of the menu and the line under a tab are elements of their
+   own, inside the choice they mark, so each can come from the one before
+   (components/ui/Glide.jsx). */
+.rpl-nav,
+.rpl-sidebar-foot,
+.rpl-sheet { isolation: isolate; }
+.rpl-nav-item,
+.rpl-bar-pill { position: relative; }
+.rpl-nav-item.is-active,
+.rpl-rail-item.is-active,
+.rpl-bar-item.is-active .rpl-bar-pill { border-color: transparent; background: transparent; }
+.rpl-nav-glow {
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid var(--accent-line);
+  border-radius: inherit;
+  background: var(--accent-soft);
+}
+.rpl-nav-item .rpl-nav-glow { border-color: var(--accent); }
+.rpl-bar-pill .rpl-nav-glow { inset: -1.5px; border-width: 1.5px; }
+
+.rpl-tab { position: relative; }
+.rpl-tab.is-active { border-bottom-color: transparent; }
+.rpl-tab-line { position: absolute; inset: auto 0 -2px; height: 2px; background: var(--accent); }
+
+/* ── Buttons answer ───────────────────────────────────────────────────────
+   One dips under the finger, shows a ring while it works and a check once
+   that is done (components/ui/ButtonFace.jsx). */
+:is(.rpl-shell, .od, .lg, .rpl-startup, .rpl-crash) :is(button, summary) {
+  transition-property: color, background-color, border-color, box-shadow, filter, opacity, transform;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.rpl-shell, .od, .lg, .rpl-startup, .rpl-crash)
+  :is(.rpl-button, .web-button, .mm-add, .mm-back, .lg-submit, .rpl-icon-button, .rpl-page-button, .rpl-chip, .rpl-map-chip,
+    .rpl-map-tool, .rpl-code-button, .rpl-stat-choice, .rpl-alarm-status-action):active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  /* The wider it is, the less it takes to see it. */
+  .rpl-shell .rpl-queue:active { transform: scale(0.985); }
+}
+.rpl-face { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.rpl-face-ring {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: lg-spin 0.8s linear infinite;
+}
+.rpl-face:not(.is-said) > :is(.rpl-face-ring, .rpl-mark) { position: absolute; }
+.rpl-face:is(.is-working, .is-done):not(.is-said) .rpl-face-label { opacity: 0; }
+.rpl-face.is-done .rpl-mark { width: 20px; height: 20px; animation: rpl-tick-in 300ms var(--ease); }
+.rpl-face.is-done .rpl-mark path { stroke-dasharray: 16; animation: rpl-tick-draw 300ms var(--ease) backwards; }
+:is(.rpl-button, .web-button, .mm-add):disabled:has(.rpl-face:is(.is-working, .is-done)) { opacity: 1; cursor: progress; }
+@media (prefers-reduced-motion: reduce) {
+  .rpl-face-ring { animation: none; border-right-color: currentColor; opacity: 0.6; }
+}
+@keyframes rpl-tick-in { from { transform: scale(0.6); } }
+@keyframes rpl-tick-draw { from { stroke-dashoffset: 16; } }
+
+/* ── Fire progress ── */
+.rpl-progress-steps li.is-reached .rpl-progress-bar { background: var(--line-3); }
+.rpl-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: rpl-fill 450ms var(--ease) backwards;
+  animation-delay: calc(var(--wait) * 160ms);
+}
+@keyframes rpl-fill { from { clip-path: inset(0 100% 0 0 round 2px); } to { clip-path: inset(0 0 0 0 round 2px); } }
+
+/* ── Alert until answered ─────────────────────────────────────────────────
+   The strip of alerts opens above the page, and what joins it opens in it,
+   coming down from above (components/AlarmBanner.jsx, lib/motion.js
+   slideOpen). */
+.is-sliding { display: flex; flex-direction: column; justify-content: flex-end; overflow: clip; }
+.is-sliding > * { flex-shrink: 0; }
+.rpl-alarm.is-ringing { position: relative; }
+.is-ringing::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 4px var(--danger);
+  opacity: 0;
+  pointer-events: none;
+  animation: rpl-ringing 1.6s ease-in-out infinite;
+}
+@keyframes rpl-ringing { 50% { opacity: 0.6; } }
+
+/* The photo a fire was reported with (components/incidents/FirstPhoto.jsx). */
+.rpl-first-photo {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius);
+  color: var(--danger);
+}
+.rpl-first-photo:not(.rpl-skel) { background: var(--live-tint); }
+.rpl-first-photo img { width: 100%; height: 100%; object-fit: cover; animation: rpl-fade-in var(--motion) var(--ease); }
+/* Three buttons and a photo: what the pulse says already gives way first. */
+@media (max-width: 1439px) { .rpl-alarm.is-ringing .rpl-alarm-loop { display: none; } }
+@media (max-width: 1023px) { .rpl-alarm.is-ringing .rpl-alarm-text { flex-basis: calc(100% - 72px); } }
+@media (max-width: 699px) { .rpl-alarm.is-ringing > .rpl-button { flex: 1 1 auto; } }
+
+/* ── The live map moves ───────────────────────────────────────────────────
+   A new fire drops onto it (map/FireMarker.jsx), and its card comes up beside
+   it (components/map/NewFireCard.jsx). */
+.rpl-marker-fall { position: absolute; inset: 0; animation: rpl-fall 520ms var(--ease) var(--wait) backwards; }
+@keyframes rpl-fall {
+  0% { transform: translateY(-70px) scale(0.6); opacity: 0; }
+  70% { transform: scale(1.15, 0.85); opacity: 1; }
+}
+.rpl-new-fire { gap: 0; padding: 0; animation: none; }
+.rpl-new-fire > .rpl-first-photo { width: 100%; height: 176px; border-radius: 15px 15px 0 0; }
+.rpl-new-fire > span.rpl-first-photo:not(.rpl-skel) { height: 96px; }
+.rpl-new-fire > .rpl-icon-button { position: absolute; top: 8px; right: 8px; background: var(--glass-strong); }
+.rpl-new-fire p { margin: 0; }
+.rpl-new-fire-says { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px; }
+.rpl-new-fire-says > .rpl-eyebrow { color: var(--danger); }
+.rpl-new-fire-when { color: var(--text-2); font-size: 13px; line-height: 18px; }
+.rpl-new-fire-words {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 19px;
+}
+.rpl-new-fire-actions { display: flex; flex-direction: column; gap: 8px; padding: 0 20px 20px; }
+.rpl-new-fire-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+/* The photo beside the words, to leave more of the map. */
+.rpl-new-fire.is-compact { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; column-gap: 12px; padding: 12px; }
+.rpl-new-fire.is-compact > .rpl-first-photo,
+.rpl-new-fire.is-compact > span.rpl-first-photo:not(.rpl-skel) { width: 88px; height: 88px; border-radius: var(--radius); }
+.rpl-new-fire.is-compact > .rpl-icon-button { position: static; background: none; }
+.is-compact > .rpl-new-fire-says { gap: 2px; padding: 0; }
+.is-compact .rpl-new-fire-words { -webkit-line-clamp: 2; }
+.is-compact > .rpl-new-fire-actions { grid-column: 1 / -1; flex-flow: row wrap; padding: 12px 0 0; }
+.is-compact > .rpl-new-fire-actions > .rpl-button { flex: 1 1 auto; padding-inline: 12px; }
+.is-compact > .rpl-new-fire-more { grid-column: 1 / -1; margin-top: 12px; padding: 8px 0 0; }
+/* Under the layer chips, beside the panel that is open. */
+@media (min-width: 1024px) {
+  .rpl-new-fire.is-beside { top: 64px; right: 416px; width: min(400px, calc(100% - 432px)); }
+}
+/* Both are at the foot of a narrow map: over it. */
+@media (max-width: 1023px) { .rpl-new-fire { z-index: 1002; } }
+
+/* ── The Dashboard counts up ── */
+.rpl-counting { display: inline-block; font-variant-numeric: tabular-nums; }
+.rpl-rank-bar { transition: width 500ms var(--ease); animation: rpl-fill 500ms var(--ease); }
+.rpl-column { transform-box: fill-box; transform-origin: bottom; animation: rpl-rise 500ms var(--ease); }
+@keyframes rpl-rise { from { transform: scaleY(0); } }
+.rpl-ring-reveal { stroke-dasharray: 1.02; animation: rpl-round 700ms var(--ease); }
+@keyframes rpl-round { from { stroke-dashoffset: 1.02; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .is-ringing::after { box-shadow: 0 0 0 2px var(--danger); opacity: 1; animation: none; }
+  .rpl-progress-fill,
+  .rpl-rank-bar,
+  .rpl-column,
+  .rpl-ring-reveal { animation: none; }
+}

@@ -7,6 +7,7 @@ import {
 } from '../../lib/metrics.js';
 import { ALARM_LEVEL, FIRE_TYPE, alarmLabel } from '../../lib/status.js';
 import { t } from '../../i18n/i18n.jsx';
+import CountUp from '../ui/CountUp.jsx';
 import StatePanel from '../ui/StatePanel.jsx';
 import AlarmRing from './AlarmRing.jsx';
 import BarTable from './BarTable.jsx';
@@ -23,7 +24,11 @@ import FiresPerDay, { FiresPerDayTable } from './FiresPerDay.jsx';
  * its days and whose incidents; the four key figures sit 2 × 2 beside the top
  * barangays, each change in a chip that says better or worse in words; Fires
  * per day runs the full width; the alarm levels are a ring beside the fire
- * types. Loading draws the same shapes as skeletons. */
+ * types. Loading draws the same shapes as skeletons.
+ *
+ * v1.12.63, "Dashboard counts up": numbers count to their value, bars and
+ * columns grow and the ring closes, as they come in and when the period or
+ * whose incidents changes; not at each refresh. */
 
 const PERIODS = [
   { days: 7, get short() { return t('7d'); }, get long() { return t('Last 7 days'); } },
@@ -81,12 +86,12 @@ function Change({ change, days }) {
   );
 }
 
-function Tile({ value, label, note, change, days }) {
+function Tile({ value, format, label, note, change, days }) {
   return (
     <div className="rpl-stat">
       <dt className="rpl-stat-label">{label}</dt>
       <dd className="rpl-stat-figure">
-        <span className="rpl-stat-value">{value}</span>
+        <span className="rpl-stat-value"><CountUp value={value} format={format} /></span>
         <span className="rpl-stat-note">{note}</span>
       </dd>
       <dd className="rpl-stat-foot"><Change change={change} days={days} /></dd>
@@ -136,6 +141,8 @@ function Numbers({ data }) {
     color: key ? null : '--chart-rest',
   }));
   const none = t('No fires in this period.');
+  // What is drawn anew when it changes.
+  const of = `${days}:${data.scope}`;
 
   return (
     <>
@@ -143,14 +150,16 @@ function Numbers({ data }) {
         <dl className="rpl-stat-tiles">
           <Tile
             days={days}
-            value={formatMinutes(ack.value)}
+            value={ack.value}
+            format={formatMinutes}
             label={own ? t('Report to your acknowledgement') : t('Report to acknowledged')}
             note={over(ack.n)}
             change={changeInMinutes(ack.value, ack.previous)}
           />
           <Tile
             days={days}
-            value={formatMinutes(scene.value)}
+            value={scene.value}
+            format={formatMinutes}
             label={t('Acknowledged to on scene')}
             note={over(scene.n)}
             change={changeInMinutes(scene.value, scene.previous)}
@@ -164,7 +173,8 @@ function Numbers({ data }) {
           />
           <Tile
             days={days}
-            value={formatShare(wrong.value)}
+            value={wrong.value}
+            format={formatShare}
             label={t('False alarms')}
             note={wrong.n ? t('of {n} decided', { n: wrong.n }) : t('None decided yet')}
             change={changeInShare(wrong.value, wrong.previous)}
@@ -203,7 +213,7 @@ function Numbers({ data }) {
       >
         {asTable
           ? <FiresPerDayTable days={data.per_day} since={data.records_since} />
-          : <FiresPerDay days={data.per_day} since={data.records_since} />}
+          : <FiresPerDay key={of} days={data.per_day} since={data.records_since} />}
       </Figure>
 
       <div className="rpl-stats-pair">
@@ -212,7 +222,7 @@ function Numbers({ data }) {
           title={t('Alarm levels')}
           subtitle={t('Highest alarm each fire reached · {fires}', { fires: counted })}
         >
-          <AlarmRing caption={t('Alarm levels')} nameHeading={t('Alarm level')} rows={levels} total={fires.value} empty={none} />
+          <AlarmRing key={of} caption={t('Alarm levels')} nameHeading={t('Alarm level')} rows={levels} total={fires.value} empty={none} />
         </Figure>
 
         <Figure

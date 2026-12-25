@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { consoleOf, soundCategories } from '../lib/access.js';
+import { play, slideOpen } from '../lib/motion.js';
 import { useLiveFeed } from '../live/LiveFeed.jsx';
+import { useFirstReport } from '../live/useFirstReport.js';
 import { CATEGORY_LABEL, categoriesOf } from '../sound/cues.js';
 import { useConsole } from './ConsoleShell.jsx';
+import FirstPhoto from './incidents/FirstPhoto.jsx';
 import Icon from './ui/Icon.jsx';
 import {
   askDesktopPermission,
@@ -14,7 +17,7 @@ import {
   useSoundUnlocked,
 } from '../sound/alarm.js';
 import { t } from '../i18n/i18n.jsx';
-import { fireName } from '../lib/place.js';
+import { fireName, placeOf } from '../lib/place.js';
 import { alarmKey, senderOf } from '../lib/requests.js';
 import { alarmLabel } from '../lib/status.js';
 
@@ -54,6 +57,59 @@ function useTitleFlash(count) {
   }, [count]);
 }
 
+/* The strip slides open above the page, and so does each alert that joins it
+ * (v1.12.63). Over a map it only drops in: a map that shrinks bit by bit is
+ * drawn again each time. */
+const DROP = [{ opacity: 0, transform: 'translateY(-12px)' }, { opacity: 1, transform: 'none' }];
+
+function Strip({ overMap, children }) {
+  const box = useRef(null);
+  useLayoutEffect(() => {
+    if (overMap) play(box.current, DROP);
+    else slideOpen(box.current, { marginBottom: '0px' });
+    box.current.dataset.up = '';
+  }, []);
+  return <section ref={box} className="rpl-alarms" role="alert" aria-live="assertive">{children}</section>;
+}
+
+function Slot({ overMap, children }) {
+  const box = useRef(null);
+  useLayoutEffect(() => {
+    // The strip brings down what it opens with.
+    if (!('up' in box.current.parentElement.dataset)) return;
+    if (overMap) play(box.current, DROP);
+    else slideOpen(box.current, { marginBottom: '-12px' });
+  }, []);
+  return <div ref={box}>{children}</div>;
+}
+
+/* A fire that rings: the photo it was reported with, what it is and where, and
+ * its answers. Its edge pulses until one is given. */
+function Ringing({ inc, heard, now, onOpen, onShowOnMap, onStop }) {
+  const told = useFirstReport(inc);
+  return (
+    <div className="rpl-alarm is-ringing">
+      <FirstPhoto fire={inc} report={told?.report} reading={!told} />
+      <div className="rpl-alarm-text">
+        <p className="rpl-alarm-eyebrow">{t('New incident ·')}{' '}{heard}{' '}{t('sound playing')}</p>
+        <p className="rpl-alarm-title">{kindOf(inc)}{' '}{t('reported —')}{' '}{fireName(inc.designation)}</p>
+        <p className="rpl-alarm-body">
+          {reportsOf(inc)} · {statusLabel(inc.status)} ·{' '}
+          <span title={new Date(inc.reported_at).toLocaleString()}>
+            {clock(inc.reported_at)}, {ago(inc.reported_at, now)}
+          </span>{t('. Opening it stops the sound; it doesn’t acknowledge it.')}</p>
+      </div>
+      <span className="rpl-alarm-loop">
+        <img src="/icons/volume.svg" alt="" width="16" height="16" />{t('Looping until answered')}</span>
+      <button type="button" className="rpl-text-button" onClick={onStop}>{t('Stop the sound')}</button>
+      {placeOf(inc) && (
+        <button type="button" className="rpl-button rpl-button--secondary" onClick={onShowOnMap}>{t('Show on map')}</button>
+      )}
+      <button type="button" className="rpl-button rpl-button--primary" onClick={onOpen}>{t('Open incident')}</button>
+    </div>
+  );
+}
+
 /* The incidents still ringing, on top of every screen until each is answered;
  * for whoever sets the alarm level, each new request to raise one (v1.12.62);
  * and, when the console has lost the server, that none can ring (v1.12.61).
@@ -61,8 +117,11 @@ function useTitleFlash(count) {
  * Opening one answers it and takes the admin to it; Acknowledge answers it in
  * place. It also says when the alarm cannot be heard — the browser holds sound
  * back until someone clicks the page — and offers desktop alerts for when the
- * console is behind another window. */
-export default function AlarmBanner({ onOpen, onOpenRequest }) {
+ * console is behind another window.
+ *
+ * `hasCard`, on the live map: whether a ringing fire has a card there already
+ * (map/useNewFires.js). */
+export default function AlarmBanner({ onOpen, onOpenRequest, onShowOnMap, overMap, hasCard }) {
   const {
     alarms, acknowledge, raises, dismissRaise, asks, dismissAsk, silent, refresh,
   } = useLiveFeed();
@@ -83,9 +142,12 @@ export default function AlarmBanner({ onOpen, onOpenRequest }) {
     return () => clearInterval(timer);
   }, [timed]);
 
-  if (!alarms.length && !raises.length && !asks.length && !silent) return null;
+  const told = hasCard ? alarms.filter((inc) => !hasCard(inc)) : alarms;
+  const muffled = (timed > 0 || raises.length > 0) && !canSound;
+  const shown = told.length + raises.length + asks.length;
+  if (!shown && !silent && !muffled) return null;
 
-  const many = alarms.length > 1;
+  const many = told.length > 1;
 
   // REPLIT (MAIN) 10 · A21 (865:1722): each ringing Area as a live-tinted
   // card — what came in and where, that its sound is looping, and Open
@@ -93,95 +155,93 @@ export default function AlarmBanner({ onOpen, onOpenRequest }) {
   // (that is a separate act in the incident). "Stop the sound" silences it
   // without leaving the page.
   return (
-    <section className="rpl-alarms" role="alert" aria-live="assertive">
+    <Strip key={overMap ? 'map' : 'page'} overMap={overMap}>
       {silent && (
-        <div className="rpl-alert rpl-alert--danger">
-          <span className="rpl-alert-mark" aria-hidden="true">!</span>
-          <div className="rpl-alert-text">
-            <p className="rpl-alert-title">{t('New fires can’t reach this console')}</p>
-            <p className="rpl-alert-body">
-              {silent.status
-                ? silent.message
-                : t('Check your connection. Alerts with sound start again when the console reconnects.')}
-            </p>
-            <button type="button" className="rpl-text-button" onClick={refresh}>{t('Try again')}</button>
+        <Slot overMap={overMap}>
+          <div className="rpl-alert rpl-alert--danger">
+            <span className="rpl-alert-mark" aria-hidden="true">!</span>
+            <div className="rpl-alert-text">
+              <p className="rpl-alert-title">{t('New fires can’t reach this console')}</p>
+              <p className="rpl-alert-body">
+                {silent.status
+                  ? silent.message
+                  : t('Check your connection. Alerts with sound start again when the console reconnects.')}
+              </p>
+              <button type="button" className="rpl-text-button" onClick={refresh}>{t('Try again')}</button>
+            </div>
           </div>
-        </div>
+        </Slot>
       )}
       {asks.map((r) => (
-        <div className="rpl-alarm is-request" key={alarmKey(r)}>
-          <span className="rpl-alarm-plate"><Icon name="escalate" /></span>
-          <div className="rpl-alarm-text">
-            <p className="rpl-alarm-eyebrow">{t('Alarm escalation requested')}</p>
-            <p className="rpl-alarm-title">{t('{level}: {fire}', { level: alarmLabel(r.requested_alarm_level), fire: fireName(r.area_designation) })}</p>
-            <p className="rpl-alarm-body">
-              {[senderOf(r), r.requested_by_organization_name].filter(Boolean).join(' · ')} ·{' '}
-              <span title={new Date(r.created_at).toLocaleString()}>
-                {clock(r.created_at)}, {ago(r.created_at, now)}
-              </span>
-            </p>
+        <Slot overMap={overMap} key={alarmKey(r)}>
+          <div className="rpl-alarm is-request">
+            <span className="rpl-alarm-plate"><Icon name="escalate" /></span>
+            <div className="rpl-alarm-text">
+              <p className="rpl-alarm-eyebrow">{t('Alarm escalation requested')}</p>
+              <p className="rpl-alarm-title">{t('{level}: {fire}', { level: alarmLabel(r.requested_alarm_level), fire: fireName(r.area_designation) })}</p>
+              <p className="rpl-alarm-body">
+                {[senderOf(r), r.requested_by_organization_name].filter(Boolean).join(' · ')} ·{' '}
+                <span title={new Date(r.created_at).toLocaleString()}>
+                  {clock(r.created_at)}, {ago(r.created_at, now)}
+                </span>
+              </p>
+            </div>
+            <button type="button" className="rpl-text-button" onClick={() => dismissAsk(alarmKey(r))}>{t('Dismiss')}</button>
+            <button type="button" className="rpl-button rpl-button--primary" onClick={() => onOpenRequest(alarmKey(r))}>{t('Open request')}</button>
           </div>
-          <button type="button" className="rpl-text-button" onClick={() => dismissAsk(alarmKey(r))}>{t('Dismiss')}</button>
-          <button type="button" className="rpl-button rpl-button--primary" onClick={() => onOpenRequest(alarmKey(r))}>{t('Open request')}</button>
-        </div>
+        </Slot>
       ))}
       {raises.map((inc) => (
-        <div className="rpl-alarm is-raise" key={`raise-${inc.id}`}>
-          <span className="rpl-alarm-plate"><Icon name="volume" /></span>
-          <div className="rpl-alarm-text">
-            <p className="rpl-alarm-eyebrow">{t('Alarm raised')}</p>
-            <p className="rpl-alarm-title">{t('{level}: {fire}', { level: alarmLabel(inc.alarm_level), fire: fireName(inc.designation) })}</p>
+        <Slot overMap={overMap} key={`raise-${inc.id}`}>
+          <div className="rpl-alarm is-raise">
+            <span className="rpl-alarm-plate"><Icon name="volume" /></span>
+            <div className="rpl-alarm-text">
+              <p className="rpl-alarm-eyebrow">{t('Alarm raised')}</p>
+              <p className="rpl-alarm-title">{t('{level}: {fire}', { level: alarmLabel(inc.alarm_level), fire: fireName(inc.designation) })}</p>
+            </div>
+            <button type="button" className="rpl-text-button" onClick={() => dismissRaise(inc.id)}>{t('Dismiss')}</button>
+            <button type="button" className="rpl-button" onClick={() => { dismissRaise(inc.id); onOpen(inc.id); }}>{t('Open incident')}</button>
           </div>
-          <button type="button" className="rpl-text-button" onClick={() => dismissRaise(inc.id)}>{t('Dismiss')}</button>
-          <button type="button" className="rpl-button" onClick={() => { dismissRaise(inc.id); onOpen(inc.id); }}>{t('Open incident')}</button>
-        </div>
+        </Slot>
       ))}
       {many && (
-        <div className="rpl-alarms-head">
-          <span>{alarms.length}{' '}{t('new incidents are ringing')}</span>
-          <button
-            type="button"
-            className="rpl-text-button"
-            onClick={() => acknowledge(alarms.map((inc) => inc.id))}
-          >{t('Stop every sound')}</button>
-        </div>
-      )}
-      {alarms.map((inc) => {
-        const kind = kindOf(inc);
-        // The sound this Admin hears for it: its own agency's (lib/access.js).
-        const heard = categoriesOf(inc).filter((c) => sounding.includes(c)).map((c) => CATEGORY_LABEL[c]).join(' · ') || kind;
-        return (
-          <div className="rpl-alarm" key={inc.id}>
-            <span className="rpl-alarm-plate"><Icon name="fire" /></span>
-            <div className="rpl-alarm-text">
-              <p className="rpl-alarm-eyebrow">{t('New incident ·')}{' '}{heard}{' '}{t('sound playing')}</p>
-              <p className="rpl-alarm-title">{kind}{' '}{t('reported —')}{' '}{fireName(inc.designation)}</p>
-              <p className="rpl-alarm-body">
-                {reportsOf(inc)} · {statusLabel(inc.status)} ·{' '}
-                <span title={new Date(inc.reported_at).toLocaleString()}>
-                  {clock(inc.reported_at)}, {ago(inc.reported_at, now)}
-                </span>{t('. Opening it stops the sound; it doesn’t acknowledge it.')}</p>
-            </div>
-            <span className="rpl-alarm-loop">
-              <img src="/icons/volume.svg" alt="" width="16" height="16" />{t('Looping until answered')}</span>
-            <button type="button" className="rpl-text-button" onClick={() => acknowledge(inc.id)}>{t('Stop the sound')}</button>
-            <button type="button" className="rpl-button rpl-button--primary" onClick={() => onOpen(inc.id)}>{t('Open incident')}</button>
+        <Slot overMap={overMap}>
+          <div className="rpl-alarms-head">
+            <span>{told.length}{' '}{t('new incidents are ringing')}</span>
+            <button
+              type="button"
+              className="rpl-text-button"
+              onClick={() => acknowledge(told.map((inc) => inc.id))}
+            >{t('Stop every sound')}</button>
           </div>
-        );
-      })}
+        </Slot>
+      )}
+      {told.map((inc) => (
+        <Slot overMap={overMap} key={inc.id}>
+          <Ringing
+            inc={inc}
+            // The sound this Admin hears for it: its own agency's (lib/access.js).
+            heard={categoriesOf(inc).filter((c) => sounding.includes(c)).map((c) => CATEGORY_LABEL[c]).join(' · ') || kindOf(inc)}
+            now={now}
+            onOpen={() => onOpen(inc.id)}
+            onShowOnMap={() => onShowOnMap(inc.id)}
+            onStop={() => acknowledge(inc.id)}
+          />
+        </Slot>
+      ))}
 
-      {(timed > 0 || raises.length > 0) && (!canSound || alarm.permission === 'default') && (
+      {(muffled || (shown > 0 && alarm.permission === 'default')) && (
         <div className="rpl-alarms-hints">
-          {!canSound && (
+          {muffled && (
             <p>{t('The browser is blocking the alarm sound. Click anywhere to let it ring.')}</p>
           )}
-          {alarm.permission === 'default' && (
+          {shown > 0 && alarm.permission === 'default' && (
             <p>{t('Want an alert when this tab is in the background?')}{' '}
               <button type="button" className="rpl-text-button" onClick={askDesktopPermission}>{t('Turn on desktop alerts')}</button>
             </p>
           )}
         </div>
       )}
-    </section>
+    </Strip>
   );
 }

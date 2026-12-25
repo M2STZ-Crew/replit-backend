@@ -12,6 +12,7 @@ import Sidebar from './shell/Sidebar.jsx';
 import TopBar from './shell/TopBar.jsx';
 import { SETTINGS, consoleAccess, navFor } from './shell/nav.js';
 import ConfirmDialog from './ui/ConfirmDialog.jsx';
+import Glide from './ui/Glide.jsx';
 import Icon from './ui/Icon.jsx';
 import { t, useLanguage } from '../i18n/i18n.jsx';
 import Mark from './ui/Mark.jsx';
@@ -287,7 +288,7 @@ export default function ConsoleShell({ active, onNavigate, children }) {
       </div>
 
       {phone && (
-        <nav className="rpl-bar" aria-label={t('Destinations')}>
+        <Glide as="nav" at={moreActive ? 'more' : active} className="rpl-bar" aria-label={t('Destinations')}>
           {barItems.map((item) => {
             const { count, label } = counts(item);
             const on = active === item.key;
@@ -301,7 +302,10 @@ export default function ConsoleShell({ active, onNavigate, children }) {
                 aria-label={count ? `${item.label}, ${label}` : item.label}
                 title={item.label}
               >
-                <span className="rpl-bar-pill"><Icon name={item.icon} /></span>
+                <span className="rpl-bar-pill">
+                  {on && <span className="rpl-nav-glow" data-glide aria-hidden="true" />}
+                  <Icon name={item.icon} />
+                </span>
                 {count > 0 && <span className="rpl-count" aria-hidden="true">{count}</span>}
               </button>
             );
@@ -316,10 +320,13 @@ export default function ConsoleShell({ active, onNavigate, children }) {
             aria-label={moreCount ? t('More, {count} waiting', { count: moreCount }) : t('More')}
             title={t('More')}
           >
-            <span className="rpl-bar-pill"><Icon name="more" className="rpl-bar-more" /></span>
+            <span className="rpl-bar-pill">
+              {moreActive && <span className="rpl-nav-glow" data-glide aria-hidden="true" />}
+              <Icon name="more" className="rpl-bar-more" />
+            </span>
             {moreCount > 0 && <span className="rpl-count" aria-hidden="true">{moreCount}</span>}
           </button>
-        </nav>
+        </Glide>
       )}
 
       {phone && moreOpen && (
@@ -350,6 +357,7 @@ export default function ConsoleShell({ active, onNavigate, children }) {
                   onClick={() => go(item.key)}
                   aria-current={on ? 'page' : undefined}
                 >
+                  {on && <span className="rpl-nav-glow" aria-hidden="true" />}
                   <Icon name={item.icon} />
                   <span className="rpl-nav-label">{item.label}</span>
                   {count > 0 && <span className="rpl-count" aria-label={label}>{count}</span>}

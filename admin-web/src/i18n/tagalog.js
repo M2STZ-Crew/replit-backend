@@ -46,6 +46,11 @@ export const TAGALOG = {
   '. Opening it stops the sound; it doesn’t acknowledge it.': '. Titigil ang tunog kapag binuksan ito; hindi pa ito ibig sabihing na-acknowledge na.',
   'Looping until answered': 'Paulit-ulit hanggang may sumagot',
   'Stop the sound': 'Patigilin ang tunog',
+  'Show on map': 'Sa mapa',
+  'New fire': 'Bagong sunog',
+  'Go there': 'Puntahan',
+  '{count} more new fire': 'May {count} pang bagong sunog',
+  '{count} more new fires': 'May {count} pang bagong sunog',
   'Open incident': 'Buksan ang insidente',
   'The browser is blocking the alarm sound. Click anywhere to let it ring.': 'Hinaharang ng browser ang tunog ng alarma. Mag-click kahit saan para tumunog ito.',
   'Want an alert when this tab is in the background?': 'Gusto mo ba ng alerto kapag nakatago ang tab na ito?',
@@ -1162,7 +1167,11 @@ export const TAGALOG = {
   'Zoom in to see the places you turned on': 'Mag-zoom in para makita ang mga lugar na binuksan mo',
   // The barangay layer (v1.12.45).
   'Barangays': 'Mga barangay',
-  'High fire-risk zone (research-based)': 'Lugar na mataas ang panganib sa sunog (batay sa pananaliksik)',
+  // Its fire risk in three levels (v1.12.63).
+  'High fire risk': 'Mataas na panganib sa sunog',
+  'Medium fire risk': 'Katamtamang panganib sa sunog',
+  'Low fire risk': 'Mababang panganib sa sunog',
+  'Fire risk: RepLiT estimate': 'Panganib sa sunog: tantiya ng RepLiT',
 
   // Fire codes from the console; gray hydrants (v1.12.46).
   '{code} recorded.': 'Naitala ang {code}.',
@@ -1807,7 +1816,6 @@ export const TAGALOG = {
   'Stations and Hospitals': 'Mga Istasyon at Ospital',
   'Station or Hospital': 'Istasyon o Ospital',
   'Fire, police and medical': 'Bumbero, pulis at medikal',
-  'High fire risk (estimate, not from BFP)': 'Mataas na panganib sa sunog (tantiya, hindi galing sa BFP)',
   'Used a water source': 'Gumamit ng water source',
   '{name}, worked': '{name}, gumana',
   '{name}, did not work': '{name}, hindi gumana',

@@ -1,6 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { t } from '../../i18n/i18n.jsx';
+import ButtonFace from './ButtonFace.jsx';
+import useLastWord from './useLastWord.js';
 
+/* A question over the page. Its button shows that it is working, then a check
+ * for a moment before the window goes (v1.12.63, useLastWord.js); what went
+ * wrong is said in the window. */
 export default function ConfirmDialog({
   open,
   eyebrow,
@@ -36,6 +41,9 @@ export default function ConfirmDialog({
   const descriptionId = useId();
   const errorId = useId();
   const working = busy || pending;
+  const { up, done, finish, says } = useLastWord(open, working, {
+    eyebrow, title, description, confirmLabel, cancelLabel, destructive, children, className,
+  });
 
   function restoreFocus() {
     const target = opener.current;
@@ -60,7 +68,7 @@ export default function ConfirmDialog({
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
-    if (open && !node.open) {
+    if (up && !node.open) {
       actionVersion.current += 1;
       setError(null);
       opener.current = document.activeElement;
@@ -68,16 +76,21 @@ export default function ConfirmDialog({
       node.showModal();
       const first = initialFocus === 'confirm' ? confirmButton.current : cancelButton.current;
       first?.focus();
-    } else if (!open && node.open) {
+    } else if (!up && node.open) {
       actionVersion.current += 1;
       ignoredCloseEvents.current += 1;
       node.close();
       restoreFocus();
     }
-  }, [open, initialFocus]);
+  }, [up, open, initialFocus]);
 
   function requestClose(reason) {
     if (!dialog.current?.open) return;
+    // Its page has closed it already.
+    if (done) {
+      finish();
+      return;
+    }
     actionVersion.current += 1;
     closeReason.current = reason;
     ignoredCloseEvents.current += 1;
@@ -93,7 +106,8 @@ export default function ConfirmDialog({
     }
     actionVersion.current += 1;
     restoreFocus();
-    closeCallback.current?.(closeReason.current);
+    if (done) finish();
+    else closeCallback.current?.(closeReason.current);
   }
 
   async function confirm() {
@@ -149,12 +163,12 @@ export default function ConfirmDialog({
   }
 
   const describedBy = [
-    description ? descriptionId : null,
+    says.description ? descriptionId : null,
     error ? errorId : null,
   ].filter(Boolean).join(' ') || undefined;
 
   return (
-    <dialog ref={dialog} className={`web-dialog ${className}`.trim()}
+    <dialog ref={dialog} className={`web-dialog ${says.className}`.trim()}
             aria-labelledby={titleId} aria-describedby={describedBy} aria-busy={working}
             onClose={handleClose}
             onCancel={(event) => {
@@ -167,22 +181,23 @@ export default function ConfirmDialog({
             onClick={backdropClick}>
       <div className="web-dialog-panel">
         <header className="web-dialog-header">
-          {eyebrow && <p className="web-dialog-eyebrow">{eyebrow}</p>}
-          <h2 className="web-dialog-title" id={titleId}>{title}</h2>
-          {description && <p className="web-dialog-description" id={descriptionId}>{description}</p>}
+          {says.eyebrow && <p className="web-dialog-eyebrow">{says.eyebrow}</p>}
+          <h2 className="web-dialog-title" id={titleId}>{says.title}</h2>
+          {says.description && <p className="web-dialog-description" id={descriptionId}>{says.description}</p>}
         </header>
-        {children && <div className="web-dialog-content">{children}</div>}
+        {says.children && <div className="web-dialog-content">{says.children}</div>}
         {error && <p className="web-dialog-error" id={errorId} role="alert">{error}</p>}
         <footer className="web-dialog-actions">
           <button ref={cancelButton} type="button" className="web-button web-button--secondary"
                   onClick={() => requestClose('cancel')}>
-            {working ? busyDismissLabel : cancelLabel}
+            {working || done ? busyDismissLabel : says.cancelLabel}
           </button>
           <button ref={confirmButton} type="button"
-                  className={`web-button web-button--${destructive ? 'danger' : 'primary'}`}
-                  disabled={working || !onConfirm} onClick={confirm}>
-            {confirmLabel}
+                  className={`web-button web-button--${says.destructive ? 'danger' : 'primary'}`}
+                  disabled={working || done || !onConfirm} onClick={confirm}>
+            <ButtonFace stage={done ? 'done' : working ? 'working' : 'idle'}>{says.confirmLabel}</ButtonFace>
           </button>
+          <span className="web-sr-only" role="status">{done && t('Done')}</span>
         </footer>
       </div>
     </dialog>

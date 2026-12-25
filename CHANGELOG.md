@@ -7,6 +7,58 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.63 — 26 December 2026 — A new fire comes up on the live map with its photo, and the console moves
+
+Server and Admin console. No migration. Goes with app v2.0.9; older apps keep
+working. From 25 December 2026: the animations and vibrations chosen that night,
+and "high = red, medium = orange, low = yellow".
+
+**Admin console, a new fire**
+
+- **The live map goes to it.** The map glides there, the marker drops in and a
+  card pops up with the photo (a click enlarges it), the place, the time, how
+  many reported it and what the citizen wrote, with Open incident and Stop the
+  sound. Like the sound, only for the Admins whose agency was asked.
+- It stays put while an Admin is at work on it: with a panel open, or for half a
+  minute after they moved it. The card then has Go there.
+- Of two at once the newest comes first; "1 more new fire" and Next lead to the
+  other.
+- **On every other page the alert on top shows the photo**, with Show on map
+  beside Open incident. It slides in, and its edge pulses until it is answered.
+- In the list a new fire slides in and glows once, rows glide to their new
+  place, and a status that changed flashes.
+
+**Admin console, everywhere**
+
+- The live map glides to the fire that is picked, and units glide from one
+  position to the next. They jumped every six seconds.
+- An incident's steps fill one after the other. Buttons dip, show that they are
+  working and end in a check. The highlight in the menu and the line under the
+  tabs glide, pages fade in, and the Dashboard counts up.
+- A computer that asks for less motion gets none of this.
+
+**Fire risk in three levels, on every map**
+
+- High is red, medium orange and low yellow, by how crowded a barangay is and how
+  far its nearest fire station (`app/services/fire_levels.py`). High is what it
+  was. "Estimate, not from BFP" is no longer written on the map, but outside
+  Pasay it still is RepLiT's own estimate, and low doesn't mean safe:
+  `docs/data-sources.md` says how weak it is.
+- `GET /map/barangays` says each one's `fire_level`. `risk` and `fire_risk` stay
+  as they were, high alone: app 2.0.8 and before paint any of them red.
+
+**Server**
+
+- **A call for help and a raised alarm each vibrate in their own rhythm** on app
+  v2.0.9: two short and one long for "Fire escalation request" and "Fire code",
+  four even ones for "Fire escalated". A new fire keeps its three long ones. A
+  channel's vibration is fixed once a phone has it, so these are new channels
+  (`RHYTHMS_SINCE`); app 2.0.6 to 2.0.8 keeps its own.
+
+`npm test` in `admin-web` also checks the order of the cards and how units glide.
+
+---
+
 ## v1.12.62 — 25 December 2026 — Escalation requests, raised alarms and fire codes are said aloud
 
 Server and Admin console. No migration. Goes with app v2.0.6; a phone on an

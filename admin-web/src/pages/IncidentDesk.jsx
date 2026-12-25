@@ -8,7 +8,7 @@ import IncidentDetail from '../components/incidents/IncidentDetail.jsx';
 import IncidentTable from '../components/incidents/IncidentTable.jsx';
 import OverlapReview from '../components/incidents/OverlapReview.jsx';
 import AlarmEscalationDialog from '../components/requests/AlarmEscalationDialog.jsx';
-import { EmptyState, PageHeader, Pager, Select, StatePanel, usePager } from '../components/ui/index.js';
+import { EmptyState, PageHeader, Pager, Select, StatePanel, Tabs, usePager } from '../components/ui/index.js';
 import { useLiveFeed, useSurfaceVisit } from '../live/LiveFeed.jsx';
 import { useIncidentChannel, useLiveEvents } from '../live/socket.js';
 import { acknowledgedByUs, actsOn, splitsIncidents, yourOrg } from '../lib/access.js';
@@ -88,6 +88,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
   const [rollCall, setRollCall] = useState(null);
   const [reports, setReports] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [gettingPdf, setGettingPdf] = useState(false);
   const [error, setError] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -262,14 +263,14 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
   }
 
   async function downloadPdf() {
-    setBusy(true);
+    setGettingPdf(true);
     setError(null);
     try {
       await api.incidentReportPdf(detail.id, detail.designation);
     } catch (e) {
       setError(e.message || tr('The report could not be downloaded.'));
     } finally {
-      setBusy(false);
+      setGettingPdf(false);
     }
   }
 
@@ -314,6 +315,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
           onOpenReport={onOpenReport}
           reports={reports}
           busy={busy}
+          gettingPdf={gettingPdf}
           error={error}
           confirming={confirming}
           acknowledgedNow={!!notice}
@@ -388,25 +390,21 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
         </div>
       )}
 
-      <div className="rpl-tabs rpl-tabs--page" role="tablist" aria-label={tr('Incident lists')}>
-        {[
+      <Tabs
+        label={tr('Incident lists')}
+        className="rpl-tabs--page"
+        at={tab}
+        onPick={setTab}
+        tabs={[
           { key: 'active', label: tr('All active') },
-          ...(split ? [{ key: 'routed', label: tr('Routed to you'), count: routedCount }] : []),
+          ...(split ? [{
+            key: 'routed',
+            label: tr('Routed to you'),
+            badge: routedCount > 0 && <span className="web-count-badge" aria-label={tr('{count} routed to you', { count: routedCount })}>{routedCount}</span>,
+          }] : []),
           { key: 'closed', label: tr('Closed') },
-        ].map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            className={`rpl-tab${tab === t.key ? ' is-active' : ''}`}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label}
-            {t.count > 0 && <span className="web-count-badge" aria-label={tr('{count} routed to you', { count: t.count })}>{t.count}</span>}
-          </button>
-        ))}
-      </div>
+        ]}
+      />
 
       <div className="rpl-filters">
         <SearchBox label={tr('Search incidents')} placeholder={tr('Search areas and coordinates')} value={query} onChange={setQuery} />
@@ -458,6 +456,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
             emptyMessage={emptyMessage}
             staleAt={!needs && failed ? loadedAt : null}
             yourOrg={orgStatus}
+            list={[tab, status, band, query, pager.page, pager.pageSize].join('|')}
           />
           <Pager {...pager} />
         </>

@@ -77,6 +77,11 @@ export function mapsLink(lat, lng) {
   return `https://www.google.com/maps/search/?api=1&query=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}`;
 }
 
+/// Where a fire is on a map, or null while nobody knows.
+export function placeOf(fire) {
+  return fire?.centroid_lat != null && fire.centroid_lng != null ? [fire.centroid_lat, fire.centroid_lng] : null;
+}
+
 /// Metres between two points on the ground (haversine).
 export function metresBetween(lat1, lng1, lat2, lng2) {
   const rad = Math.PI / 180;

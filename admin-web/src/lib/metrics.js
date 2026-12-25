@@ -9,10 +9,12 @@ import { t } from '../i18n/i18n.jsx';
 
 const MINUS = '−';
 
-export function formatMinutes(m) {
+/// `like` is the value a number that counts up is on its way to: it is written
+/// as that will be.
+export function formatMinutes(m, like = m) {
   if (m == null) return '—';
-  if (m < 1) return `${Math.round(m * 60)} s`;
-  if (m < 60) return t('{n} min', { n: m < 10 ? m.toFixed(1) : Math.round(m) });
+  if (like < 1) return `${Math.round(m * 60)} s`;
+  if (like < 60) return t('{n} min', { n: like < 10 ? m.toFixed(1) : Math.round(m) });
   let hours = Math.floor(m / 60);
   let minutes = Math.round(m % 60);
   if (minutes === 60) {
@@ -42,7 +44,7 @@ function change(value, previous, { nothing, text, judged }) {
 }
 
 export const changeInMinutes = (value, previous) => change(value, previous, {
-  nothing: (by) => Math.round(Math.abs(by) * 60) === 0, text: formatMinutes, judged: true,
+  nothing: (by) => Math.round(Math.abs(by) * 60) === 0, text: (by) => formatMinutes(by), judged: true,
 });
 
 export const changeInCount = (value, previous) => change(value, previous, {

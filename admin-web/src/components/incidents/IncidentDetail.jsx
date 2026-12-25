@@ -18,6 +18,7 @@ import { itemIcon, itemTitle, requestState, senderOf } from '../../lib/requests.
 import FireCodesPanel, { codeEntries } from './FireCodesPanel.jsx';
 import { AlarmStatusBanner } from './AlarmStatus.jsx';
 import BackButton from '../ui/BackButton.jsx';
+import ButtonFace, { useStage } from '../ui/ButtonFace.jsx';
 import Mark from '../ui/Mark.jsx';
 
 /* One Area, in full (REPLIT (MAIN) 10 · A23 867:2193, A24 867:2419, A24b
@@ -353,7 +354,7 @@ function recordSays(d, reports) {
 export default function IncidentDetail({
   detail: d, evidence, dispatches, requests, rollCall = null, reports, onOpenRequest, onOpenReport = null,
   access, orgName = 'your organization',
-  busy, error, confirming, acknowledgedNow,
+  busy, gettingPdf = false, error, confirming, acknowledgedNow,
   onAskAcknowledge, onCancelAcknowledge, onConfirmAcknowledge, onBack, onPdf, onAskAlarm,
   onEvidenceChanged,
 }) {
@@ -363,6 +364,7 @@ export default function IncidentDetail({
   const [withdrawing, setWithdrawing] = useState(false);
   const [markReason, setMarkReason] = useState('');
   const [markSerious, setMarkSerious] = useState(false);
+  const pdfStage = useStage(gettingPdf, error);
   const canMark = can(access, PERM.REVIEW_STRIKES)
     && (d.status === 'rejected' || (reports ?? []).some((r) => r.false_alarm));
 
@@ -498,7 +500,9 @@ export default function IncidentDetail({
                   {onOpenReport && (
                     <button type="button" className="rpl-button rpl-button--secondary" onClick={() => onOpenReport(d.id)}>{t('Open report and CIAR')}</button>
                   )}
-                  <button type="button" className="rpl-button rpl-button--secondary" onClick={onPdf} disabled={busy}>{t('Download PDF')}</button>
+                  <button type="button" className="rpl-button rpl-button--secondary" onClick={onPdf} disabled={busy || gettingPdf}>
+                    <ButtonFace stage={pdfStage} working={t('Preparing PDF…')}>{t('Download PDF')}</ButtonFace>
+                  </button>
                 </div>
               )}
             </section>

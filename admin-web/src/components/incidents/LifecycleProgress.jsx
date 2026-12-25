@@ -1,10 +1,15 @@
+import { useRef } from 'react';
+
 import { statusLabel } from '../../lib/status.js';
 import { t } from '../../i18n/i18n.jsx';
 
 /* How far an Area has come (REPLIT (MAIN) 10 · A23, A26): six steps, the
  * reached ones in coral, the current one named in bold, and the status in
  * words on the right. A terminal outcome off the main path — rejected,
- * merged, declined — is said in words instead of a half-filled bar. */
+ * merged, declined — is said in words instead of a half-filled bar.
+ *
+ * v1.12.63, "Fire progress": the steps fill one after another as the page
+ * opens, and each later one as crews reach it. */
 
 const STEPS = [
   { key: 'reported', get label() { return t('Reported'); } },
@@ -21,6 +26,11 @@ function stepOf(status) {
 
 export default function LifecycleProgress({ status, ciarPending = false }) {
   const at = stepOf(status);
+  // How many steps each one waits for, given once: a wait that changed would
+  // fill a step again.
+  const waits = useRef([]);
+  const filled = waits.current.length;
+  for (let i = filled; i <= at; i += 1) waits.current.push(i - filled);
   const label = statusLabel({ status, ciar_pending: ciarPending });
   return (
     <div className="rpl-progress">
@@ -38,7 +48,9 @@ export default function LifecycleProgress({ status, ciarPending = false }) {
               className={`${i <= at ? 'is-reached' : ''}${i === at ? ' is-current' : ''}`}
               aria-current={i === at ? 'step' : undefined}
             >
-              <span className="rpl-progress-bar" aria-hidden="true" />
+              <span className="rpl-progress-bar" aria-hidden="true">
+                {i <= at && <span className="rpl-progress-fill" style={{ '--wait': waits.current[i] }} />}
+              </span>
               <span className="rpl-progress-label">{s.label}</span>
             </li>
           ))}
