@@ -64,7 +64,7 @@ function waiting(iso) {
   return days === 1 ? t('waiting {n} day', { n: 1 }) : t('waiting {n} days', { n: days });
 }
 
-const nameOf = (item) => item.full_name || t('Unnamed resident');
+const nameOf = (item) => item.full_name || t('Unnamed citizen');
 
 export default function IdReview() {
   const { org, refreshQueues } = useConsole();
@@ -118,7 +118,7 @@ export default function IdReview() {
       <PageHeader
         eyebrow={t('{org} · Manual National ID review', { org: org?.name ?? t('Central hub') })}
         title={t('ID reviews')}
-        description={t('National IDs residents sent from the app. Run each QR code through PhilSys Check, then decide. Approving adds 50% to a resident’s verification. Verification never blocks a report.')}
+        description={t('National IDs citizens sent from the app. Run each QR code through PhilSys Check, then decide. Approving adds 50% to a citizen’s verification. Verification never blocks a report.')}
         actions={(
           <button type="button" className="rpl-button rpl-button--secondary" onClick={load} disabled={phase === 'loading'}>{t('Refresh')}</button>
         )}
@@ -129,7 +129,7 @@ export default function IdReview() {
       ) : phase === 'error' ? (
         <StatePanel kind="error" title={t('The reviews couldn’t load')} description={error} onRetry={load} />
       ) : items.length === 0 ? (
-        <EmptyState icon="verification" title={t('Nothing waiting')}>{t('A submission appears here when a resident sends their National ID from the app.')}</EmptyState>
+        <EmptyState icon="verification" title={t('Nothing waiting')}>{t('A submission appears here when a citizen sends their National ID from the app.')}</EmptyState>
       ) : (
         <section className="rpl-panel" aria-labelledby="rpl-idr-waiting">
           <h2 className="rpl-decision-title" id="rpl-idr-waiting">{t('Waiting ·')}{' '}{items.length}</h2>
@@ -269,7 +269,7 @@ function Review({ item, onBack, onDecided }) {
     <div className="rpl-page rpl-incident">
       <BackButton onClick={onBack}>{t('All ID reviews')}</BackButton>
       <PageHeader
-        eyebrow={t('ID review · Resident account')}
+        eyebrow={t('ID review · Citizen account')}
         title={name}
         description={t('Sent for a manual review at {time} · {waiting}.', { time: item.submitted_at ? CLOCK.format(new Date(item.submitted_at)) : '—', waiting: waiting(item.submitted_at) })}
       />

@@ -173,11 +173,11 @@ def _record_lines(records: dict[str, Any]) -> list[str]:
     roll = records.get("roll_call") or {}
     if any(roll.values()):
         lines.append(
-            f"Residents' roll call: {roll['safe']} safe, {roll['need_help']} asked for help, "
+            f"Citizens' roll call: {roll['safe']} safe, {roll['need_help']} asked for help, "
             f"{roll['not_in_area']} not in the area"
         )
     if votes := records.get("fire_out_votes"):
-        lines.append(f"Residents who said the fire looked out: {votes}")
+        lines.append(f"Citizens who said the fire looked out: {votes}")
     return lines
 
 

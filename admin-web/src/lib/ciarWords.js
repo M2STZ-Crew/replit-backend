@@ -30,7 +30,9 @@ const WORDS = {
   get Narrative() { return t('Narrative'); },
   get Reports() { return t('Reports'); },
   get "Reporters' badges"() { return t('Reporters’ badges'); },
-  get 'Residents asked nearby'() { return t('Residents asked nearby'); },
+  get 'Citizens asked nearby'() { return t('Citizens asked nearby'); },
+  // As the records locked before v1.12.59 have it.
+  get 'Residents asked nearby'() { return t('Citizens asked nearby'); },
   get 'Safety roll call'() { return t('Safety roll call'); },
   get 'Said the fire looked out'() { return t('Said the fire looked out'); },
   get 'Reports in the order they came in'() { return t('Reports in the order they came in'); },

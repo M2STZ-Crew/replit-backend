@@ -293,8 +293,8 @@ def _evidence(facts: dict[str, Any], day: date | None) -> Part:
             ", ".join(f"{badges[badge]} {badge}" for badge in _BADGES if badges[badge]),
         ),
         _row(
-            "Residents asked nearby",
-            _count(asked, "resident") if asked else "None",
+            "Citizens asked nearby",
+            _count(asked, "citizen") if asked else "None",
             f"{neighbors.get('responded') or 0} answered, "
             f"{neighbors.get('confirmed') or 0} saw it too"
             if asked
@@ -306,7 +306,7 @@ def _evidence(facts: dict[str, Any], day: date | None) -> Part:
         ),
     ]
     if votes:
-        rows.append(_row("Said the fire looked out", _count(votes, "resident")))
+        rows.append(_row("Said the fire looked out", _count(votes, "citizen")))
     listed = [
         _row(
             f"Report {number}",
@@ -342,7 +342,7 @@ def _actor(entry: dict[str, Any]) -> str:
     if entry.get("role") is None:
         return "System"
     if entry["role"] == "general_user":
-        return "A resident"
+        return "A citizen"
     return _who(entry.get("by"), entry.get("organization")) or "Staff"
 
 

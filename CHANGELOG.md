@@ -7,6 +7,52 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.59 — 25 December 2026 — SOS is free again after "no fire found"; RepLiT says "citizen"
+
+Server, Admin console and both websites. No migration. Goes with app v2.0.3,
+and helps the phones that still have an older one. Found by trying app 2.0.2
+from the report to the CIAR with the practice accounts.
+
+**Server**
+
+- **"No fire found" ends the report on every phone.** Up to app 2.0.2 the
+  report screen did not know the ending a unit gives on scene ('declined',
+  v1.12.56): it fell back to "Waiting to be accepted", and SOS led back to it
+  for twelve hours, so its reporter could send no new report. A citizen's app
+  is now told 'rejected', which every version knows, on `GET /areas/{id}` and
+  `GET /reports/mine`; `declined_at` and `area_declined_at` beside it say which
+  of the two it was. Staff, and Track it live, are told the status as it is.
+  Only a practice report had been declined so far.
+- **The neighbours' question is for neighbours.** A crew at the fire was asked
+  "Is there a fire near you?" up to ten times, with the alert's sound. Whoever
+  was sent or went is left out now, and so is the staff of a team that
+  acknowledged the fire or has a unit there. A withdrawn unit counts as a
+  neighbour again.
+
+**Admin console**
+
+- **An incident that is over no longer says "To acknowledge"** in the Your org
+  column: it says "Not acknowledged".
+- **Map settings opens where it was left.** The Water requests tab hides the
+  map, and its corner was kept as its centre, some 6 km off.
+- **The Audit log has words for every entry**: ID decisions, changes to the
+  map's places, and the two clean-ups of 25 December showed the server's own
+  names. A test now asks for them.
+- On a narrow screen the tab just picked comes fully into view.
+- Four files nothing uses are gone: the old Water resources page, the
+  dashboard's old live map, the old incident summary and its time label.
+
+**Everywhere people read it**
+
+- **"Citizen" instead of "resident"** (25 December 2026: "please change the
+  word "resident" to "citizen""), and "mamamayan" in Tagalog: alerts, emails,
+  messages, the CIAR's lines and its narrative, the console, the citizens'
+  site with its privacy policy and terms (dated today; nothing else in them
+  changed), and the APK page. The names inside the code and the API stay, and
+  so does what is already on a locked CIAR.
+
+---
+
 ## v1.12.58 — 25 December 2026 — Deleting an account works
 
 Server only; the app and the console are unchanged. Two migrations to apply, in

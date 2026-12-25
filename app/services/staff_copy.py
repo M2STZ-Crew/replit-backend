@@ -50,11 +50,11 @@ def new_fire(language: Language, designation: str | None) -> tuple[str, str]:
     if language == "tl":
         return (
             f"May ini-report na sunog: {name or 'bagong insidente'}",
-            "May residenteng nag-report ng sunog. I-tap para buksan, i-verify at tugunan ito.",
+            "May mamamayang nag-report ng sunog. I-tap para buksan, i-verify at tugunan ito.",
         )
     return (
         f"Fire reported: {name or 'new incident'}",
-        "A resident reported a fire. Tap to open it, verify it and respond.",
+        "A citizen reported a fire. Tap to open it, verify it and respond.",
     )
 
 
@@ -68,7 +68,7 @@ def help_requested(
     and where once it taps I am going."""
     fire = fire_at(designation, language)
     if language == "tl":
-        title = "May residenteng humihingi ng tulong"
+        title = "May mamamayang humihingi ng tulong"
         if going:
             return title, (
                 f"May humingi ng tulong sa loob ng 100 m ng {fire}. "
@@ -78,7 +78,7 @@ def help_requested(
             f"May humingi ng tulong sa loob ng 100 m ng {fire}. "
             "I-tap ang I am going para makita kung nasaan sila."
         )
-    title = "A resident needs help"
+    title = "A citizen needs help"
     if going:
         return title, (
             f"Someone within 100 m of {fire} asked for help. Open it to see where they are."

@@ -111,8 +111,8 @@
     },
     {
      "key": null,
-     "label": "Residents asked nearby",
-     "text": "21 residents · 15 answered, 6 saw it too"
+     "label": "Citizens asked nearby",
+     "text": "21 citizens · 15 answered, 6 saw it too"
     },
     {
      "key": null,
@@ -122,7 +122,7 @@
     {
      "key": null,
      "label": "Said the fire looked out",
-     "text": "3 residents"
+     "text": "3 citizens"
     }
    ],
    "groups": [
@@ -307,7 +307,7 @@
    "summary": "Written by AI from parts I–V",
    "rows": [],
    "groups": [],
-   "text": "At 9:38 PM on November 28, 2026, residents near Example Street reported a structural fire in a residential building. Seven reports came in within five minutes, and Example Fire Volunteers acknowledged the fire at 9:41 PM.\n\nThe first unit arrived at 9:49 PM. Example BFP Station raised the alarm to the 2nd alarm at 9:58 PM and sent two units and a water tender. The fire was under control at 10:02 PM and out at 10:11 PM.\n\nTwelve residents answered the roll call as safe, and nobody asked for help."
+   "text": "At 9:38 PM on November 28, 2026, citizens near Example Street reported a structural fire in a residential building. Seven reports came in within five minutes, and Example Fire Volunteers acknowledged the fire at 9:41 PM.\n\nThe first unit arrived at 9:49 PM. Example BFP Station raised the alarm to the 2nd alarm at 9:58 PM and sent two units and a water tender. The fire was under control at 10:02 PM and out at 10:11 PM.\n\nTwelve citizens answered the roll call as safe, and nobody asked for help."
   }
  ],
  "correctable": [

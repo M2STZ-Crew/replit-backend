@@ -24,7 +24,7 @@ RiskLevel = Literal["low", "medium", "high", "critical"]
 
 class WaterSourceLevel(BaseModel):
     """How much water a source had left when a unit last drew from it at a
-    fire, in 5% steps (v1.12.57). For staff: a resident's copy has none."""
+    fire, in 5% steps (v1.12.57). For staff: a citizen's copy has none."""
 
     level_pct: int
     recorded_at: datetime

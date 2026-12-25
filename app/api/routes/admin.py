@@ -176,7 +176,7 @@ async def _discard_photos(
 async def _tell_resident(
     db: Database, user_id: UUID, *, approved: bool, notes: str | None = None
 ) -> None:
-    """The resident hears the decision on their phone; never fail the decision."""
+    """The citizen hears the decision on their phone; never fail the decision."""
     try:
         await notify_review_decided(db, user_id, approved=approved, notes=notes)
     except Exception:

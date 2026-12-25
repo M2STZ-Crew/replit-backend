@@ -103,7 +103,7 @@ def _two() -> tuple[UUID, UUID, dict[UUID, str]]:
 def test_the_english_is_what_staff_already_read() -> None:
     assert staff_copy.new_fire("en", "Near F. Victor Street") == (
         "Fire reported: Near F. Victor Street",
-        "A resident reported a fire. Tap to open it, verify it and respond.",
+        "A citizen reported a fire. Tap to open it, verify it and respond.",
     )
     assert staff_copy.reminder("en", None)[1] == (
         "Still waiting for you. Tap to open it and acknowledge."

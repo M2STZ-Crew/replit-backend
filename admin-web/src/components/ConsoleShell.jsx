@@ -186,6 +186,14 @@ export default function ConsoleShell({ active, onNavigate, children }) {
 
   useEffect(() => { if (!phone) setMoreOpen(false); }, [phone]);
 
+  // A narrow screen scrolls its rows of tabs sideways (pass7-responsive.css):
+  // the one just picked comes fully into view.
+  useEffect(() => {
+    const show = (e) => e.target.closest?.('[role="tab"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    document.addEventListener('click', show);
+    return () => document.removeEventListener('click', show);
+  }, []);
+
   function toggleSidebar() {
     const next = rail ? 'expanded' : 'collapsed';
     setSidebar(next);

@@ -52,7 +52,14 @@ class ReportResponse(BaseModel):
         description="The fire's name, e.g. 'Near F. Victor Street' (v1.12.42; it was 'Area 1.2').",
     )
     area_status: str | None = Field(
-        default=None, description="Lifecycle status of the clustered incident."
+        default=None,
+        description=(
+            "Lifecycle status of the clustered incident; one closed on scene as no "
+            "fire is 'rejected' here, with area_declined_at set (v1.12.59)."
+        ),
+    )
+    area_declined_at: datetime | None = Field(
+        default=None, description="When a unit closed it on scene as no fire (v1.12.59)."
     )
     area_alarm_level: str | None = Field(
         default=None, description="BFP's alarm level on the incident (v1.12.49)."

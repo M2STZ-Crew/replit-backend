@@ -1,4 +1,4 @@
-"""Prank-report strikes: what the resident and the console see (v1.12.41)."""
+"""Prank-report strikes: what the citizen and the console see (v1.12.41)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ StrikeStatus = Literal["awaiting_confirmation", "active", "overturned"]
 
 
 class StrikeView(BaseModel):
-    """One strike, as its resident sees it: never who gave it."""
+    """One strike, as its citizen sees it: never who gave it."""
 
     id: UUID
     step: int = Field(ge=1, le=4)
@@ -34,7 +34,7 @@ class StrikeView(BaseModel):
 
 
 class ReportingStanding(BaseModel):
-    """GET /report-strikes/me: whether the resident can report, and why not."""
+    """GET /report-strikes/me: whether the citizen can report, and why not."""
 
     can_report: bool
     removed: bool = Field(description="The 4th step: no reports until an appeal is granted.")
@@ -55,7 +55,7 @@ class StrikeGiveRequest(BaseModel):
 
     report_id: UUID
     reason: str = Field(
-        min_length=3, max_length=500, description="What staff found, as the resident will read it."
+        min_length=3, max_length=500, description="What staff found, as the citizen will read it."
     )
     serious: bool = Field(
         default=False,

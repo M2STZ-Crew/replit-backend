@@ -60,7 +60,7 @@ _HYDRANT_COLS = (
 
 
 def _for_resident(user: AuthenticatedUser, row: dict[str, object]) -> dict[str, object]:
-    """Residents see where water is, never whether it works (v1.12.43): that is
+    """Citizens see where water is, never whether it works (v1.12.43): that is
     for responders, who act on it."""
     if user.role != "general_user":
         return row
@@ -124,7 +124,7 @@ async def _with_levels(
     user: AuthenticatedUser, db: Database, source_type: str, rows: list[Any]
 ) -> list[dict[str, Any]]:
     """The rows with the water levels recorded at each source (v1.12.57). They
-    say whether a source is any use, so a resident's copy carries none."""
+    say whether a source is any use, so a citizen's copy carries none."""
     found: dict[UUID, list[dict[str, Any]]] = {}
     if user.role != "general_user" and rows:
         for level in await db.fetch(_LEVELS_SQL, source_type, user.is_practice):

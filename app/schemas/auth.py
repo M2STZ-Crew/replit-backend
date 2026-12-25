@@ -75,7 +75,7 @@ class AuthenticatedUser(BaseModel):
     email_verification_required: bool = Field(
         default=False,
         description=(
-            "Set on GET /auth/me (v1.12.38): true when this resident must confirm their "
+            "Set on GET /auth/me (v1.12.38): true when this citizen must confirm their "
             "email before using the app. The app shows Confirm your email on it."
         ),
     )
@@ -196,7 +196,7 @@ class LocationUpdateRequest(BaseModel):
 
 
 class LanguageUpdateRequest(BaseModel):
-    """The language the user reads RepLiT in; residents' alerts follow it."""
+    """The language the user reads RepLiT in; citizens' alerts follow it."""
 
     language: Literal["en", "tl"]
 
@@ -218,7 +218,7 @@ class AccountDeleteRequest(BaseModel):
 
 
 class EmailPasswordRequest(BaseModel):
-    """POST /auth/delete and /auth/restore, from the residents' site (v1.12.35)."""
+    """POST /auth/delete and /auth/restore, from the citizens' site (v1.12.35)."""
 
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)

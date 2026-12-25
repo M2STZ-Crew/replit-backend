@@ -23,7 +23,7 @@ function refusalFor(me) {
   if (me?.role === 'sub_admin') {
     return t('Coordinators work from the RepLiT mobile app. This console is for Admins.');
   }
-  return t('This console is for Admins. Response Teams and residents use the mobile app.');
+  return t('This console is for Admins. Response Teams and citizens use the mobile app.');
 }
 
 /// Agencies that coordinate the fire response. Mirrors COORDINATING_AGENCIES in

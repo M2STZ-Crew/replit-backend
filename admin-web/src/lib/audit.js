@@ -31,6 +31,9 @@ const CATEGORY = {
   get dispatch() { return t('Dispatch'); },
   get affiliate() { return t('Affiliation'); },
   get organization() { return t('Organization'); },
+  // Written once each, on 25 December 2026, by the clean-ups themselves.
+  get incidents() { return t('Incident'); },
+  get audit() { return t('Audit log'); },
 };
 // About a fire's record rather than the fire.
 const ON_RECORD = {
@@ -72,6 +75,12 @@ const VERB = {
   get 'field_request.create'() { return t('Asked for help on scene'); },
   get 'field_request.answer'() { return t('Answered a request'); },
   get 'water_reading.create'() { return t('Recorded a water level'); },
+  get 'kyc.approve'() { return t('Approved an ID'); },
+  get 'kyc.reject'() { return t('Rejected an ID'); },
+  get 'map_layer.create'() { return t('Added a place to the map'); },
+  get 'map_layer.update'() { return t('Edited a place on the map'); },
+  get 'map_layer.delete'() { return t('Deleted a place from the map'); },
+  get 'map_layer.request_approve'() { return t('Approved a water request'); },
   get 'report_strike.give'() { return t('Marked a prank report'); },
   get 'report_strike.confirm'() { return t('Confirmed a strike'); },
   get 'report_strike.decline'() { return t('Did not confirm a strike'); },
@@ -89,6 +98,7 @@ const VERB = {
   get 'account.delete_requested'() { return t('Asked to delete their account'); },
   get 'account.deleted'() { return t('Deleted an account'); },
   get 'account.restore'() { return t('Restored an account'); },
+  get 'user.create'() { return t('Created an account'); },
   get 'user.admin_registered'() { return t('Set up an Admin account'); },
   get 'user.coordinator_created'() { return t('Created a Coordinator account'); },
   get 'user.coordinator_updated'() { return t('Edited a Coordinator account'); },
@@ -105,6 +115,8 @@ const VERB = {
   get 'user.responder_password_reset'() { return t('Reset a Responder’s password'); },
   get 'user.responder_deactivated'() { return t('Turned off a Responder account'); },
   get 'user.responder_reactivated'() { return t('Turned on a Responder account'); },
+  get 'incidents.old_fires_made_practice'() { return t('Moved old test fires to practice'); },
+  get 'audit.false_entries_removed'() { return t('Moved false entries out of the log'); },
 };
 export function labelOf(action = '') {
   if (VERB[action]) return VERB[action];

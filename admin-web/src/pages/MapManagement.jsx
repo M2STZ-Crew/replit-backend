@@ -67,6 +67,10 @@ function lastView() {
 function KeepView() {
   const map = useMapEvents({
     moveend: () => {
+      // Behind the Water requests tab the map has no size, and its centre is
+      // its corner: some 6 km off, where the next visit opened (v1.12.59).
+      const { x, y } = map.getSize();
+      if (!x || !y) return;
       const { lat, lng } = map.getCenter();
       try {
         localStorage.setItem(VIEW_STORE, JSON.stringify({ lat, lng, zoom: map.getZoom() }));

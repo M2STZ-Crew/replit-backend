@@ -54,7 +54,7 @@ class Settings(BaseSettings):
         description='Deployment environment: "development" | "staging" | "production".',
     )
     app_name: str = Field(default="RepLiT Backend", description="Human-readable app name.")
-    app_version: str = Field(default="1.12.58", description="Semantic version of the build.")
+    app_version: str = Field(default="1.12.59", description="Semantic version of the build.")
     host: str = Field(default="0.0.0.0", description="Uvicorn bind host.")
     port: int = Field(default=8000, ge=1, le=65535, description="Uvicorn bind port.")
 
@@ -270,7 +270,7 @@ class Settings(BaseSettings):
     unconfirmed_account_hours: int = Field(
         default=24,
         ge=1,
-        description="A resident account whose email is still unconfirmed this long after "
+        description="A citizen account whose email is still unconfirmed this long after "
         "sign-up is deleted.",
     )
     unconfirmed_purge_since: str = Field(

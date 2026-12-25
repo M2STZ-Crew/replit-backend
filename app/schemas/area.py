@@ -54,6 +54,9 @@ class AreaDetail(AreaSummary):
     alarm_level_set_by_org: str | None = None
     under_control_by_org: str | None = None
     resolved_at: datetime | None = None
+    # When a unit closed it on scene as no fire (v1.12.59). A citizen's app is
+    # told 'rejected' then (app/services/incident.py: status_for_citizen_app).
+    declined_at: datetime | None = None
     reports: list[AreaReportItem] = Field(default_factory=list)
     # What is burning, once the first fire team on scene says (v1.12.38), and
     # the organisation of the team that said it.

@@ -275,9 +275,9 @@ def test_part_three_counts_residents_and_names_none() -> None:
     assert _rows(part) == {
         "Reports": "8 \u00b7 7 photos, 2 videos",
         "Reporters' badges": "1 green check, 1 green, 1 light green, 5 yellow",
-        "Residents asked nearby": "24 residents \u00b7 9 answered, 6 saw it too",
+        "Citizens asked nearby": "24 citizens \u00b7 9 answered, 6 saw it too",
         "Safety roll call": "12 safe, 0 need help, 1 not in the area",
-        "Said the fire looked out": "3 residents",
+        "Said the fire looked out": "3 citizens",
     }
     listed = part["groups"][0]["rows"]
     assert listed[0]["text"] == "9:38:51 PM \u00b7 green check \u00b7 photo"
@@ -315,7 +315,7 @@ def test_part_four_is_the_audit_log_with_who_did_each() -> None:
         {**entry, "role": None, "detail": None},
         {**entry, "role": "general_user", "detail": None},
     ]
-    assert [r["text"] for r in _parts(facts)["command"]["rows"]] == ["System", "A resident"]
+    assert [r["text"] for r in _parts(facts)["command"]["rows"]] == ["System", "A citizen"]
 
 
 def test_part_five_is_who_came_with_what() -> None:

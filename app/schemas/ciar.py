@@ -22,7 +22,7 @@ class CiarRow(BaseModel):
 
 
 class CiarGroup(BaseModel):
-    """Rows that belong together: one team's report, or the residents' reports."""
+    """Rows that belong together: one team's report, or the citizens' reports."""
 
     title: str
     sub: str | None = None

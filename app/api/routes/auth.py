@@ -349,10 +349,10 @@ async def update_my_location(
 async def update_my_language(
     payload: LanguageUpdateRequest, user: SessionUser, db: DatabaseDep
 ) -> Response:
-    """English or Tagalog: residents' pushes and inbox rows follow it (citizen_copy).
+    """English or Tagalog: citizens' pushes and inbox rows follow it (citizen_copy).
 
     Behind the session only, not the phone gate: the app sends it at sign-in,
-    before a new resident has verified a number.
+    before a new citizen has verified a number.
     """
     await db.execute(
         "update public.users set language = $2 where id = $1", user.id, payload.language
@@ -419,7 +419,7 @@ async def change_my_password(
 @router.post(
     "/me/delete",
     response_model=AccountDeletionScheduled,
-    summary="Delete my account: frozen for 30 days, then deleted (residents)",
+    summary="Delete my account: frozen for 30 days, then deleted (citizens)",
 )
 async def delete_my_account(
     payload: AccountDeleteRequest,
@@ -470,7 +470,7 @@ async def delete_my_account(
 @router.post(
     "/delete",
     response_model=AccountDeletionScheduled,
-    summary="Delete an account with its email and password (the residents' site)",
+    summary="Delete an account with its email and password (the citizens' site)",
 )
 async def delete_account(
     payload: EmailPasswordRequest, request: Request, auth: AuthClientDep, db: DatabaseDep
@@ -512,7 +512,7 @@ async def restore_account(
 ) -> MessageResponse:
     """Unfreeze an account asked to be deleted, within its 30 days (v1.12.35).
 
-    From the app (offered when a frozen account signs in) and the residents'
+    From the app (offered when a frozen account signs in) and the citizens'
     site. A wrong email or password is a 400 ``wrong_password``; an account
     that is not frozen a 409 ``not_scheduled``. After the 30 days the account
     is gone, and signing in fails as for any unknown account.

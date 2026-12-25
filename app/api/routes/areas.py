@@ -39,7 +39,12 @@ from app.services.access import DECIDE_OVERLAPS, admin_access
 from app.services.audit import record_audit
 from app.services.clustering import recompute_area
 from app.services.geo import haversine_m
-from app.services.incident import active_area_sql, assert_transition, requested_sql
+from app.services.incident import (
+    active_area_sql,
+    assert_transition,
+    requested_sql,
+    status_for_citizen_app,
+)
 from app.services.map_feed import AREA_SUMMARY_COLS, publish_area_change
 from app.services.practice import is_same_kind, same_world_sql
 from app.services.tracking import build_tracking_snapshot, can_track
@@ -116,6 +121,7 @@ async def get_area(area_id: UUID, user: CurrentUser, db: DatabaseDep) -> AreaDet
                    as fire_type_org_name,
                -- The full place (v1.12.45), null before its migration.
                to_jsonb(a) ->> 'place_line' as place_line,
+               a.declined_at,
                -- The alarm status for anyone (v1.12.49).
                {alarm_status.PUBLIC_DETAIL_COLS}
         from public.areas a
@@ -138,6 +144,9 @@ async def get_area(area_id: UUID, user: CurrentUser, db: DatabaseDep) -> AreaDet
     )
     data = dict(area)
     data["reports"] = [dict(r) for r in reports]
+    # The report screen follows this: it must know every ending it is told.
+    if user.role == "general_user":
+        data["status"] = status_for_citizen_app(data["status"])
     return AreaDetail.model_validate(data)
 
 
@@ -180,7 +189,7 @@ def _fire_out_state(row: Record, user: AuthenticatedUser) -> FireOutVoteState:
 async def my_fire_out_vote(
     area_id: UUID, user: CurrentUser, db: DatabaseDep
 ) -> FireOutVoteState:
-    """Open while responders are on scene, for residents (v1.12.55; Figma
+    """Open while responders are on scene, for citizens (v1.12.55; Figma
     CIT-22). The app offers it when its own location is within 100 m."""
     return _fire_out_state(await _fire_out_row(db, area_id, user), user)
 
@@ -193,12 +202,12 @@ async def my_fire_out_vote(
 async def vote_fire_out(
     area_id: UUID, payload: FireOutVoteRequest, user: CurrentUser, db: DatabaseDep
 ) -> FireOutVoteState:
-    """A resident within 100 m says the fire looks out, once responders are on
+    """A citizen within 100 m says the fire looks out, once responders are on
     scene (v1.12.55; Figma CIT-22). One vote each: voting again changes
     nothing. It is a signal on the team's screen; the Captain still decides."""
     if user.role != "general_user":
         raise ForbiddenError(
-            "Residents near the fire say this; the team marks fire out itself.",
+            "Citizens near the fire say this; the team marks fire out itself.",
             error_code="not_a_resident",
         )
     row = await _fire_out_row(db, area_id, user)
@@ -213,7 +222,7 @@ async def vote_fire_out(
         or haversine_m(payload.lat, payload.lng, lat, lng) > FIRE_OUT_RADIUS_M
     ):
         raise ForbiddenError(
-            f"Only residents within {FIRE_OUT_RADIUS_M} m of the fire can say this.",
+            f"Only citizens within {FIRE_OUT_RADIUS_M} m of the fire can say this.",
             error_code="too_far",
         )
     await db.execute(
