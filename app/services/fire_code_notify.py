@@ -12,8 +12,9 @@ broadcast) and alerts, in each reader's language:
 - FC-1 to FC-5 (on scene, under control, fire out, overhauling, returning):
   the incident's crews and the coordinators of its agencies, without a sound.
 
-Never the person who pressed it. Codes that ask for help ring with the fire
-alarm; the rest only vibrate. The incident's status never changes.
+Never the person who pressed it. Codes that ask for help say "Fire code" in the
+reader's language (v1.12.62; the fire alarm on an app before v2.0.6); the rest
+only vibrate. The incident's status never changes.
 Best-effort: the press stands whether or not anyone is told.
 """
 
@@ -23,7 +24,7 @@ from uuid import UUID
 
 from app.core.logging import get_logger
 from app.db.session import Database
-from app.integrations.fcm import PushService, token_versions
+from app.integrations.fcm import PushService, staff_voice, token_versions
 from app.services import staff_copy
 from app.services.access import FIRE_AGENCIES
 from app.services.citizen_copy import by_language, languages_of
@@ -145,7 +146,7 @@ async def notify_fire_code(
             title=title,
             body=body,
             data=data,
-            sound="fire" if asks else None,
+            sound=staff_voice("fire_code", language) if asks else None,
             silent=not asks,
             # One per code and incident in the shade: a repeat replaces it.
             tag=f"code-{area_id}-{code_number}",

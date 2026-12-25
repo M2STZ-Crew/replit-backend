@@ -694,9 +694,9 @@ async def test_the_asker_is_told_the_answer(
     assert pushed[0]["data"]["type"] == "alarm_request_answered"
     assert pushed[0]["data"]["request_id"] == str(detail.id)
     assert pushed[0]["tag"] == f"alarm-answer-{detail.id}", "a repeat never stacks"
-    # v1.12.33: "No phone tone anywhere": the asker's own sound, the fire
-    # recording (only the fire service asks BFP for an alarm).
-    assert pushed[0]["sound"] == "fire"
+    # v1.12.62: "Fire escalated" once BFP raises it. A no keeps the asker's own
+    # sound, the fire recording (only the fire service asks BFP for an alarm).
+    assert pushed[0]["sound"] == ("alarm_raised_en" if status == "approved" else "fire")
     assert inbox and inbox[0][2] == "alarm_request_answered"
 
 
@@ -753,7 +753,7 @@ async def test_bfps_push_names_the_request_and_the_organisation(
         request_id=rid, organization="Hercules Fire & Rescue",
     )
     assert pushed[0]["data"]["request_id"] == str(rid)
-    assert pushed[0]["sound"] == "fire"
+    assert pushed[0]["sound"] == "alarm_request_en"
     assert pushed[0]["body"] == (
         "R. Alonzo (Hercules Fire & Rescue) asked for 1st alarm for the fire at Taft Avenue "
         "corner Gil Puyat Avenue."

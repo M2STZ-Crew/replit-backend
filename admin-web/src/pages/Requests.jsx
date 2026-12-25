@@ -65,7 +65,8 @@ export default function Requests({
   const me = useAuth()?.user ?? null;
   // The live feed names each request's incident as it stands; without it (an
   // isolated preview) the rows say only what the request itself does.
-  const incidents = useLiveFeed()?.incidents ?? [];
+  const feed = useLiveFeed();
+  const incidents = feed?.incidents ?? [];
   const [lists, setLists] = useState(null);
   const [error, setError] = useState(null);
   const [reading, setReading] = useState(false);
@@ -224,6 +225,10 @@ export default function Requests({
   );
 
   const selected = items.find((i) => i.key === selectedKey) ?? null;
+  // An escalation opened here needs no notice on top of the page.
+  const opened = selected?.type === 'alarm' ? selected.key : null;
+  const dismissAsk = feed?.dismissAsk;
+  useEffect(() => { if (opened) dismissAsk?.(opened); }, [opened, dismissAsk]);
   if (selected?.type === 'field') {
     const { r } = selected;
     return (

@@ -121,6 +121,9 @@ export function countWaiting(access, { alarms = [], fields = [] }) {
   return toAnswer.length + toDecide.length;
 }
 
+/// An alarm escalation's key on the Requests page, which opens it from anywhere.
+export const alarmKey = (r) => `alarm:${r.id}`;
+
 /* Both kinds as the page lists them, whatever waits first, then the newest.
  * `sent` is what this organization asked of others; `recent` was answered in
  * the last two days, and stays beside the open ones that long (A42, A44). */
@@ -135,7 +138,7 @@ export function requestItems(access, me, { alarms = [], fields = [] }) {
       const open = isOpen(r);
       const ours = (me?.id && r.requested_by === me.id) || (us && r.requested_by_organization_id === us);
       return {
-        key: `alarm:${r.id}`,
+        key: alarmKey(r),
         type: 'alarm',
         kind: 'alarm',
         r,

@@ -28,6 +28,7 @@ from app.integrations.fcm import (
     PushService,
     SoundCategory,
     sound_for_agency,
+    staff_voice,
     token_versions,
 )
 from app.schemas.alarm import AlarmRequestResponse, alarm_label
@@ -613,8 +614,8 @@ async def notify_bfp_alarm_request(
             title=title,
             body=body,
             data=data,
-            # A fire getting bigger: the alarm, like a new one.
-            sound="fire",
+            # A fire getting bigger: "Fire escalation request" (v1.12.62).
+            sound=staff_voice("alarm_request", language),
             tag=f"alarm-{area_id}",
             versions=token_versions(token_rows),
         )
@@ -631,8 +632,9 @@ async def notify_bfp_alarm_request(
 async def notify_alarm_request_answered(db: Database, request: AlarmRequestResponse) -> int:
     """Tell whoever asked for the alarm what BFP decided (inbox + push).
 
-    The fire recording, the asker's own: only the fire service asks BFP for
-    an alarm (v1.12.33: "No phone tone anywhere"; it had the phone's tone).
+    Raised: "Fire escalated", as everyone else on that fire hears it
+    (v1.12.62). Declined: the fire recording, the asker's own, since only the
+    fire service asks BFP for an alarm (v1.12.33).
     The push names the Area, so a tap opens its LIVE screen, and its tag is
     the request's, so a repeat never stacks. Best-effort; returns the devices
     sent to.
@@ -669,7 +671,7 @@ async def notify_alarm_request_answered(db: Database, request: AlarmRequestRespo
         title=title,
         body=body,
         data=data,
-        sound="fire",
+        sound=staff_voice("alarm_raised", language) if request.status == "approved" else "fire",
         tag=f"alarm-answer-{request.id}",
         versions=token_versions(token_rows),
     )

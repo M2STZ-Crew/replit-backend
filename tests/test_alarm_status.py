@@ -368,7 +368,7 @@ async def test_staff_hear_a_raise_and_residents_are_told_quietly() -> None:
     silent = {t for m in push.sent if m["silent"] for t in m["tokens"]}
     assert loud == {str(CREW), str(COORDINATOR)}
     assert silent == {str(NEIGHBOUR), str(REPORTER)}
-    assert all(m["sound"] == ("fire" if not m["silent"] else None) for m in push.sent)
+    assert all(m["sound"] == ("alarm_raised_en" if not m["silent"] else None) for m in push.sent)
     assert set().union(*(ids for ids, _ in db.inbox)) == {CREW, COORDINATOR, NEIGHBOUR, REPORTER}
     assert {kind for _, kind in db.inbox} == {"alarm_raised"}
 

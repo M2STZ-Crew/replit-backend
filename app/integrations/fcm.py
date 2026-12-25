@@ -60,6 +60,14 @@ SoundCategory = Literal[
     # v1.12.42: "Fire verified" for a far fire, in English or Tagalog.
     "far_en",
     "far_tl",
+    # v1.12.62: a request to BFP for a higher alarm, an alarm that was raised
+    # and a fire code that asks for help, in English or Tagalog.
+    "alarm_request_en",
+    "alarm_request_tl",
+    "alarm_raised_en",
+    "alarm_raised_tl",
+    "fire_code_en",
+    "fire_code_tl",
 ]
 
 # The channels the app creates (android/app/src/main/kotlin/.../MainActivity.kt)
@@ -125,6 +133,14 @@ SOUND_CHANNELS_V2: dict[SoundCategory, str] = {
     # app v1.12.53 and later have these two (FAR_VOICE_SINCE).
     "far_en": "citizen_far_en_v1",
     "far_tl": "citizen_far_tl_v1",
+    # v1.12.62: staff voices, by language. Only app v2.0.6 and later have
+    # these six (STAFF_VOICES_SINCE).
+    "alarm_request_en": "alarm_request_en_v1",
+    "alarm_request_tl": "alarm_request_tl_v1",
+    "alarm_raised_en": "alarm_raised_en_v1",
+    "alarm_raised_tl": "alarm_raised_tl_v1",
+    "fire_code_en": "fire_code_en_v1",
+    "fire_code_tl": "fire_code_tl_v1",
 }
 
 # v1.12.42 (18 Nov 2026: "create a placeholder for voice for far incidents
@@ -146,6 +162,41 @@ def has_far_voice(installed: str | None) -> bool:
 def far_voice(language: str) -> SoundCategory:
     """The far-fire voice in [language]: Tagalog, else English."""
     return "far_tl" if language == "tl" else "far_en"
+
+
+# v1.12.62 (25 Dec 2026: "put the sounds"): "Fire escalation request", "Fire
+# escalated" and "Fire code" say what they are, in the reader's language
+# (res/raw/sound_<voice>_en.mp3, _tl.mp3), where all three rang as a new fire.
+# App v2.0.6 makes their channels. A phone on an older app has neither the
+# channels nor the files, so send_to_tokens gives it the fire recording, as
+# before.
+STAFF_VOICES_SINCE = (2, 0, 6)
+StaffVoice = Literal["alarm_request", "alarm_raised", "fire_code"]
+_STAFF_VOICES: dict[StaffVoice, tuple[SoundCategory, SoundCategory]] = {
+    "alarm_request": ("alarm_request_en", "alarm_request_tl"),
+    "alarm_raised": ("alarm_raised_en", "alarm_raised_tl"),
+    "fire_code": ("fire_code_en", "fire_code_tl"),
+}
+STAFF_VOICE_SOUNDS: frozenset[SoundCategory] = frozenset(
+    sound for pair in _STAFF_VOICES.values() for sound in pair
+)
+
+
+def staff_voice(voice: StaffVoice, language: str) -> SoundCategory:
+    """The recording of ``voice`` in [language]: Tagalog, else English."""
+    english, tagalog = _STAFF_VOICES[voice]
+    return tagalog if language == "tl" else english
+
+
+def has_staff_voices(installed: str | None) -> bool:
+    """Whether a phone on ``installed`` has the staff voices (app v2.0.6)."""
+    version = app_version_of(installed)
+    return version is not None and version >= STAFF_VOICES_SINCE
+
+
+# What a phone lights up and shows on its lock screen for: a new fire, and
+# what the crews on one are told aloud.
+_URGENT: frozenset[SoundCategory] = STAFF_VOICE_SOUNDS | {"fire", "police", "medical", "barangay"}
 
 
 _APP_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
@@ -385,7 +436,7 @@ def android_config(
     elif sound is not None and (modern or sound in SOUND_CHANNELS):
         channels = SOUND_CHANNELS_V2 if modern else SOUND_CHANNELS
         channel_id, file, phone_tone = channels[sound], f"sound_{sound}", False
-        urgent = sound in {"fire", "police", "medical", "barangay"}
+        urgent = sound in _URGENT
     else:
         channel_id, file, urgent = channel or UPDATES_CHANNEL, recording, False
         phone_tone = recording is None
@@ -446,19 +497,29 @@ class PushService:
         a push that names no sound or channel plays the citizen recording
         there rather than the phone's tone ("No phone tone anywhere"); every
         other phone, and every phone when ``versions`` is left out, on the
-        channels an older app has.
+        channels an older app has. A staff voice (v1.12.62) is the fire
+        recording on a phone without it.
         """
         if not tokens or _fcm_app is None:
             return PushResult()
-        newer = [t for t in tokens if versions is not None and has_new_channels(versions.get(t))]
-        told_newer = set(newer)
-        older = [t for t in tokens if t not in told_newer]
-        groups = [(group, modern) for group, modern in ((newer, True), (older, False)) if group]
 
-        def _message(group: list[str], modern: bool) -> messaging.MulticastMessage:
-            group_sound = sound
-            if modern and group_sound is None and not silent and channel is None:
-                group_sound = "citizen"
+        def _heard(token: str) -> tuple[bool, SoundCategory | None]:
+            """Whether this phone has the new channels, and the sound it plays."""
+            installed = versions.get(token) if versions is not None else None
+            modern = has_new_channels(installed)
+            if sound in STAFF_VOICE_SOUNDS and not has_staff_voices(installed):
+                return modern, "fire"
+            if modern and sound is None and not silent and channel is None:
+                return modern, "citizen"
+            return modern, sound
+
+        groups: dict[tuple[bool, SoundCategory | None], list[str]] = {}
+        for token in tokens:
+            groups.setdefault(_heard(token), []).append(token)
+
+        def _message(
+            group: list[str], modern: bool, group_sound: SoundCategory | None
+        ) -> messaging.MulticastMessage:
             payload = dict(data or {})
             if silent:
                 payload["silent"] = "true"
@@ -480,8 +541,10 @@ class PushService:
 
         def _send() -> PushResult:
             total = PushResult()
-            for group, modern in groups:
-                batch = messaging.send_each_for_multicast(_message(group, modern), app=_fcm_app)
+            for (modern, group_sound), group in groups.items():
+                batch = messaging.send_each_for_multicast(
+                    _message(group, modern, group_sound), app=_fcm_app
+                )
                 total.success_count += batch.success_count
                 total.failure_count += batch.failure_count
                 for token, resp in zip(group, batch.responses, strict=False):

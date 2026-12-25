@@ -8,7 +8,7 @@ import { StatePanel } from '../components/ui/index.js';
 import * as records from '../integrations/records.js';
 import { consoleOf } from '../lib/access.js';
 import { LiveFeedProvider } from '../live/LiveFeed.jsx';
-import { OPEN_INCIDENT_EVENT } from '../sound/alarm.js';
+import { OPEN_INCIDENT_EVENT, OPEN_REQUEST_EVENT } from '../sound/alarm.js';
 import SituationBoard from './SituationBoard.jsx';
 import { t } from '../i18n/i18n.jsx';
 
@@ -168,13 +168,21 @@ function Console() {
     }
   }, [keys]);
 
-  // A desktop alert was clicked: bring its incident up. Opening it there
-  // acknowledges the alarm, as any open of an incident does.
+  const openIncident = useCallback((incidentId) => go('incidents', { incidentId }), [go]);
+  const openRequest = useCallback((requestKey) => go('requests', { requestKey }), [go]);
+
+  // A desktop alert was clicked: bring its incident up, or its request.
+  // Opening an incident there acknowledges the alarm, as any open of one does.
   useEffect(() => {
-    const open = (e) => go('incidents', { incidentId: e.detail });
-    window.addEventListener(OPEN_INCIDENT_EVENT, open);
-    return () => window.removeEventListener(OPEN_INCIDENT_EVENT, open);
-  }, [go]);
+    const incident = (e) => openIncident(e.detail);
+    const request = (e) => openRequest(e.detail);
+    window.addEventListener(OPEN_INCIDENT_EVENT, incident);
+    window.addEventListener(OPEN_REQUEST_EVENT, request);
+    return () => {
+      window.removeEventListener(OPEN_INCIDENT_EVENT, incident);
+      window.removeEventListener(OPEN_REQUEST_EVENT, request);
+    };
+  }, [openIncident, openRequest]);
 
   // An address typed or edited by hand (#/reports) opens that page; a
   // moved one (#/water) the page it moved to.
@@ -203,14 +211,15 @@ function Console() {
   }, []);
 
   const flush = active === 'map' || active === 'mapsettings';
+  const banner = <AlarmBanner onOpen={openIncident} onOpenRequest={openRequest} />;
 
   return (
     <ConsoleShell active={active} onNavigate={go}>
       {/* The ringing Areas sit at the top of the page (A21); over the
           full-bleed map they sit above it instead. */}
-      {flush && <AlarmBanner onOpen={(incidentId) => go('incidents', { incidentId })} />}
+      {flush && banner}
       <div className={`db-scroll rpl-scroll${flush ? ' db-scroll-flush' : ''}`}>
-        {!flush && <AlarmBanner onOpen={(incidentId) => go('incidents', { incidentId })} />}
+        {!flush && banner}
         <Suspense fallback={<StatePanel kind="loading" skeleton="detail" rows={3} title={t('Opening…')} busy />}>
           <Destination active={active} focusId={focusId} focusTab={focusTab} focusPoint={focusPoint} go={go} />
         </Suspense>
