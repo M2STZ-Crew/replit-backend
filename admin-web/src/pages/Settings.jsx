@@ -70,7 +70,7 @@ function AvailabilityPanel() {
       org.markAway(org.id, saved.away_since);
       setSaid(away
         ? { tone: 'info', text: t('You’re AFK. Other Admins see {organization} as away.', { organization: org.name }) }
-        : { tone: 'ok', text: t('You’re back. Other Admins see {organization} as available.', { organization: org.name }) });
+        : { tone: 'ok', text: t('You’re back.') });
     } catch (e) {
       setError(e.code === 'practice_account'
         ? t('A practice account can’t change what other organizations see.')
@@ -87,7 +87,7 @@ function AvailabilityPanel() {
         <span className="rpl-item-plate" aria-hidden="true"><Icon name="pause-circle" /></span>
         <span className="rpl-item-text">
           <span className="rpl-item-title" id={`${id}-title`}>{t('Away from keyboard (AFK)')}</span>
-          <span className="rpl-item-detail" id={`${id}-detail`}>{t('Other Admins see your organization greyed out with an AFK chip. Nothing is blocked — your Coordinators can still acknowledge.')}</span>
+          <span className="rpl-item-detail" id={`${id}-detail`}>{t('Other Admins see your organization greyed out. Your Coordinators can still acknowledge.')}</span>
         </span>
         <span className="rpl-switch">
           <input
@@ -156,7 +156,7 @@ function PasswordPanel() {
       setAgain('');
       setResult({
         tone: 'ok',
-        text: t('Password changed. Other browsers and phones are signed out; this one stays signed in.'),
+        text: t('Password changed. Your other browsers and phones are signed out.'),
       });
     } catch (err) {
       const text =
@@ -191,7 +191,7 @@ function PasswordPanel() {
     <section className="rpl-panel" aria-labelledby="rpl-account-title">
       <h2 className="rpl-panel-title" id="rpl-account-title">{t('Account')}</h2>
       <p className="rpl-panel-note">
-        {t('Changing the password signs you out of RepLiT on other browsers and phones.')}
+        {t('Changing the password signs out your other browsers and phones.')}
       </p>
       <form className="rpl-password-form" onSubmit={submit}>
         {field(t('Current password'), current, setCurrent, 'current-password')}
@@ -233,7 +233,7 @@ export default function Settings() {
       <PageHeader
         eyebrow={org?.name ?? t('Console')}
         title={t('Settings')}
-        description={t('Your language and password belong to your account. Sounds and alerts are kept in this browser.')}
+        description={t('Sounds and alerts are saved in this browser only.')}
       />
       <AvailabilityPanel />
 
@@ -241,7 +241,7 @@ export default function Settings() {
         <h2 className="rpl-panel-title" id="rpl-language-title">{t('Language')}</h2>
         <Row
           title={t('English or Tagalog')}
-          detail={t('Saved to your account: this console and the RepLiT app use it, and so do your alerts.')}
+          detail={t('This console, the RepLiT app and your alerts use it.')}
         >
           <LanguageSwitch />
         </Row>
@@ -254,7 +254,7 @@ export default function Settings() {
           <h2 className="rpl-panel-title" id="rpl-sounds-title">{t('Notification sounds')}</h2>
           <Switch checked={sound.enabled} onChange={(enabled) => update({ enabled })} label={t('All sounds')} />
         </div>
-        <p className="rpl-panel-note">{t('A sound per incident category, so you can tell them apart without looking. A new incident rings until you open it.')}</p>
+        <p className="rpl-panel-note">{t('Each category has its own sound. A new incident rings until you open it.')}</p>
         {CATEGORIES.map((c) => {
           const muted = sound.muted[c];
           const off = !sound.enabled;
@@ -326,7 +326,7 @@ export default function Settings() {
 
       <section className="rpl-panel" aria-labelledby="rpl-ground-title">
         <h2 className="rpl-panel-title" id="rpl-ground-title">{t('Appearance')}</h2>
-        <Row title={t('Light ground')} detail={t('The console is designed on the dark ground.')}>
+        <Row title={t('Light ground')}>
           <Switch
             checked={theme === 'light'}
             onChange={(light) => applyTheme(light ? 'light' : 'dark')}

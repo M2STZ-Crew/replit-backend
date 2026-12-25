@@ -15,6 +15,7 @@ from uuid import UUID
 
 from app.db.session import Database
 from app.schemas.alarm import alarm_label
+from app.schemas.post_incident_report import source_worked
 from app.services.fire_type import fire_type_text
 
 # The audit entries about the fire itself, by the first word of their action. A
@@ -30,22 +31,18 @@ _STAFF = "('admin', 'sub_admin', 'response_team')"
 
 
 def water_used_sql(whose: str) -> str:
-    """The water sources drawn from at the fire ``$1``, each with the first and
-    the last level recorded there (one reading says only what was left).
-    ``whose`` is an SQL predicate over ``public.water_readings w``: whose
-    readings count."""
+    """The water sources drawn from at the fire ``$1``, each with whether it
+    worked when last used. ``whose`` is an SQL predicate over
+    ``public.water_readings w``: whose readings count."""
     return f"""
-        with counted as (
-            select w.source_type, w.source_id, w.level_pct, w.created_at,
-                   u.full_name as recorded_by,
-                   row_number() over (
-                       partition by w.source_type, w.source_id order by w.created_at) as nth,
-                   row_number() over (
-                       partition by w.source_type, w.source_id order by w.created_at desc)
-                       as from_last
+        with last_used as (
+            select distinct on (w.source_type, w.source_id)
+                   w.source_type, w.source_id, coalesce(w.worked, w.level_pct > 0) as worked,
+                   w.created_at, u.full_name as recorded_by
               from public.water_readings w
               left join public.users u on u.id = w.recorded_by
              where w.area_id = $1 and {whose}
+             order by w.source_type, w.source_id, w.created_at desc
         )
         select l.source_type, l.source_id,
                coalesce(
@@ -57,18 +54,14 @@ def water_used_sql(whose: str) -> str:
                    case l.source_type when 'hydrant' then 'Hydrant'
                                       when 'cistern' then 'Cistern'
                                       else 'Body of water' end) as name,
-               case when l.nth > 1 then f.level_pct end as before_pct,
-               l.level_pct as after_pct, l.recorded_by, l.created_at as recorded_at
-          from counted l
-          join counted f
-            on f.source_type = l.source_type and f.source_id = l.source_id and f.nth = 1
+               l.worked, l.recorded_by, l.created_at as recorded_at
+          from last_used l
           left join public.hydrants h
                  on l.source_type = 'hydrant' and h.id = l.source_id
           left join public.underground_cisterns c
                  on l.source_type = 'cistern' and c.id = l.source_id
           left join public.bodies_of_water b
                  on l.source_type = 'body_of_water' and b.id = l.source_id
-         where l.from_last = 1
          order by l.created_at
     """
 
@@ -200,18 +193,9 @@ def signs_text(report: dict[str, Any]) -> str:
 
 
 def water_text(sources: list[dict[str, Any]]) -> str:
-    """"H-074 · Taft Avenue, 80% → 20%; H-091 · EDSA, 10% left"."""
-    said = []
-    for source in sources:
-        before, after = source.get("before_pct"), source.get("after_pct")
-        if before is not None and after is not None:
-            level = f", {before}% → {after}%"
-        elif after is not None:
-            level = f", {after}% left"
-        else:
-            level = f", {before}% before" if before is not None else ""
-        said.append(f"{source['name']}{level}")
-    return "; ".join(said)
+    """"H-074 · Taft Avenue, worked; H-091 · EDSA, did not work"."""
+    words = {True: ", worked", False: ", did not work", None: ""}
+    return "; ".join(f"{source['name']}{words[source_worked(source)]}" for source in sources)
 
 
 def units_text(name: str, units: int | None) -> str:
@@ -260,7 +244,7 @@ _ACTION = {
     "alarm.delete": "Deleted the alarm request",
     "field_request.create": "Asked for help on scene",
     "field_request.answer": "Answered a request",
-    "water_reading.create": "Recorded a water level",
+    "water_reading.create": "Used a water source",
 }
 KIND = {"water": "Water", "equipment": "Equipment", "backup": "Backup"}
 BACKUP_FROM = {
@@ -278,7 +262,7 @@ ANSWER = {
     "declined": "declined",
     "cancelled": "taken back",
 }
-_SOURCE = {"hydrant": "hydrant", "cistern": "cistern", "body_of_water": "body of water"}
+_SOURCE = {"hydrant": "Hydrant", "cistern": "Cistern", "body_of_water": "Body of water"}
 
 
 def action_words(action: str) -> str:
@@ -336,9 +320,11 @@ def _entry_detail(
         kind = KIND.get(str(meta.get("kind")), "Help")
         answer = ANSWER.get(str(meta.get("after")), str(meta.get("after") or ""))
         return f"{kind}: {answer}" + (f" ({meta['note']})" if meta.get("note") else "")
-    if action == "water_reading.create" and meta.get("level_pct") is not None:
-        source = _SOURCE.get(str(meta.get("source_type")), "water source")
-        return f"{meta['level_pct']}% left in a {source}"
+    if action == "water_reading.create":
+        # An entry from before v1.12.60 has how much was left.
+        worked = source_worked({**meta, "after_pct": meta.get("level_pct")})
+        source = _SOURCE.get(str(meta.get("source_type")), "Water source")
+        return None if worked is None else f"{source}, {'worked' if worked else 'did not work'}"
     if action == "area.merge":
         return meta.get("merged_designation")
     return None
@@ -403,8 +389,7 @@ async def gather_records(db: Database, area_id: UUID) -> dict[str, Any]:
             {
                 "source_type": w["source_type"],
                 "name": w["name"],
-                "before_pct": w["before_pct"],
-                "after_pct": w["after_pct"],
+                "worked": w["worked"],
             }
             for w in water
         ],

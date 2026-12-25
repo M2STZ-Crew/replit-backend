@@ -246,7 +246,7 @@ export default function Register() {
 
             <div className="lg-note rg-done-note">
               <MailIcon />
-              <span>{t('A confirmation is on its way to')}{' '}<strong>{email.trim()}</strong>{t('. Once an admin approves the application, a second email there will have your Coordinator sign-in and a link to set its password. Check your spam folder if either is not in your inbox.')}</span>
+              <span>{t('A confirmation is on its way to')}{' '}<strong>{email.trim()}</strong>{t('. Once an admin approves it, your Coordinator sign-in comes there too. Check your spam folder if it isn’t in your inbox.')}</span>
             </div>
 
             {certFailed && (
@@ -274,7 +274,7 @@ export default function Register() {
           <div className="lg-head">
             <span className="lg-kicker">{t('Join RepLiT · Metro Manila')}</span>
             <h2 className="lg-title">{t('Request to join as an organization')}</h2>
-            <p className="lg-sub">{t('Tell us who you are and what you bring to a fire. No account is needed to apply. If an admin accepts you, we email your sign-in.')}</p>
+            <p className="lg-sub">{t('No account is needed to apply. If an admin accepts you, we email your sign-in.')}</p>
           </div>
           <p className="rf-required-note">{t('Every field is required unless it says Optional.')}</p>
 

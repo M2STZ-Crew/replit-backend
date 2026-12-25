@@ -47,7 +47,7 @@ async def test_the_verified_push_names_the_team(inbox: list[tuple[str, str]]) ->
     await incident_notify.notify_incident_reporters(db, _AREA, "incident_verified")  # type: ignore[arg-type]
     title, body = inbox[0]
     assert title == "Report verified"
-    assert "verified by Hercules Fire Brigade" in body
+    assert body == "Hercules Fire Brigade verified it. Responders are being assigned."
     assert "Ramon" not in body
 
 
@@ -55,4 +55,4 @@ async def test_without_a_verifier_the_push_says_what_it_always_said(
     inbox: list[tuple[str, str]],
 ) -> None:
     await incident_notify.notify_incident_reporters(_Db(None), _AREA, "incident_verified")  # type: ignore[arg-type]
-    assert inbox[0][1] == "Your fire report was verified. Responders are being assigned."
+    assert inbox[0][1] == "Responders are being assigned."

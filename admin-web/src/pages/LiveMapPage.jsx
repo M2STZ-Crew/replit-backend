@@ -8,9 +8,10 @@ import {
 import { api } from '../api/client.js';
 import { agenciesOf, confidenceOf } from '../components/incidents/IncidentTable.jsx';
 import LifecycleChip from '../components/incidents/LifecycleChip.jsx';
-import PointDetail, { POINT_KINDS } from '../components/map/PointDetail.jsx';
+import PlaceMarker from '../components/map/PlaceMarker.jsx';
+import PointDetail, { EDITOR_LAYER } from '../components/map/PointDetail.jsx';
 import {
-  MARKER_KINDS, RISK_CIRCLE_STYLE, markerIcon, riskRadius, unitIcon,
+  MARKER_KINDS, RISK_CIRCLE_STYLE, markerIcon, markerKind, markerLook, riskRadius, unitIcon,
 } from '../components/map/markers.js';
 import Place from '../components/Place.jsx';
 import Icon from '../components/ui/Icon.jsx';
@@ -19,13 +20,14 @@ import { useLiveFeed } from '../live/LiveFeed.jsx';
 import { useLiveUnits } from '../live/useLiveUnits.js';
 import { PERM, can, governsAll } from '../lib/access.js';
 import { AGENCY_LABEL, statusOf } from '../lib/status.js';
+import { foundOf, waterStatusOf } from '../lib/water.js';
 import { AREA_RING, AREA_RING_RADIUS_PX } from '../map/areaRing.js';
 import BarangayLayer, { BARANGAY_ATTRIBUTION } from '../map/BarangayLayer.jsx';
 import BaseTiles, { useConsoleTheme } from '../map/BaseTiles.jsx';
 import { METRO_MANILA } from '../map/home.js';
 import OpenOnFires from '../map/OpenOnFires.jsx';
 import { TILE_ATTRIBUTION } from '../map/tiles.js';
-import ZoomGate from '../map/ZoomGate.jsx';
+import ZoomGate, { ICON_MIN_ZOOM } from '../map/ZoomGate.jsx';
 import { groupOnScreen } from '../map/unitGroups.js';
 import { t } from '../i18n/i18n.jsx';
 import { fireAt, fireName } from '../lib/place.js';
@@ -34,8 +36,9 @@ import { AlarmBadge } from '../components/incidents/AlarmStatus.jsx';
 import Mark from '../components/ui/Mark.jsx';
 
 /* Live map (REPLIT (MAIN) 10 · A30 869:3563, A31 869:3858; PRD v13 §4.4):
- * every active Area on the shared map with the water sources, shelters and
- * risk zones; select an Area to see it beside the map and open it.
+ * every active Area on the shared map with the water sources, shelters,
+ * stations, hospitals and risk zones; select an Area to see it beside the map
+ * and open it.
  *
  * The units on their way to a fire, or at it: an organisation's Admin sees
  * its own (the server sends nothing else — "Other organisations' vehicles are
@@ -48,14 +51,18 @@ import Mark from '../components/ui/Mark.jsx';
  * central hub Admins, and the system Admin where one exists).
  *
  * v1.12.47 (20 Nov 2026: "make evacuation, hydrants, and things are
- * interactable"): a click on a shelter, hydrant, body of water, cistern or
- * risk zone opens its details beside the map (components/map/PointDetail.jsx)
- * — its state and last check, capacity and contact, the nearest live fire,
- * Google Maps, and Edit for that Admin, which opens it in the editor. */
+ * interactable"): a click on a place opens its details beside the map
+ * (components/map/PointDetail.jsx) — its state and last check, capacity and
+ * contact, the nearest live fire, Google Maps, and Edit for that Admin, which
+ * opens it in the editor.
+ *
+ * v1.12.60 (25 Dec 2026, "in the whole metro manila"): stations, hospitals and
+ * open courts in every city, and Risk zones fills the barangays at high fire
+ * risk along with the zones an Admin drew. */
 
-// How close the map opens on a fire, and how far out with none to show: the
-// whole of Metro Manila on a desktop.
-const STREET_ZOOM = 15;
+// How close the map opens on a fire, the places around it as icons, and how
+// far out with none to show: the whole of Metro Manila on a desktop.
+const STREET_ZOOM = ICON_MIN_ZOOM;
 const REGION_ZOOM = 12;
 const CLOCK = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 
@@ -63,27 +70,65 @@ const LAYERS = [
   { key: 'incidents', get label() { return t('Incidents'); }, tone: 'accent' },
   { key: 'water', get label() { return t('Water'); }, tone: 'info' },
   { key: 'shelters', get label() { return t('Shelters'); }, tone: 'ok' },
+  { key: 'facilities', get label() { return t('Stations and hospitals'); }, tone: 'facility' },
+  // The zones an Admin drew, and the barangays at high fire risk
+  // (map/BarangayLayer.jsx).
   { key: 'risk', get label() { return t('Risk zones'); }, tone: 'danger' },
-  // v1.12.45: PSA/NAMRIA's barangay outlines, and Pasay's High fire-risk
-  // zones (research-based) filled.
+  // v1.12.45: PSA/NAMRIA's barangay outlines.
   { key: 'barangays', get label() { return t('Barangays'); }, tone: 'info' },
-  { key: 'fireRisk', get label() { return t('High fire risk'); }, tone: 'danger' },
 ];
 
 // Off until switched on: 1,712 outlines are a lot of lines over a busy map.
 const OFF_AT_FIRST = ['barangays'];
 
 const SOURCES = [
-  { key: 'hydrant', path: 'hydrants', layer: 'water', lat: 'latitude', lng: 'longitude', name: (r) => r.code || t('Hydrant') },
-  { key: 'water', path: 'bodies-of-water', layer: 'water', lat: 'latitude', lng: 'longitude', name: (r) => r.name || t('Body of water') },
-  { key: 'cistern', path: 'underground-cisterns', layer: 'water', lat: 'latitude', lng: 'longitude', name: (r) => r.name || r.code || t('Cistern') },
-  { key: 'shelter', path: 'evacuation-sites', layer: 'shelters', lat: 'latitude', lng: 'longitude', name: (r) => r.name || t('Evacuation site') },
-  { key: 'risk', path: 'risk-zones', layer: 'risk', lat: 'centroid_lat', lng: 'centroid_lng', name: (r) => r.name || r.barangay || t('Risk zone') },
+  { key: 'hydrant', path: 'hydrants', layer: 'water', lat: 'latitude', lng: 'longitude' },
+  { key: 'water', path: 'bodies-of-water', layer: 'water', lat: 'latitude', lng: 'longitude' },
+  { key: 'cistern', path: 'underground-cisterns', layer: 'water', lat: 'latitude', lng: 'longitude' },
+  { key: 'shelter', path: 'evacuation-sites', layer: 'shelters', lat: 'latitude', lng: 'longitude' },
+  { key: 'facility', path: 'facilities', layer: 'facilities', lat: 'latitude', lng: 'longitude' },
+  { key: 'risk', path: 'risk-zones', layer: 'risk', lat: 'centroid_lat', lng: 'centroid_lng' },
 ];
 
-/* A hydrant is gray until checked on the ground in the last 6 months
- * (v1.12.46). */
-const kindOf = (key, r) => (key === 'hydrant' && !r.verified ? 'hydrantUnverified' : key);
+const LEGEND = [
+  { kind: 'incident' },
+  { kind: 'unit' },
+  { kind: 'hydrant', get label() { return t('Hydrant, unverified'); } },
+  { kind: 'hydrant', found: 'operational', get label() { return t('Hydrant, functional'); } },
+  { kind: 'hydrant', found: 'non_operational', get label() { return t('Hydrant, non-functional'); } },
+  { kind: 'cistern', get label() { return t('Cistern, same colours'); } },
+  { kind: 'water' },
+  { kind: 'shelter' },
+  { kind: 'openCourt' },
+  { kind: 'fire_station' },
+  { kind: 'police_station' },
+  { kind: 'hospital' },
+  { kind: 'risk' },
+];
+
+function LegendMark({ kind, found }) {
+  const { icon, tone, sign } = markerLook(kind, found);
+  return (
+    <span className={`rpl-legend-mark rpl-tone--${tone}`} aria-hidden="true">
+      <img src={`/icons/map/${icon}.svg`} alt="" width="12" height="12" />
+      {sign && <span className={`rpl-marker-sign rpl-marker-sign--${sign}`} />}
+    </span>
+  );
+}
+
+const isChecked = (key) => key === 'hydrant' || key === 'cistern';
+
+/* "Hydrant · H-074 · Functional", "Evacuation site · Basketball court · No
+ * roof". */
+function tipOf(key, r) {
+  return [
+    MARKER_KINDS[key === 'facility' ? r.kind : key].label,
+    r.name || r.code || r.barangay,
+    isChecked(key) && waterStatusOf({ ...r, kind: key }).label,
+    r.has_roof === false && t('No roof'),
+    key === 'risk' && `${Math.round(riskRadius(r))} m`,
+  ].filter(Boolean).join(' · ');
+}
 
 function seen(iso) {
   const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
@@ -192,7 +237,7 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
   }, [attempt]);
 
   // The barangay layer, read once either of its switches is on.
-  const wantsBarangays = on.has('barangays') || on.has('fireRisk');
+  const wantsBarangays = on.has('barangays') || on.has('risk');
   useEffect(() => {
     if (!wantsBarangays || barangays) return undefined;
     let alive = true;
@@ -243,7 +288,7 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
         <BaseTiles />
         <ZoomControl position="bottomright" />
         {wantsBarangays && (
-          <BarangayLayer rows={barangays} outlines={on.has('barangays')} risk={on.has('fireRisk')} />
+          <BarangayLayer rows={barangays} outlines={on.has('barangays')} risk={on.has('risk')} />
         )}
         {/* A risk zone is its icon inside the circle the Admin set. The circle
             is the zone, so it shows at every zoom, as on the app; a click on
@@ -261,19 +306,20 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
           ))}
         {/* The layers' points nearby, from street level in (v1.12.39). */}
         <ZoomGate active={SOURCES.some((s) => on.has(s.layer) && (points[s.key] ?? []).length > 0)}>
-        {(near) => SOURCES.filter((s) => on.has(s.layer)).flatMap((s) => (points[s.key] ?? [])
+        {(near, zoom) => SOURCES.filter((s) => on.has(s.layer)).flatMap((s) => (points[s.key] ?? [])
           .filter((r) => r[s.lat] != null && r[s.lng] != null && near(r[s.lat], r[s.lng]))
           .map((r) => (
-            <Marker
+            <PlaceMarker
               key={`${s.key}-${r.id}`}
-              position={[r[s.lat], r[s.lng]]}
-              icon={markerIcon(kindOf(s.key, r), point?.kind === s.key && point.id === r.id)}
-              eventHandlers={{ click: () => selectPoint(s.key, r.id) }}
-            >
-              <Tooltip direction="top" offset={[0, -18]}>
-                {`${MARKER_KINDS[kindOf(s.key, r)].label} · ${s.name(r)}${s.key === 'risk' ? ` · ${Math.round(riskRadius(r))} m` : ''}`}
-              </Tooltip>
-            </Marker>
+              zoom={zoom}
+              lat={r[s.lat]}
+              lng={r[s.lng]}
+              kind={markerKind(s.key, r)}
+              found={isChecked(s.key) ? foundOf(r) : null}
+              selected={point?.kind === s.key && point.id === r.id}
+              tip={tipOf(s.key, r)}
+              onClick={() => selectPoint(s.key, r.id)}
+            />
           )))}
         </ZoomGate>
         {on.has('incidents') && incidents
@@ -361,20 +407,24 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
         <section className="rpl-map-legend" aria-label={t('Legend')}>
           <p className="rpl-eyebrow rpl-eyebrow--quiet">{t('Legend')}</p>
           <ul>
-            {['incident', 'unit', 'hydrant', 'hydrantUnverified', 'water', 'cistern', 'shelter', 'risk'].map((k) => (
-              <li key={k}>
-                <span className={`rpl-legend-mark rpl-marker-disc--${MARKER_KINDS[k].tone}`} aria-hidden="true">
-                  <img src={`/icons/map/${MARKER_KINDS[k].icon ?? k}.svg`} alt="" width="12" height="12" />
-                </span>
-                {k === 'unit' && governsAll(access) ? t('Responding unit') : MARKER_KINDS[k].label}
+            {LEGEND.map(({ kind, found, label }) => (
+              <li key={label ?? kind}>
+                <LegendMark kind={kind} found={found} />
+                {kind === 'unit' && governsAll(access) ? t('Responding unit') : label ?? MARKER_KINDS[kind].label}
               </li>
             ))}
           </ul>
-          {on.has('fireRisk') && (
-            <p className="rpl-map-legend-note">
-              <span className="rpl-legend-swatch rpl-legend-swatch--risk" aria-hidden="true" />
-              {t('High fire-risk zone (research-based)')}
-            </p>
+          {on.has('risk') && (
+            <>
+              <p className="rpl-map-legend-note">
+                <span className="rpl-legend-swatch rpl-legend-swatch--risk" aria-hidden="true" />
+                {t('High fire-risk zone (research-based)')}
+              </p>
+              <p className="rpl-map-legend-note">
+                <span className="rpl-legend-swatch rpl-legend-swatch--estimate" aria-hidden="true" />
+                {t('High fire risk (estimate, not from BFP)')}
+              </p>
+            </>
           )}
           {!governsAll(access) && (
             <p className="rpl-map-legend-note">{t('Other organizations’ vehicles are never shown.')}</p>
@@ -398,7 +448,7 @@ export default function LiveMapPage({ onOpenIncident, onManage, onEditPoint }) {
           incidents={incidents}
           onClose={() => setPoint(null)}
           onOpenIncident={onOpenIncident}
-          onEdit={managesMap && onEditPoint ? () => onEditPoint(POINT_KINDS[point.kind].layer, point.id) : null}
+          onEdit={managesMap && onEditPoint ? () => onEditPoint(EDITOR_LAYER[point.kind], point.id) : null}
         />
       )}
     </div>

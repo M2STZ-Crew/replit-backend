@@ -1,5 +1,5 @@
 import { t } from '../../i18n/i18n.jsx';
-import { roleName } from '../../lib/audit.js';
+import { roleName, sourceWorked } from '../../lib/audit.js';
 import { momentText } from '../../lib/ciar.js';
 import { AGENCY_LABEL, fireTypeText } from '../../lib/status.js';
 import Said from './Said.jsx';
@@ -23,12 +23,6 @@ const SIGN = {
 
 const time = (iso) => momentText(iso) ?? t('Not recorded');
 const listed = (values) => (values.length ? values.join(', ') : t('Not recorded'));
-
-function level({ before_pct: before, after_pct: after }) {
-  if (before != null && after != null) return `${before}% → ${after}%`;
-  if (after != null) return t('{percent}% left', { percent: after });
-  return before == null ? null : t('{percent}% before', { percent: before });
-}
 
 function came({ name, units }) {
   if (!units) return name;
@@ -91,7 +85,7 @@ export default function FiledReport({ report: r }) {
   ];
   const supply = [
     [t('Water used'), water.length
-      ? water.map((w) => [w.name, level(w)].filter(Boolean).join(', '))
+      ? water.map((w) => sourceWorked(w.name, w.worked))
       : t('Not recorded')],
     [t('Backup that arrived'), backup.length ? backup.map(came) : t('Not recorded')],
   ];

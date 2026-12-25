@@ -339,7 +339,7 @@ export default function StatisticsPanel({ access }) {
 
       {drawn && !drawn.comparable && drawn.records_since && (
         <p className="rpl-stats-note">
-          {t('Records start {date}, so there is no full period before this one to compare with yet.', { date: shortDate(drawn.records_since) })}
+          {t('Records start {date}, so there is no earlier period to compare with yet.', { date: shortDate(drawn.records_since) })}
         </p>
       )}
 

@@ -48,7 +48,7 @@ export default function FireCodesPanel({ d, declares = true, onPressed }) {
     const code = pressing;
     await api.pressFireCode(code.id, d.id);
     setPressing(null);
-    setDone(t('{code} recorded on this incident. The people it is for were alerted.', { code: `${code.code_number} · ${code.name}` }));
+    setDone(t('{code} recorded.', { code: `${code.code_number} · ${code.name}` }));
     onPressed?.();
   }
 
@@ -58,7 +58,7 @@ export default function FireCodesPanel({ d, declares = true, onPressed }) {
         <h2 className="rpl-decision-title" id="rpl-codes-title">{t('Fire codes')}</h2>
       </div>
       <p className="rpl-decision-body">
-        {t('Press a code to record it on this incident and alert whoever it is for. It does not change the incident’s status.')}
+        {t('Pressing a code records it and alerts whoever it is for. It does not change the incident’s status.')}
       </p>
       {done && <p className="rpl-inline-note" role="status">{done}</p>}
       {error && <p className="rpl-inline-error" role="alert">{error}</p>}
@@ -86,10 +86,10 @@ export default function FireCodesPanel({ d, declares = true, onPressed }) {
         eyebrow={pressing ? pressing.code_number : ''}
         title={pressing ? t('Press {name} on {fire}?', { name: pressing.name, fire: fireAt(d.designation) }) : ''}
         description={pressing?.code_number === DECLARES
-          ? t('This declares the fire under control: everyone, citizens too, will see it. Its crews and coordinators are told quietly.')
+          ? t('This declares the fire under control: everyone, citizens too, will see it.')
           : pressing && ASKS.includes(pressing.code_number)
-            ? t('It goes on the incident’s timeline everywhere, and the people it asks for are alerted with the fire alarm.')
-            : t('It goes on the incident’s timeline everywhere, and its crews and coordinators are told quietly.')}
+            ? t('It goes on the incident’s timeline, and alerts the people it asks for with the fire alarm.')
+            : t('It goes on the incident’s timeline. Its crews and coordinators are told without a sound.')}
         confirmLabel={t('Press code')}
         onClose={() => setPressing(null)}
         onConfirm={press}

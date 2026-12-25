@@ -5,9 +5,8 @@ map_layer_update_requests workflow (Part 6). Adding, changing and deleting
 layers is for the Admin holding ``map.manage`` (Fire Volunteer, BFP and central
 hub Admins, and the system Admin where one exists); every organisation's Admin
 may delete a water resource (hydrant, body of water, cistern — pass 6 A00
-"view · delete", A34). The
-hydrant ground-truth override and BFP CSV import live in their own module
-(Part 5). Polygon geometry is accepted as a
+"view · delete", A34). Checking a hydrant or fire tank on site and importing
+BFP's list live in hydrant_ops. Polygon geometry is accepted as a
 GeoJSON geometry and stored as geography.
 """
 
@@ -33,6 +32,9 @@ from app.schemas.map_layer import (
     EvacuationSiteCreate,
     EvacuationSiteResponse,
     EvacuationSiteUpdate,
+    FacilityCreate,
+    FacilityResponse,
+    FacilityUpdate,
     HydrantCreate,
     HydrantResponse,
     HydrantUpdate,
@@ -40,23 +42,18 @@ from app.schemas.map_layer import (
     RiskZoneResponse,
     RiskZoneUpdate,
 )
+from app.services.water_status import CISTERN_COLS, HYDRANT_COLS
 
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/map", tags=["map-layers"])
 
-_HYDRANT_COLS = (
-    "id, code, latitude, longitude, address, bfp_status::text as bfp_status, "
-    "bfp_synced_at, ground_truth_status::text as ground_truth_status, "
-    "ground_truth_by, ground_truth_at, ground_truth_notes, "
-    "effective_status::text as effective_status, source, is_active, "
-    "created_at, updated_at, "
-    "(ground_truth_at is not null and ground_truth_at > now() - interval '6 months') "
-    "as verified"
-)
 _EVAC_COLS = (
     "id, name, latitude, longitude, capacity, address, contact_info, "
-    "city, outside_pasay, is_active, created_at, updated_at"
+    "city, outside_pasay, is_active, created_at, updated_at, has_roof"
+)
+_FACILITY_COLS = (
+    "id, kind, name, latitude, longitude, address, city, is_active, created_at, updated_at"
 )
 _RISK_COLS = (
     "id, barangay, name, risk_level::text as risk_level, description, "
@@ -69,10 +66,6 @@ _WATER_COLS = (
 )
 # And whether it is switched on (v1.12.43, migration 20261120090000).
 _WATER_COLS_ACTIVE = f"{_WATER_COLS}, is_active"
-_CISTERN_COLS = (
-    "id, name, code, latitude, longitude, capacity_liters, status::text as status, "
-    "address, description, is_active, created_at, updated_at"
-)
 
 
 async def _apply_update(
@@ -112,24 +105,14 @@ async def _apply_update(
             f"where id = $1 returning {returning_cols}",
             *params,
         )
-    except (asyncpg.exceptions.UndefinedColumnError, asyncpg.InvalidTextRepresentationError) as exc:
-        # A column or status the database does not have yet: a hydrant's "Low
-        # pressure", or switching water off, before migration 20261120090000.
+    except asyncpg.exceptions.UndefinedColumnError as exc:
+        # A column the database does not have yet: switching water off before
+        # migration 20261120090000.
         log.warning("map_update_waits_for_migration", table=table, error=str(exc))
         raise MigrationPendingError() from exc
     if row is None:
         raise NotFoundError(not_found_msg)
     return dict(row)
-
-
-async def _insert_with_status(db: Database, query: str, *args: Any) -> Any:
-    """Insert a hydrant or cistern; a status the database lacks yet ("Low
-    pressure" before migration 20261120090000) waits instead of failing."""
-    try:
-        return await db.fetchrow(query, *args)
-    except asyncpg.InvalidTextRepresentationError as exc:
-        log.warning("map_create_waits_for_migration", error=str(exc))
-        raise MigrationPendingError() from exc
 
 
 async def _delete_layer(db: Database, table: str, layer_id: UUID, not_found_msg: str) -> None:
@@ -152,19 +135,16 @@ async def create_hydrant(
     payload: HydrantCreate, admin: MapManager, db: DatabaseDep
 ) -> HydrantResponse:
     """Create a hydrant record (admin)."""
-    row = await _insert_with_status(
-        db,
+    row = await db.fetchrow(
         f"""
-        insert into public.hydrants
-            (code, latitude, longitude, address, bfp_status, source, is_active)
-        values ($1, $2, $3, $4, $5::public.hydrant_status, $6, $7)
-        returning {_HYDRANT_COLS}
+        insert into public.hydrants (code, latitude, longitude, address, source, is_active)
+        values ($1, $2, $3, $4, $5, $6)
+        returning {HYDRANT_COLS}
         """,
         payload.code,
         payload.latitude,
         payload.longitude,
         payload.address,
-        payload.bfp_status,
         payload.source,
         payload.is_active,
     )
@@ -184,10 +164,9 @@ async def update_hydrant(
         db,
         "hydrants",
         layer_id,
-        _HYDRANT_COLS,
+        HYDRANT_COLS,
         payload.model_dump(exclude_unset=True),
         "Hydrant not found.",
-        enum_casts={"bfp_status": "public.hydrant_status"},
     )
     log.info("hydrant_updated", layer_id=str(layer_id), by=str(admin.id))
     return HydrantResponse.model_validate(updated)
@@ -221,8 +200,9 @@ async def create_evacuation_site(
     row = await db.fetchrow(
         f"""
         insert into public.evacuation_sites
-            (name, latitude, longitude, capacity, address, contact_info, city, is_active)
-        values ($1, $2, $3, $4, $5, $6, $7, $8)
+            (name, latitude, longitude, capacity, address, contact_info, city, is_active,
+             has_roof)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         returning {_EVAC_COLS}
         """,
         payload.name,
@@ -233,6 +213,7 @@ async def create_evacuation_site(
         payload.contact_info,
         payload.city,
         payload.is_active,
+        payload.has_roof,
     )
     assert row is not None
     log.info("evacuation_site_created", layer_id=str(row["id"]), by=str(admin.id))
@@ -271,6 +252,72 @@ async def delete_evacuation_site(
     """Delete an evacuation site (admin)."""
     await _delete_layer(db, "evacuation_sites", layer_id, "Evacuation site not found.")
     log.info("evacuation_site_deleted", layer_id=str(layer_id), by=str(admin.id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --------------------------------------------------------------------------- #
+# Fire stations, police stations and hospitals (v1.12.60)
+# --------------------------------------------------------------------------- #
+@router.post(
+    "/facilities",
+    response_model=FacilityResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a fire station, police station or hospital (admin)",
+)
+async def create_facility(
+    payload: FacilityCreate, admin: MapManager, db: DatabaseDep
+) -> FacilityResponse:
+    """Add a fire station, police station or hospital (admin)."""
+    row = await db.fetchrow(
+        f"""
+        insert into public.facilities
+            (kind, name, latitude, longitude, address, city, is_active)
+        values ($1, $2, $3, $4, $5, $6, $7)
+        returning {_FACILITY_COLS}
+        """,
+        payload.kind,
+        payload.name,
+        payload.latitude,
+        payload.longitude,
+        payload.address,
+        payload.city,
+        payload.is_active,
+    )
+    assert row is not None
+    log.info("facility_created", layer_id=str(row["id"]), by=str(admin.id))
+    return FacilityResponse.model_validate(dict(row))
+
+
+@router.patch(
+    "/facilities/{layer_id}",
+    response_model=FacilityResponse,
+    summary="Update a fire station, police station or hospital (admin)",
+)
+async def update_facility(
+    layer_id: UUID, payload: FacilityUpdate, admin: MapManager, db: DatabaseDep
+) -> FacilityResponse:
+    """Patch a fire station, police station or hospital (admin)."""
+    updated = await _apply_update(
+        db,
+        "facilities",
+        layer_id,
+        _FACILITY_COLS,
+        payload.model_dump(exclude_unset=True),
+        "Station or hospital not found.",
+    )
+    log.info("facility_updated", layer_id=str(layer_id), by=str(admin.id))
+    return FacilityResponse.model_validate(updated)
+
+
+@router.delete(
+    "/facilities/{layer_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a fire station, police station or hospital (admin)",
+)
+async def delete_facility(layer_id: UUID, admin: MapManager, db: DatabaseDep) -> Response:
+    """Delete a fire station, police station or hospital (admin)."""
+    await _delete_layer(db, "facilities", layer_id, "Station or hospital not found.")
+    log.info("facility_deleted", layer_id=str(layer_id), by=str(admin.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -432,21 +479,18 @@ async def create_cistern(
     payload: CisternCreate, admin: MapManager, db: DatabaseDep
 ) -> CisternResponse:
     """Create an underground cistern (admin)."""
-    row = await _insert_with_status(
-        db,
+    row = await db.fetchrow(
         f"""
         insert into public.underground_cisterns
-            (name, code, latitude, longitude, capacity_liters, status, address,
-             description, is_active)
-        values ($1, $2, $3, $4, $5, $6::public.hydrant_status, $7, $8, $9)
-        returning {_CISTERN_COLS}
+            (name, code, latitude, longitude, capacity_liters, address, description, is_active)
+        values ($1, $2, $3, $4, $5, $6, $7, $8)
+        returning {CISTERN_COLS}
         """,
         payload.name,
         payload.code,
         payload.latitude,
         payload.longitude,
         payload.capacity_liters,
-        payload.status,
         payload.address,
         payload.description,
         payload.is_active,
@@ -469,10 +513,9 @@ async def update_cistern(
         db,
         "underground_cisterns",
         layer_id,
-        _CISTERN_COLS,
+        CISTERN_COLS,
         payload.model_dump(exclude_unset=True),
         "Underground cistern not found.",
-        enum_casts={"status": "public.hydrant_status"},
     )
     log.info("cistern_updated", layer_id=str(layer_id), by=str(admin.id))
     return CisternResponse.model_validate(updated)

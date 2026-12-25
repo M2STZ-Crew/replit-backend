@@ -1,0 +1,869 @@
+city,name,roof,address,latitude,longitude,osm_link
+Caloocan City,Basketball court,no,Barangay 171,14.7466496,121.0296495,https://www.openstreetmap.org/node/10266532957
+Caloocan City,Basketball court,no,Barangay 167,14.734733,121.0157808,https://www.openstreetmap.org/node/10290951385
+Caloocan City,Basketball court,no,Barangay 171,14.7487632,121.0039479,https://www.openstreetmap.org/node/11478292286
+Caloocan City,Basketball court,no,Barangay 168,14.7439686,121.0153615,https://www.openstreetmap.org/way/1000594514
+Caloocan City,Basketball court,no,Barangay 81,14.6582968,120.9842814,https://www.openstreetmap.org/way/1025902421
+Caloocan City,Basketball court,no,Barangay 168,14.7392676,121.0183765,https://www.openstreetmap.org/way/1041086115
+Caloocan City,Basketball court,no,Barangay 168,14.7378641,121.0165374,https://www.openstreetmap.org/way/1044669499
+Caloocan City,Basketball court,no,Barangay 168,14.7374411,121.0213217,https://www.openstreetmap.org/way/1058054764
+Caloocan City,Basketball court,no,Barangay 171,14.7539808,121.013564,https://www.openstreetmap.org/way/1062239191
+Caloocan City,Basketball court,no,Barangay 171,14.7504898,121.0291454,https://www.openstreetmap.org/way/1125310692
+Caloocan City,Basketball court,no,Barangay 167,14.7326238,121.0167869,https://www.openstreetmap.org/way/1136420568
+Caloocan City,Basketball court,no,Barangay 168,14.7379994,121.0136677,https://www.openstreetmap.org/way/1137227391
+Caloocan City,Basketball court,no,Barangay 167,14.7359446,121.0147528,https://www.openstreetmap.org/way/1137603835
+Caloocan City,Basketball court,no,Barangay 168,14.739378,121.0150675,https://www.openstreetmap.org/way/1146862310
+Caloocan City,Basketball court,no,Barangay 176,14.7702026,121.052496,https://www.openstreetmap.org/way/1279572633
+Caloocan City,Basketball court,no,Barangay 176,14.7736286,121.0493942,https://www.openstreetmap.org/way/1279572634
+Caloocan City,Basketball court,no,Barangay 183,14.7595163,121.0836465,https://www.openstreetmap.org/way/1308067594
+Caloocan City,Basketball court,no,Barangay 176,14.77508,121.0486691,https://www.openstreetmap.org/way/1459036367
+Caloocan City,Basketball court,no,Barangay 5,14.655667,120.9729392,https://www.openstreetmap.org/way/1459824753
+Caloocan City,Basketball court,no,Barangay 171,14.7492967,121.0314148,https://www.openstreetmap.org/way/165717182
+Caloocan City,Basketball court,no,Barangay 177,14.7505742,121.050907,https://www.openstreetmap.org/way/170997214
+Caloocan City,Basketball court,no,Barangay 184,14.7651775,121.0816482,https://www.openstreetmap.org/way/312876587
+Caloocan City,Basketball court,no,Barangay 179,14.7524532,121.0827312,https://www.openstreetmap.org/way/312963841
+Caloocan City,Basketball court,no,Barangay 20,14.6464751,120.97256,https://www.openstreetmap.org/way/487280039
+Caloocan City,Basketball court,no,Barangay 178,14.7624966,121.0559918,https://www.openstreetmap.org/way/533150244
+Caloocan City,Basketball court,no,Barangay 177,14.7521383,121.0479091,https://www.openstreetmap.org/way/533805825
+Caloocan City,Basketball court,no,Barangay 177,14.7554189,121.0439173,https://www.openstreetmap.org/way/533805830
+Caloocan City,Basketball court,no,Barangay 178,14.7600167,121.0612153,https://www.openstreetmap.org/way/534781194
+Caloocan City,Basketball court,no,Barangay 178,14.7591633,121.0657985,https://www.openstreetmap.org/way/534781197
+Caloocan City,Basketball court,no,Barangay 175,14.7598235,121.0393657,https://www.openstreetmap.org/way/536812048
+Caloocan City,Basketball court,no,Barangay 8,14.6562251,120.963341,https://www.openstreetmap.org/way/554895293
+Caloocan City,Basketball court,no,Barangay 80,14.6604755,120.9780315,https://www.openstreetmap.org/way/555064979
+Caloocan City,Basketball court,no,Barangay 171,14.7511918,121.0268187,https://www.openstreetmap.org/way/555577573
+Caloocan City,Basketball court,no,Barangay 171,14.7502557,121.0236849,https://www.openstreetmap.org/way/555577623
+Caloocan City,Basketball court,no,Barangay 168,14.7432257,121.0235433,https://www.openstreetmap.org/way/555580530
+Caloocan City,Basketball court,no,Barangay 171,14.7498248,121.0176315,https://www.openstreetmap.org/way/555585259
+Caloocan City,Basketball court,no,Barangay 171,14.7441817,121.0202577,https://www.openstreetmap.org/way/555588105
+Caloocan City,Basketball court,no,Barangay 171,14.7455037,121.0227227,https://www.openstreetmap.org/way/555588112
+Caloocan City,Basketball court,no,Barangay 171,14.7567157,121.0223651,https://www.openstreetmap.org/way/555594259
+Caloocan City,Basketball court,no,Barangay 167,14.7264681,121.0149279,https://www.openstreetmap.org/way/556163867
+Caloocan City,Basketball court,no,Barangay 188,14.7675231,121.0628485,https://www.openstreetmap.org/way/568337719
+Caloocan City,Basketball court,no,Barangay 187,14.7635549,121.0610669,https://www.openstreetmap.org/way/568340234
+Caloocan City,Basketball court,no,Barangay 172,14.7473089,121.0382173,https://www.openstreetmap.org/way/576411123
+Caloocan City,Basketball court,no,Barangay 172,14.7488348,121.0379123,https://www.openstreetmap.org/way/576411124
+Caloocan City,Basketball court,no,Barangay 170,14.7424098,121.0344177,https://www.openstreetmap.org/way/576420560
+Caloocan City,Basketball court,no,Barangay 169,14.7319612,121.0204786,https://www.openstreetmap.org/way/576750370
+Caloocan City,Basketball court,no,Barangay 171,14.7424563,121.0201698,https://www.openstreetmap.org/way/576758935
+Caloocan City,Basketball court,no,Barangay 168,14.7430575,121.0313077,https://www.openstreetmap.org/way/576987911
+Caloocan City,Basketball court,no,Barangay 167,14.7308479,121.0209415,https://www.openstreetmap.org/way/577167412
+Caloocan City,Basketball court,no,Barangay 168,14.7433104,121.0155147,https://www.openstreetmap.org/way/577203750
+Caloocan City,Basketball court,no,Barangay 171,14.7459954,121.015377,https://www.openstreetmap.org/way/577203753
+Caloocan City,Basketball court,no,Barangay 173,14.7463688,121.0350774,https://www.openstreetmap.org/way/577346469
+Caloocan City,Basketball court,no,Barangay 168,14.7456236,121.0075222,https://www.openstreetmap.org/way/580671208
+Caloocan City,Basketball court,no,Barangay 168,14.7385881,121.0253759,https://www.openstreetmap.org/way/589911178
+Caloocan City,Basketball court,no,Barangay 168,14.7397459,121.0281957,https://www.openstreetmap.org/way/589913875
+Caloocan City,Basketball court,no,Barangay 167,14.72576,121.0124825,https://www.openstreetmap.org/way/591010996
+Caloocan City,Basketball court,no,Barangay 167,14.7406002,121.007876,https://www.openstreetmap.org/way/591131933
+Caloocan City,Basketball court,no,Barangay 183,14.7551202,121.0829495,https://www.openstreetmap.org/way/591707736
+Caloocan City,Basketball court,no,Barangay 178,14.7560874,121.0618456,https://www.openstreetmap.org/way/591757807
+Caloocan City,Basketball court,no,Barangay 178,14.7507228,121.0593174,https://www.openstreetmap.org/way/591757818
+Caloocan City,Basketball court,no,Barangay 178,14.7531966,121.0642754,https://www.openstreetmap.org/way/591757826
+Caloocan City,Basketball court,no,Barangay 177,14.7453658,121.0636386,https://www.openstreetmap.org/way/591763140
+Caloocan City,Basketball court,no,Barangay 174,14.7667425,121.0494429,https://www.openstreetmap.org/way/737024700
+Caloocan City,Basketball court,no,Barangay 174,14.7657352,121.0499976,https://www.openstreetmap.org/way/737024702
+Caloocan City,Basketball court,no,Barangay 163,14.6837694,121.0172197,https://www.openstreetmap.org/way/794254587
+Caloocan City,Basketball court,no,Barangay 173,14.7490599,121.0347723,https://www.openstreetmap.org/way/851123687
+Caloocan City,Basketball court,no,Barangay 171,14.7488395,121.0330424,https://www.openstreetmap.org/way/873414445
+Caloocan City,Basketball court,no,Barangay 177,14.7482712,121.0518386,https://www.openstreetmap.org/way/873441244
+Caloocan City,Basketball court,no,Barangay 175,14.763841,121.0423832,https://www.openstreetmap.org/way/954116860
+Caloocan City,Basketball court,no,Barangay 174,14.7666976,121.0529035,https://www.openstreetmap.org/way/971287160
+Caloocan City,Basketball court,no,Barangay 188,14.7714195,121.0586451,https://www.openstreetmap.org/way/973003575
+Caloocan City,Capizan Basketball Court,no,Barangay 178,14.7519951,121.0669745,https://www.openstreetmap.org/way/1109166084
+Caloocan City,Covered court,yes,Barangay 20,14.6475282,120.9690958,https://www.openstreetmap.org/way/574920883
+Caloocan City,Covered court,yes,Barangay 176,14.7798439,121.0336416,https://www.openstreetmap.org/way/653684871
+Caloocan City,Doña Helen Court,no,Barangay 177,14.754339,121.0477595,https://www.openstreetmap.org/way/533804371
+Caloocan City,Franville 2 Court,no,Barangay 175,14.7624438,121.0404107,https://www.openstreetmap.org/way/1227597947
+Caloocan City,Happy Glen Loop Subdivision Basketball Court,no,Barangay 168,14.7360977,121.0238681,https://www.openstreetmap.org/way/1203859860
+Caloocan City,Libis Covered Basketball Court,no,Barangay 175,14.7649609,121.0458602,https://www.openstreetmap.org/way/534301386
+Caloocan City,Matrix Open Court,no,Barangay 177,14.7555257,121.0490411,https://www.openstreetmap.org/way/220864114
+Caloocan City,Ruñez Court,no,Barangay 188,14.7676951,121.0618985,https://www.openstreetmap.org/way/568325017
+Caloocan City,San Lazaro Half Court,no,Barangay 187,14.7679475,121.0570404,https://www.openstreetmap.org/way/568312819
+Caloocan City,Thunderbird Basketball Court,no,Barangay 174,14.7573322,121.0506332,https://www.openstreetmap.org/way/220863280
+Caloocan City,Villa Dona Juana Basketball Court,no,Barangay 171,14.7603403,121.0325118,https://www.openstreetmap.org/way/1309039072
+Caloocan City,Vista Verde Phase 1D Basketball Court,no,Barangay 167,14.7281466,121.006542,https://www.openstreetmap.org/way/591013289
+Caloocan City,YNBC Basketball court,no,Barangay 176,14.7770844,121.0472555,https://www.openstreetmap.org/node/3713548218
+Las Piñas City,2nd Reyville Basketball Court,no,Pamplona Tres,14.4569172,120.981099,https://www.openstreetmap.org/way/156577231
+Las Piñas City,Basketball court,no,Pamplona Dos,14.4473866,120.9734707,https://www.openstreetmap.org/node/11626791790
+Las Piñas City,Basketball court,no,Almanza Uno,14.4337785,121.0238881,https://www.openstreetmap.org/node/3235934806
+Las Piñas City,Basketball court,no,Pilar,14.4131856,121.00506,https://www.openstreetmap.org/way/101485216
+Las Piñas City,Basketball court,no,Talon Dos,14.4473027,120.9843441,https://www.openstreetmap.org/way/1019786626
+Las Piñas City,Basketball court,no,Almanza Uno,14.4310174,121.0195119,https://www.openstreetmap.org/way/102376767
+Las Piñas City,Basketball court,no,Talon Dos,14.4324658,120.9892719,https://www.openstreetmap.org/way/1064059648
+Las Piñas City,Basketball court,no,Talon Kuatro,14.4343546,120.9995739,https://www.openstreetmap.org/way/107678491
+Las Piñas City,Basketball court,no,Talon Kuatro,14.4350095,121.0010902,https://www.openstreetmap.org/way/107678493
+Las Piñas City,Basketball court,no,Talon Kuatro,14.43235,121.0009626,https://www.openstreetmap.org/way/107678496
+Las Piñas City,Basketball court,no,Talon Kuatro,14.4327611,121.0002257,https://www.openstreetmap.org/way/107678510
+Las Piñas City,Basketball court,no,B. F. International Village,14.4515379,121.0013276,https://www.openstreetmap.org/way/1136364649
+Las Piñas City,Basketball court,no,Pulang Lupa Uno,14.47041,120.9821862,https://www.openstreetmap.org/way/1153936305
+Las Piñas City,Basketball court,no,Talon Dos,14.4404384,120.9946439,https://www.openstreetmap.org/way/127428227
+Las Piñas City,Basketball court,no,Pamplona Tres,14.4503305,120.9894676,https://www.openstreetmap.org/way/143407968
+Las Piñas City,Basketball court,no,Pamplona Tres,14.4508751,120.9910422,https://www.openstreetmap.org/way/143407970
+Las Piñas City,Basketball court,no,Pamplona Tres,14.4501486,120.9873774,https://www.openstreetmap.org/way/144886926
+Las Piñas City,Basketball court,no,Pulang Lupa Dos,14.4641813,120.9943027,https://www.openstreetmap.org/way/148655611
+Las Piñas City,Basketball court,no,Manuyo Dos,14.4645911,120.9930142,https://www.openstreetmap.org/way/148655612
+Las Piñas City,Basketball court,no,Talon Tres,14.4446167,120.9988027,https://www.openstreetmap.org/way/1503644677
+Las Piñas City,Basketball court,no,Pulang Lupa Dos,14.46943,120.9823083,https://www.openstreetmap.org/way/151702369
+Las Piñas City,Basketball court,no,Zapote,14.4654465,120.97844,https://www.openstreetmap.org/way/151702371
+Las Piñas City,Basketball court,no,Pilar,14.4219916,121.0036515,https://www.openstreetmap.org/way/153521627
+Las Piñas City,Basketball court,no,Pamplona Dos,14.4491989,120.9756666,https://www.openstreetmap.org/way/156573316
+Las Piñas City,Basketball court,no,Pamplona Dos,14.4497786,120.9711554,https://www.openstreetmap.org/way/156573317
+Las Piñas City,Basketball court,no,Pamplona Tres,14.4524769,120.9842288,https://www.openstreetmap.org/way/156577225
+Las Piñas City,Basketball court,no,Pamplona Tres,14.454486,120.9755665,https://www.openstreetmap.org/way/166325614
+Las Piñas City,Basketball court,no,Talon Singko,14.4275113,120.9985209,https://www.openstreetmap.org/way/170533852
+Las Piñas City,Basketball court,no,Pulang Lupa Uno,14.4690161,120.9724527,https://www.openstreetmap.org/way/240113519
+Las Piñas City,Basketball court,no,B. F. International Village,14.4410857,121.0158621,https://www.openstreetmap.org/way/327021730
+Las Piñas City,Basketball court,no,Talon Dos,14.4401643,120.9740673,https://www.openstreetmap.org/way/356006472
+Las Piñas City,Basketball court,no,Almanza Dos,14.4253528,121.0162083,https://www.openstreetmap.org/way/485609441
+Las Piñas City,Basketball court,no,Almanza Dos,14.4100605,121.011659,https://www.openstreetmap.org/way/553034444
+Las Piñas City,Basketball court,no,Almanza Uno,14.4363047,121.0135344,https://www.openstreetmap.org/way/555042855
+Las Piñas City,Basketball court,no,Almanza Uno,14.435286,121.0150627,https://www.openstreetmap.org/way/556904131
+Las Piñas City,Basketball court,no,Talon Singko,14.4311896,121.0026856,https://www.openstreetmap.org/way/570849662
+Las Piñas City,Basketball court,no,Pulang Lupa Dos,14.4580864,120.9899494,https://www.openstreetmap.org/way/570869874
+Las Piñas City,Basketball court,no,Pulang Lupa Dos,14.4551469,120.9922934,https://www.openstreetmap.org/way/575851867
+Las Piñas City,Basketball court,no,Almanza Dos,14.4055868,121.0095836,https://www.openstreetmap.org/way/576136289
+Las Piñas City,Basketball court,no,Talon Tres,14.4400153,121.0065012,https://www.openstreetmap.org/way/578702070
+Las Piñas City,Basketball court,no,Talon Dos,14.4434125,120.9840478,https://www.openstreetmap.org/way/658483549
+Las Piñas City,Basketball court,no,Pulang Lupa Uno,14.4692807,120.9776094,https://www.openstreetmap.org/way/715009519
+Las Piñas City,Basketball court,no,Pilar,14.425221,121.0059793,https://www.openstreetmap.org/way/715310054
+Las Piñas City,Basketball court,no,B. F. International Village,14.455509,120.9947885,https://www.openstreetmap.org/way/803621740
+Las Piñas City,Basketball court,no,Pulang Lupa Uno,14.4688958,120.9808831,https://www.openstreetmap.org/way/832959852
+Las Piñas City,Basketball court,no,Almanza Dos,14.4098383,121.0087127,https://www.openstreetmap.org/way/925388687
+Las Piñas City,Basketball court,no,Almanza Dos,14.3988443,121.0076836,https://www.openstreetmap.org/way/932298189
+Las Piñas City,Casimiro Townhomes Ph. 2 Basketball Court,no,Pulang Lupa Uno,14.4697106,120.9762538,https://www.openstreetmap.org/way/237825224
+Las Piñas City,Cittadella Basketball Court,yes,Pulang Lupa Dos,14.4560388,120.9918692,https://www.openstreetmap.org/way/612764236
+Las Piñas City,Covered court,yes,Pamplona Dos,14.4453539,120.9777173,https://www.openstreetmap.org/way/109979796
+Las Piñas City,Covered court,yes,B. F. International Village,14.4559157,120.999107,https://www.openstreetmap.org/way/158180753
+Las Piñas City,Covered court,yes,Daniel Fajardo,14.481561,120.9799273,https://www.openstreetmap.org/way/240105030
+Las Piñas City,Covered court,yes,Talon Dos,14.4392861,120.9838367,https://www.openstreetmap.org/way/394449597
+Las Piñas City,Covered court,yes,Almanza Dos,14.4001661,121.010914,https://www.openstreetmap.org/way/458967207
+Las Piñas City,Covered court,yes,Talon Tres,14.4441166,121.0096754,https://www.openstreetmap.org/way/553885279
+Las Piñas City,Covered court,yes,Manuyo Dos,14.4702564,120.9865561,https://www.openstreetmap.org/way/775180745
+Las Piñas City,DMSHAI Baskteball Court,no,Pamplona Tres,14.4572817,120.9775657,https://www.openstreetmap.org/way/172487439
+Las Piñas City,Phase 3 Basketball Half Court,no,"Patola, B. F. International Village",14.4605385,121.0015547,https://www.openstreetmap.org/node/5912235785
+Las Piñas City,Santos Homes II Basketball Court,yes,Pulang Lupa Uno,14.4684977,120.9783411,https://www.openstreetmap.org/way/715009521
+Las Piñas City,Veraville Court,no,Pamplona Tres,14.4587345,120.9796929,https://www.openstreetmap.org/way/505994730
+Makati City,Basketball court,no,"Sacred Heart Street, San Antonio",14.5646191,121.01367,https://www.openstreetmap.org/node/11839628096
+Makati City,Basketball court,no,Tejeros,14.5742544,121.014515,https://www.openstreetmap.org/way/154644831
+Makati City,Basketball court,no,Tejeros,14.5741387,121.0152203,https://www.openstreetmap.org/way/154644832
+Makati City,Basketball court,no,Guadalupe Viejo,14.5663004,121.0441933,https://www.openstreetmap.org/way/222609240
+Makati City,Basketball court,no,Guadalupe Viejo,14.5669867,121.0444587,https://www.openstreetmap.org/way/222609243
+Makati City,Basketball court,no,Magallanes,14.5375378,121.0173574,https://www.openstreetmap.org/way/256856701
+Makati City,Basketball court,no,Urdaneta,14.5562867,121.0295476,https://www.openstreetmap.org/way/262492088
+Makati City,Basketball court,no,Forbes Park,14.547897,121.0357673,https://www.openstreetmap.org/way/262577131
+Makati City,Basketball court,no,Santa Cruz,14.5673859,121.0139038,https://www.openstreetmap.org/way/370288547
+Makati City,Basketball court,no,Olympia,14.5761282,121.0215975,https://www.openstreetmap.org/way/445281179
+Makati City,Basketball court,no,Bel-Air,14.5615455,121.0252247,https://www.openstreetmap.org/way/469281579
+Makati City,Basketball court,no,Guadalupe Nuevo,14.5641002,121.047723,https://www.openstreetmap.org/way/565118851
+Makati City,Basketball court,no,Guadalupe Viejo,14.5667762,121.043396,https://www.openstreetmap.org/way/565128530
+Makati City,Basketball court,no,Guadalupe Viejo,14.5659829,121.0400567,https://www.openstreetmap.org/way/697680108
+Makati City,Bel-Air 2 Basketball Court,no,Bel-Air,14.563504,121.0274179,https://www.openstreetmap.org/way/262672661
+Makati City,San Miguel Village Court,no,Poblacion,14.5672158,121.0263601,https://www.openstreetmap.org/way/702978594
+Makati City,Santa Cruz Basketball Court,no,"Zapote Street, Santa Cruz",14.56747,121.0149648,https://www.openstreetmap.org/node/4208865171
+Malabon City,Basketball Court,no,Tañong,14.6556601,120.9535264,https://www.openstreetmap.org/way/1203384425
+Malabon City,Basketball court,no,Tugatog,14.6598669,120.9689004,https://www.openstreetmap.org/node/7276477325
+Malabon City,Basketball court,no,Tugatog,14.6662917,120.9693693,https://www.openstreetmap.org/way/1241264880
+Malabon City,Basketball court,no,Tinajeros,14.6700697,120.9708271,https://www.openstreetmap.org/way/1241264919
+Malabon City,Basketball court,no,Catmon,14.66364,120.9611778,https://www.openstreetmap.org/way/1317732027
+Malabon City,Basketball court,no,Catmon,14.6642135,120.9609048,https://www.openstreetmap.org/way/1317732041
+Malabon City,Basketball court,no,Panghulo,14.6843314,120.9553055,https://www.openstreetmap.org/way/1348455787
+Malabon City,Basketball court,no,Longos,14.6506385,120.9627915,https://www.openstreetmap.org/way/1430026277
+Malabon City,Basketball court,no,Potrero,14.6708865,120.9983326,https://www.openstreetmap.org/way/351594895
+Malabon City,Basketball court,no,Tonsuya,14.6608592,120.9621118,https://www.openstreetmap.org/way/554895272
+Malabon City,Basketball court,no,Longos,14.6553003,120.9617966,https://www.openstreetmap.org/way/554895301
+Malabon City,Basketball court,no,Tonsuya,14.6595836,120.9627604,https://www.openstreetmap.org/way/554895396
+Malabon City,Basketball court,no,Tonsuya,14.660298,120.9616738,https://www.openstreetmap.org/way/554895399
+Malabon City,Basketball court,no,Tinajeros,14.6736027,120.9694734,https://www.openstreetmap.org/way/555229974
+Malabon City,Basketball court,no,Potrero,14.6683244,120.9886288,https://www.openstreetmap.org/way/555466295
+Malabon City,Basketball court,no,Panghulo,14.6836972,120.9531884,https://www.openstreetmap.org/way/563537965
+Malabon City,Basketball court,no,Santolan,14.6857558,120.9590006,https://www.openstreetmap.org/way/571902611
+Malabon City,Basketball court,no,Tonsuya,14.6603359,120.9603211,https://www.openstreetmap.org/way/598743369
+Malabon City,Covered court,yes,Niugan,14.6673562,120.9534319,https://www.openstreetmap.org/way/574921001
+Malabon City,Templo Ng Katotohanan basketball,no,Tonsuya,14.6629068,120.9571343,https://www.openstreetmap.org/way/554895385
+Mandaluyong City,4K Basketball Court,no,Hulo,14.5737632,121.028725,https://www.openstreetmap.org/way/470127087
+Mandaluyong City,Basketball court,no,Addition Hills,14.5865881,121.0339241,https://www.openstreetmap.org/node/11659135438
+Mandaluyong City,Basketball court,no,Bagong Silang,14.5911429,121.0334842,https://www.openstreetmap.org/node/5963272842
+Mandaluyong City,Basketball court,no,Pleasant Hills,14.5890985,121.0390756,https://www.openstreetmap.org/way/1151426952
+Mandaluyong City,Basketball court,no,"Block 1, Mauway",14.5862763,121.0421576,https://www.openstreetmap.org/way/152020597
+Mandaluyong City,Basketball court,no,Addition Hills,14.583928,121.032845,https://www.openstreetmap.org/way/1565709551
+Mandaluyong City,Basketball court,no,Highway Hills,14.5859529,121.0462931,https://www.openstreetmap.org/way/278761236
+Mandaluyong City,Basketball court,no,Mauway,14.5856382,121.044149,https://www.openstreetmap.org/way/278779295
+Mandaluyong City,Basketball court,no,Addition Hills,14.5833112,121.038616,https://www.openstreetmap.org/way/610525113
+Mandaluyong City,Basketball court,no,Mabini-J. Rizal,14.5867725,121.0238373,https://www.openstreetmap.org/way/616253580
+Mandaluyong City,Basketball court,no,Malamig,14.5750734,121.0458378,https://www.openstreetmap.org/way/681037210
+Mandaluyong City,Basketball court,no,Highway Hills,14.5817715,121.0486334,https://www.openstreetmap.org/way/681038238
+Mandaluyong City,Basketball court,no,Namayan,14.579457,121.0245729,https://www.openstreetmap.org/way/694705396
+Mandaluyong City,Basketball court,no,Barangka Itaas,14.5694188,121.04003,https://www.openstreetmap.org/way/697048730
+Mandaluyong City,Court,no,Highway Hills,14.57829,121.0469175,https://www.openstreetmap.org/way/554613446
+Mandaluyong City,Covered court,yes,Barangka Drive,14.5722191,121.0360185,https://www.openstreetmap.org/way/264571515
+Mandaluyong City,Covered court,yes,Namayan,14.5809402,121.0191408,https://www.openstreetmap.org/way/303019319
+Mandaluyong City,Covered court,yes,Addition Hills,14.5822907,121.0361693,https://www.openstreetmap.org/way/629891580
+Mandaluyong City,Dansalan Open Court,no,Malamig,14.5753643,121.0432306,https://www.openstreetmap.org/node/7027671602
+Mandaluyong City,Gatorade Hoops Center,yes,Pleasant Hills,14.5876562,121.042376,https://www.openstreetmap.org/way/152020598
+Mandaluyong City,Libis Basketball Court,no,Hulo,14.5742799,121.0273663,https://www.openstreetmap.org/way/470129329
+Mandaluyong City,Luna Basketball Court,yes,New Zañiga,14.5842563,121.0288116,https://www.openstreetmap.org/way/331158506
+Mandaluyong City,Magalona Basketball Court,yes,Daang Bakal,14.5912752,121.0286824,https://www.openstreetmap.org/way/327351411
+Mandaluyong City,Malamig Basketball Court,yes,Malamig,14.5751881,121.0467634,https://www.openstreetmap.org/way/681037214
+Mandaluyong City,Quad,no,Malamig,14.5741866,121.0418799,https://www.openstreetmap.org/way/1258538350
+Manila,Bagy 31 Court,no,Barangay 32,14.6042197,120.9645272,https://www.openstreetmap.org/way/351304514
+Manila,Basketball court,no,Barangay 856,14.5885486,121.0023626,https://www.openstreetmap.org/node/10877118473
+Manila,Basketball court,no,Barangay 621,14.5971104,121.0160217,https://www.openstreetmap.org/node/14459964912
+Manila,Basketball court,no,Barangay 390,14.5980199,120.9896024,https://www.openstreetmap.org/node/4167297132
+Manila,Basketball court,no,Barangay 779,14.5740742,121.0096092,https://www.openstreetmap.org/node/6336919497
+Manila,Basketball court,no,Barangay 898,14.5881131,121.0122974,https://www.openstreetmap.org/node/6507633764
+Manila,Basketball court,no,Barangay 882,14.5789661,121.0144673,https://www.openstreetmap.org/node/6554799322
+Manila,Basketball court,no,Barangay 660-A,14.5847503,120.9845366,https://www.openstreetmap.org/node/9800587172
+Manila,Basketball court,no,Barangay 658,14.5909742,120.9776969,https://www.openstreetmap.org/node/9953738860
+Manila,Basketball court,no,Barangay 605,14.5956853,121.0202137,https://www.openstreetmap.org/way/102651751
+Manila,Basketball court,no,Barangay 649,14.5941837,120.9597193,https://www.openstreetmap.org/way/1074333949
+Manila,Basketball court,no,Barangay 212,14.626951,120.9798733,https://www.openstreetmap.org/way/1086875522
+Manila,Basketball court,no,Barangay 479,14.6112595,120.9929958,https://www.openstreetmap.org/way/119985342
+Manila,Basketball court,no,Barangay 166,14.626179,120.9723134,https://www.openstreetmap.org/way/1242771687
+Manila,Basketball court,no,Barangay 660-A,14.5857399,120.9838948,https://www.openstreetmap.org/way/1244826104
+Manila,Basketball court,no,Barangay 655,14.592602,120.9749123,https://www.openstreetmap.org/way/1248149939
+Manila,Basketball court,no,Barangay 104,14.6208954,120.9624444,https://www.openstreetmap.org/way/126174725
+Manila,Basketball court,no,Barangay 374,14.6313804,120.9829972,https://www.openstreetmap.org/way/150158013
+Manila,Basketball court,no,Barangay 893,14.5913736,121.0247093,https://www.openstreetmap.org/way/1537829179
+Manila,Basketball court,no,Barangay 123,14.6099051,120.9617031,https://www.openstreetmap.org/way/161424078
+Manila,Basketball court,no,Barangay 120,14.6136969,120.9619143,https://www.openstreetmap.org/way/161424082
+Manila,Basketball court,no,Barangay 43,14.6085951,120.9618069,https://www.openstreetmap.org/way/161424085
+Manila,Basketball court,no,Barangay 394,14.6001076,120.9848708,https://www.openstreetmap.org/way/179242310
+Manila,Basketball court,no,Barangay 390,14.6005256,120.9894963,https://www.openstreetmap.org/way/179381148
+Manila,Basketball court,no,Barangay 647,14.5925615,120.9852916,https://www.openstreetmap.org/way/179397085
+Manila,Basketball court,no,Barangay 388,14.5980434,120.9890846,https://www.openstreetmap.org/way/179650901
+Manila,Basketball court,no,Barangay 393,14.5985742,120.9886225,https://www.openstreetmap.org/way/180798865
+Manila,Basketball court,no,Barangay 389,14.5972941,120.9900578,https://www.openstreetmap.org/way/180913225
+Manila,Basketball court,no,Barangay 654,14.5931136,120.9763061,https://www.openstreetmap.org/way/217725333
+Manila,Basketball court,no,Barangay 654,14.5935058,120.9767003,https://www.openstreetmap.org/way/217725335
+Manila,Basketball court,no,Barangay 310,14.6041924,120.9830663,https://www.openstreetmap.org/way/223391202
+Manila,Basketball court,no,Barangay 350,14.6206752,120.9873905,https://www.openstreetmap.org/way/223813646
+Manila,Basketball court,no,Barangay 470,14.609616,120.9871423,https://www.openstreetmap.org/way/247636785
+Manila,Basketball court,no,Barangay 667,14.5772891,120.9763764,https://www.openstreetmap.org/way/267205332
+Manila,Basketball court,no,Barangay 585,14.6053825,121.0121341,https://www.openstreetmap.org/way/409054473
+Manila,Basketball court,no,Barangay 724,14.5703361,120.9941959,https://www.openstreetmap.org/way/460844875
+Manila,Basketball court,no,Barangay 834,14.592843,121.0092576,https://www.openstreetmap.org/way/546881912
+Manila,Basketball court,no,Barangay 835,14.5923112,121.009549,https://www.openstreetmap.org/way/550752699
+Manila,Basketball court,no,Barangay 148,14.6239749,120.9689714,https://www.openstreetmap.org/way/554806948
+Manila,Basketball court,no,Barangay 860,14.5899361,121.007176,https://www.openstreetmap.org/way/560869918
+Manila,Basketball court,no,Barangay 834,14.594049,121.0047636,https://www.openstreetmap.org/way/561568017
+Manila,Basketball court,no,Barangay 630,14.598476,121.0130635,https://www.openstreetmap.org/way/561576191
+Manila,Basketball court,no,Barangay 902,14.5867177,121.010608,https://www.openstreetmap.org/way/562497910
+Manila,Basketball court,no,Barangay 903,14.5874884,121.0097392,https://www.openstreetmap.org/way/562500503
+Manila,Basketball court,no,Barangay 601,14.5992668,121.0226176,https://www.openstreetmap.org/way/563411796
+Manila,Basketball court,no,Barangay 630,14.5956615,121.011669,https://www.openstreetmap.org/way/566155444
+Manila,Basketball court,no,Barangay 805,14.5722752,121.0027063,https://www.openstreetmap.org/way/570292807
+Manila,Basketball court,no,Barangay 98,14.6273227,120.9622262,https://www.openstreetmap.org/way/601176363
+Manila,Basketball court,no,Barangay 470,14.6098815,120.9912564,https://www.openstreetmap.org/way/640271419
+Manila,Basketball court,no,Barangay 604,14.5938811,121.0227177,https://www.openstreetmap.org/way/681049427
+Manila,Basketball court,no,Barangay 744,14.5712481,120.9953372,https://www.openstreetmap.org/way/703085478
+Manila,Basketball court,no,Barangay 333,14.6104918,120.9817699,https://www.openstreetmap.org/way/812387778
+Manila,Basketball court,no,Barangay 328,14.6093221,120.980852,https://www.openstreetmap.org/way/812411901
+Manila,CFA Basketball Court,no,Barangay 587,14.6015768,121.0137294,https://www.openstreetmap.org/way/451849261
+Manila,Church of Jesus Christ of the Latter Day Saints Basketball Court,no,Barangay 396,14.6041576,120.9880986,https://www.openstreetmap.org/way/354420643
+Manila,Covered court,yes,Barangay 108,14.6187259,120.9627333,https://www.openstreetmap.org/way/126174707
+Manila,Covered court,yes,Barangay 628,14.5992873,121.0049407,https://www.openstreetmap.org/way/131706202
+Manila,Covered court,yes,Barangay 310,14.6043616,120.9845582,https://www.openstreetmap.org/way/179410424
+Manila,Covered court,yes,Barangay 892,14.586811,121.0204882,https://www.openstreetmap.org/way/437281717
+Manila,Covered court,yes,Barangay 864,14.5869656,121.0048227,https://www.openstreetmap.org/way/691820553
+Manila,DLS-CSB Basketball Court,no,Barangay 728,14.5636186,120.9952392,https://www.openstreetmap.org/way/185283946
+Manila,Evacuation/Court Area,no,Barangay 641,14.5973426,120.9921664,https://www.openstreetmap.org/way/1559836210
+Manila,FEU Basketball Court,no,Barangay 395,14.6040231,120.9861946,https://www.openstreetmap.org/way/353988607
+Manila,Gitna Basketball Court,no,Barangay 598,14.6005825,121.0200492,https://www.openstreetmap.org/way/262309614
+Manila,Kasioagan Court,no,"Kasipagan Street, Barangay 41",14.6074254,120.9630954,https://www.openstreetmap.org/way/332785247
+Manila,Likha Basketball Court,yes,Barangay 598,14.6001237,121.0214562,https://www.openstreetmap.org/way/262309507
+Manila,Open Court,no,Barangay 470,14.6101303,120.9909712,https://www.openstreetmap.org/way/640271415
+Manila,P.Paredes Basketball Court,no,"P. Paredes Street, Barangay 464",14.6061797,120.9866112,https://www.openstreetmap.org/way/183104035
+Manila,PCA Basketball Court,no,Barangay 825,14.5824083,121.0007624,https://www.openstreetmap.org/way/703042368
+Manila,Pagoda Basketball Court,no,"Gonzalo Puyat Interior Street, Barangay 394",14.6002052,120.9859103,https://www.openstreetmap.org/way/179751963
+Manila,Parola Court,no,Barangay 20,14.5981504,120.9557162,https://www.openstreetmap.org/way/1564943158
+Manila,Plaza Court,no,Barangay 20,14.5992964,120.9634386,https://www.openstreetmap.org/way/711802554
+Manila,Plaza Hugo,no,Barangay 884,14.5812544,121.0134964,https://www.openstreetmap.org/way/154644834
+Manila,Ricass Park Basketball Court,yes,Barangay 617,14.5927093,121.0230186,https://www.openstreetmap.org/way/271186853
+Manila,Tutuban Indoor Basketball Court,no,Tutuban Mall,14.6080176,120.9731995,https://www.openstreetmap.org/node/6836936335
+Marikina City,Basketball court,no,Parang,14.6588625,121.1113359,https://www.openstreetmap.org/node/11311361172
+Marikina City,Basketball court,no,Malanday,14.6427745,121.0954285,https://www.openstreetmap.org/node/12005127836
+Marikina City,Basketball court,no,Marikina Heights,14.6564121,121.1211041,https://www.openstreetmap.org/node/13670564090
+Marikina City,Basketball court,no,Malanday,14.6477329,121.0901155,https://www.openstreetmap.org/node/2960512540
+Marikina City,Basketball court,no,Nangka,14.6692385,121.109146,https://www.openstreetmap.org/node/5761886950
+Marikina City,Basketball court,no,Nangka,14.6686524,121.1107681,https://www.openstreetmap.org/node/5770192637
+Marikina City,Basketball court,no,Santo Niño,14.6366065,121.1004864,https://www.openstreetmap.org/node/6792315254
+Marikina City,Basketball court,no,Santo Niño,14.6361406,121.093758,https://www.openstreetmap.org/node/718335431
+Marikina City,Basketball court,no,Santa Elena,14.6342598,121.0978593,https://www.openstreetmap.org/way/107387892
+Marikina City,Basketball court,no,Santo Niño,14.635009,121.0977728,https://www.openstreetmap.org/way/107387895
+Marikina City,Basketball court,no,Marikina Heights,14.6505169,121.1248203,https://www.openstreetmap.org/way/115831117
+Marikina City,Basketball court,no,Concepcion Uno,14.6539141,121.1081176,https://www.openstreetmap.org/way/115836942
+Marikina City,Basketball court,no,Marikina Heights,14.6483435,121.1129672,https://www.openstreetmap.org/way/116587569
+Marikina City,Basketball court,no,Santo Niño,14.6401137,121.092434,https://www.openstreetmap.org/way/116912638
+Marikina City,Basketball court,no,Barangka,14.6366266,121.0828548,https://www.openstreetmap.org/way/117593566
+Marikina City,Basketball court,no,San Roque,14.6233341,121.1044493,https://www.openstreetmap.org/way/117630725
+Marikina City,Basketball court,no,San Roque,14.6249229,121.1037817,https://www.openstreetmap.org/way/117630736
+Marikina City,Basketball court,no,Malanday,14.6450406,121.0964695,https://www.openstreetmap.org/way/1294647285
+Marikina City,Basketball court,no,Parang,14.6600777,121.1146572,https://www.openstreetmap.org/way/1298273407
+Marikina City,Basketball court,no,Concepcion Uno,14.6446825,121.1090854,https://www.openstreetmap.org/way/1419097428
+Marikina City,Basketball court,no,Marikina Heights,14.6485666,121.1220606,https://www.openstreetmap.org/way/151189052
+Marikina City,Basketball court,no,Malanday,14.6431317,121.0983794,https://www.openstreetmap.org/way/161930580
+Marikina City,Basketball court,no,Marikina Heights,14.6546466,121.122176,https://www.openstreetmap.org/way/308355574
+Marikina City,Basketball court,no,Concepcion Dos,14.6370941,121.1222604,https://www.openstreetmap.org/way/677554892
+Marikina City,Basketball court,no,Nangka,14.6707001,121.1147597,https://www.openstreetmap.org/way/874533021
+Marikina City,Basketball court,no,Santo Niño,14.6385638,121.100972,https://www.openstreetmap.org/way/881192707
+Marikina City,Basketball court,no,Santo Niño,14.6371751,121.104796,https://www.openstreetmap.org/way/881215728
+Marikina City,Basketball court,no,Marikina Heights,14.6461646,121.1261138,https://www.openstreetmap.org/way/892876165
+Marikina City,Basketball court,no,Barangka,14.6285995,121.0810257,https://www.openstreetmap.org/way/94352532
+Marikina City,Covered court,yes,Parang,14.66095,121.1075479,https://www.openstreetmap.org/way/115811877
+Marikina City,Greenland Phase 2 Basketball Court,no,Nangka,14.6687701,121.1054937,https://www.openstreetmap.org/way/427751711
+Marikina City,JEM Subdivision Gym,yes,Parang,14.6601073,121.1083021,https://www.openstreetmap.org/way/93199293
+Marikina City,Mira Verde Basketball Court,no,Nangka,14.67141,121.115438,https://www.openstreetmap.org/way/1178270230
+Marikina City,Twinville Subdivision Bastketball Court,no,Concepcion Uno,14.6646598,121.1013451,https://www.openstreetmap.org/way/392882279
+Muntinlupa City,Alabang Hills Phase 1 Basketball Court,no,Cupang,14.4294721,121.0360239,https://www.openstreetmap.org/way/486684774
+Muntinlupa City,Basketball Court (New Compound),no,Poblacion,14.3843742,121.0260969,https://www.openstreetmap.org/way/757783919
+Muntinlupa City,Basketball Court (San Jose Rd.),no,Poblacion,14.3839394,121.0274673,https://www.openstreetmap.org/way/757783918
+Muntinlupa City,Basketball court,no,Sucat,14.4669542,121.0499693,https://www.openstreetmap.org/node/6349150237
+Muntinlupa City,Basketball court,no,Buli,14.4463765,121.0474263,https://www.openstreetmap.org/way/102247552
+Muntinlupa City,Basketball court,no,Alabang,14.4197019,121.0394122,https://www.openstreetmap.org/way/107451083
+Muntinlupa City,Basketball court,no,New Alabang Village,14.3992096,121.0332657,https://www.openstreetmap.org/way/112134587
+Muntinlupa City,Basketball court,no,New Alabang Village,14.4065236,121.0175776,https://www.openstreetmap.org/way/112134589
+Muntinlupa City,Basketball court,no,Poblacion,14.3682104,121.0132331,https://www.openstreetmap.org/way/1193309902
+Muntinlupa City,Basketball court,no,Putatan,14.3979156,121.0480761,https://www.openstreetmap.org/way/1204193533
+Muntinlupa City,Basketball court,no,Putatan,14.3949735,121.0374525,https://www.openstreetmap.org/way/1240346325
+Muntinlupa City,Basketball court,no,Cupang,14.4271677,121.0466647,https://www.openstreetmap.org/way/127468144
+Muntinlupa City,Basketball court,no,New Alabang Village,14.4116394,121.0206722,https://www.openstreetmap.org/way/1350318105
+Muntinlupa City,Basketball court,no,Tunasan,14.3722869,121.0428031,https://www.openstreetmap.org/way/137620694
+Muntinlupa City,Basketball court,no,Alabang,14.4164388,121.0494227,https://www.openstreetmap.org/way/1522865484
+Muntinlupa City,Basketball court,no,Putatan,14.3965618,121.0502262,https://www.openstreetmap.org/way/158976908
+Muntinlupa City,Basketball court,no,Putatan,14.397163,121.0346365,https://www.openstreetmap.org/way/165564218
+Muntinlupa City,Basketball court,no,New Alabang Village,14.4081024,121.0331685,https://www.openstreetmap.org/way/165564220
+Muntinlupa City,Basketball court,no,Tunasan,14.3808998,121.0350819,https://www.openstreetmap.org/way/264448353
+Muntinlupa City,Basketball court,no,Tunasan,14.374605,121.0466965,https://www.openstreetmap.org/way/280521804
+Muntinlupa City,Basketball court,no,Poblacion,14.3786005,121.0248357,https://www.openstreetmap.org/way/362775924
+Muntinlupa City,Basketball court,no,Alabang,14.425127,121.040093,https://www.openstreetmap.org/way/368403877
+Muntinlupa City,Basketball court,no,Poblacion,14.3811935,121.0286411,https://www.openstreetmap.org/way/405836058
+Muntinlupa City,Basketball court,no,Tunasan,14.3643761,121.0157088,https://www.openstreetmap.org/way/469937178
+Muntinlupa City,Basketball court,no,Cupang,14.4295896,121.0331314,https://www.openstreetmap.org/way/481806546
+Muntinlupa City,Basketball court,no,Poblacion,14.3891981,121.0248807,https://www.openstreetmap.org/way/551897869
+Muntinlupa City,Basketball court,no,Poblacion,14.3809831,121.0141732,https://www.openstreetmap.org/way/555016105
+Muntinlupa City,Basketball court,no,Buli,14.4409577,121.0468831,https://www.openstreetmap.org/way/555076810
+Muntinlupa City,Basketball court,no,Buli,14.4430617,121.0483507,https://www.openstreetmap.org/way/556719990
+Muntinlupa City,Basketball court,no,Putatan,14.3984626,121.0424863,https://www.openstreetmap.org/way/556874850
+Muntinlupa City,Basketball court,no,Tunasan,14.3658993,121.0126492,https://www.openstreetmap.org/way/574643232
+Muntinlupa City,Basketball court,no,Cupang,14.4401524,121.0314397,https://www.openstreetmap.org/way/575059761
+Muntinlupa City,Basketball court,no,Poblacion,14.3866723,121.0289653,https://www.openstreetmap.org/way/575813393
+Muntinlupa City,Basketball court,no,Sucat,14.4670506,121.0546769,https://www.openstreetmap.org/way/579852200
+Muntinlupa City,Basketball court,no,Sucat,14.4614704,121.0489472,https://www.openstreetmap.org/way/598383827
+Muntinlupa City,Basketball court,no,Sucat,14.4668972,121.0465569,https://www.openstreetmap.org/way/598383836
+Muntinlupa City,Basketball court,no,Sucat,14.4517472,121.042277,https://www.openstreetmap.org/way/598991181
+Muntinlupa City,Basketball court,no,Cupang,14.4298458,121.0432628,https://www.openstreetmap.org/way/600383025
+Muntinlupa City,Basketball court,no,Cupang,14.4302289,121.0479999,https://www.openstreetmap.org/way/656680714
+Muntinlupa City,Basketball court,no,Putatan,14.4049377,121.0473206,https://www.openstreetmap.org/way/784680697
+Muntinlupa City,Basketball court,no,Cupang,14.4325597,121.0255357,https://www.openstreetmap.org/way/891245389
+Muntinlupa City,Basketball court,no,Poblacion,14.3792644,121.0288145,https://www.openstreetmap.org/way/89908968
+Muntinlupa City,Basketball court,no,Poblacion,14.3798755,121.0277525,https://www.openstreetmap.org/way/89908992
+Muntinlupa City,Bgy. Cupang Basketball Court,no,Cupang,14.4385237,121.0497194,https://www.openstreetmap.org/way/285221520
+Muntinlupa City,Camella Homes 2 Basketball Court,no,Putatan,14.4044912,121.0360995,https://www.openstreetmap.org/way/487381066
+Muntinlupa City,Camella Homes 2D Basketball Court,no,Putatan,14.4035718,121.0378956,https://www.openstreetmap.org/way/487362057
+Muntinlupa City,Covered court,yes,Sucat,14.4604495,121.0486267,https://www.openstreetmap.org/way/285354832
+Muntinlupa City,KVHAI Outdoor Basketball Court,no,Poblacion,14.3845155,121.0215467,https://www.openstreetmap.org/way/1078727738
+Muntinlupa City,Open Court,no,New Alabang Village,14.4099056,121.0202661,https://www.openstreetmap.org/way/673824104
+Muntinlupa City,Our Lady of Abandoned Basketball Court,no,Poblacion,14.3894788,121.0452541,https://www.openstreetmap.org/way/796406599
+Muntinlupa City,South Green Heights Basketball Court,yes,Putatan,14.3910099,121.0256546,https://www.openstreetmap.org/way/128213802
+Muntinlupa City,Teacher's Village Basketball Court,no,Poblacion,14.3865897,121.0304136,https://www.openstreetmap.org/way/786352713
+Muntinlupa City,Tierra Nueva Basketball Court,yes,Cupang,14.4298518,121.0258409,https://www.openstreetmap.org/way/311492494
+Muntinlupa City,Tophill Basketball Court,yes,Putatan,14.3979238,121.0403343,https://www.openstreetmap.org/way/398930712
+Navotas City,Bangculasi Basketball Court,no,Bangculasi,14.6492527,120.9537956,https://www.openstreetmap.org/way/602684142
+Navotas City,Basketball court,no,NBBS Kaunlaran,14.6449959,120.9570782,https://www.openstreetmap.org/way/554811978
+Navotas City,Pantay-pantay Basketball Court,no,Tangos South,14.6718691,120.9329295,https://www.openstreetmap.org/way/608676196
+Navotas City,Roldan's Baketball Court,no,Tangos South,14.6725525,120.9324202,https://www.openstreetmap.org/way/608676195
+Navotas City,Wawa Basketball Court,no,Tangos South,14.669799,120.9345479,https://www.openstreetmap.org/way/608676197
+Parañaque City,BFHEVA Basketball Court,no,B. F. Homes,14.4400222,121.0205117,https://www.openstreetmap.org/node/11193150819
+Parañaque City,Basketball Court,no,Don Bosco,14.4750932,121.0284218,https://www.openstreetmap.org/node/11758005265
+Parañaque City,Basketball court,no,San Martin de Porres,14.4791779,121.0469319,https://www.openstreetmap.org/node/6335055889
+Parañaque City,Basketball court,no,San Martin de Porres,14.4721014,121.0468563,https://www.openstreetmap.org/node/6349150212
+Parañaque City,Basketball court,no,San Martin de Porres,14.4677226,121.0464614,https://www.openstreetmap.org/node/6349150239
+Parañaque City,Basketball court,no,Sun Valley,14.4884487,121.0406407,https://www.openstreetmap.org/way/102652802
+Parañaque City,Basketball court,no,San Antonio,14.4655508,121.0224275,https://www.openstreetmap.org/way/1124033619
+Parañaque City,Basketball court,no,San Isidro,14.4608022,121.0167463,https://www.openstreetmap.org/way/1156492284
+Parañaque City,Basketball court,no,Marcelo Green Village,14.4741961,121.0410547,https://www.openstreetmap.org/way/1208003971
+Parañaque City,Basketball court,no,Marcelo Green Village,14.4786649,121.0425772,https://www.openstreetmap.org/way/1214014823
+Parañaque City,Basketball court,no,Merville,14.5060904,121.0348212,https://www.openstreetmap.org/way/127506908
+Parañaque City,Basketball court,no,B. F. Homes,14.4535782,121.0340379,https://www.openstreetmap.org/way/136027614
+Parañaque City,Basketball court,no,B. F. Homes,14.4505012,121.0311669,https://www.openstreetmap.org/way/136029650
+Parañaque City,Basketball court,no,San Dionisio,14.481054,120.9980566,https://www.openstreetmap.org/way/137057372
+Parañaque City,Basketball court,no,Baclaran,14.5282174,120.9924786,https://www.openstreetmap.org/way/1382197314
+Parañaque City,Basketball court,no,Baclaran,14.5264448,120.9854263,https://www.openstreetmap.org/way/1386036906
+Parañaque City,Basketball court,no,B. F. Homes,14.4602077,121.0103314,https://www.openstreetmap.org/way/172479156
+Parañaque City,Basketball court,no,San Isidro,14.4594191,121.0126557,https://www.openstreetmap.org/way/172479157
+Parañaque City,Basketball court,no,B. F. Homes,14.457353,121.0031432,https://www.openstreetmap.org/way/172876937
+Parañaque City,Basketball court,no,San Dionisio,14.4897876,120.9819875,https://www.openstreetmap.org/way/188334188
+Parañaque City,Basketball court,no,San Dionisio,14.4989656,120.9893172,https://www.openstreetmap.org/way/240099902
+Parañaque City,Basketball court,no,Baclaran,14.5301408,120.9868437,https://www.openstreetmap.org/way/241127247
+Parañaque City,Basketball court,no,Don Bosco,14.4856914,121.013301,https://www.openstreetmap.org/way/272561815
+Parañaque City,Basketball court,no,Merville,14.5010043,121.028755,https://www.openstreetmap.org/way/28068677
+Parañaque City,Basketball court,no,San Dionisio,14.4971395,120.9890607,https://www.openstreetmap.org/way/397227352
+Parañaque City,Basketball court,no,Santo Niño,14.5059777,120.9957323,https://www.openstreetmap.org/way/423377021
+Parañaque City,Basketball court,no,Marcelo Green Village,14.4737913,121.0383732,https://www.openstreetmap.org/way/439989362
+Parañaque City,Basketball court,no,Merville,14.502403,121.0310499,https://www.openstreetmap.org/way/439997437
+Parañaque City,Basketball court,no,San Dionisio,14.4790285,121.0014993,https://www.openstreetmap.org/way/503642428
+Parañaque City,Basketball court,no,Santo Niño,14.5010756,120.9954656,https://www.openstreetmap.org/way/506000320
+Parañaque City,Basketball court,no,Don Bosco,14.4811678,121.0130638,https://www.openstreetmap.org/way/513079293
+Parañaque City,Basketball court,no,Marcelo Green Village,14.4653073,121.0387548,https://www.openstreetmap.org/way/553571682
+Parañaque City,Basketball court,no,Marcelo Green Village,14.4637165,121.0430403,https://www.openstreetmap.org/way/553571733
+Parañaque City,Basketball court,no,"Diamante Street, Marcelo Green Village",14.4690427,121.0337363,https://www.openstreetmap.org/way/553651252
+Parañaque City,Basketball court,no,Merville,14.4968318,121.0264729,https://www.openstreetmap.org/way/553904379
+Parañaque City,Basketball court,no,Merville,14.4968547,121.0251942,https://www.openstreetmap.org/way/553908151
+Parañaque City,Basketball court,no,Merville,14.495458,121.0240409,https://www.openstreetmap.org/way/553908152
+Parañaque City,Basketball court,no,Moonwalk,14.4890995,121.0213148,https://www.openstreetmap.org/way/553965754
+Parañaque City,Basketball court,no,Don Bosco,14.4822986,121.023097,https://www.openstreetmap.org/way/554045829
+Parañaque City,Basketball court,no,Merville,14.4994267,121.0194163,https://www.openstreetmap.org/way/554045897
+Parañaque City,Basketball court,no,Merville,14.4998784,121.0238139,https://www.openstreetmap.org/way/554045935
+Parañaque City,Basketball court,no,Moonwalk,14.4964098,121.0146572,https://www.openstreetmap.org/way/554171020
+Parañaque City,Basketball court,no,Moonwalk,14.4956276,121.0152277,https://www.openstreetmap.org/way/554186847
+Parañaque City,Basketball court,no,Moonwalk,14.4914621,121.0206367,https://www.openstreetmap.org/way/554909785
+Parañaque City,Basketball court,no,Marcelo Green Village,14.4828735,121.0397417,https://www.openstreetmap.org/way/555338705
+Parañaque City,Basketball court,no,Merville,14.5007063,121.0304105,https://www.openstreetmap.org/way/562645786
+Parañaque City,Basketball court,no,Merville,14.5004223,121.0185782,https://www.openstreetmap.org/way/564729015
+Parañaque City,Basketball court,no,Merville,14.5022113,121.0172153,https://www.openstreetmap.org/way/564729018
+Parañaque City,Basketball court,no,Merville,14.4934608,121.017569,https://www.openstreetmap.org/way/564761410
+Parañaque City,Basketball court,no,"Santa Ana Street, San Antonio",14.4721602,121.027564,https://www.openstreetmap.org/way/575286688
+Parañaque City,Basketball court,no,Don Bosco,14.4787591,121.0237018,https://www.openstreetmap.org/way/575300970
+Parañaque City,Basketball court,no,Don Bosco,14.4764673,121.0303186,https://www.openstreetmap.org/way/575306176
+Parañaque City,Basketball court,no,San Antonio,14.473674,121.030473,https://www.openstreetmap.org/way/575309926
+Parañaque City,Basketball court,no,San Isidro,14.4705561,121.0146062,https://www.openstreetmap.org/way/579555560
+Parañaque City,Basketball court,no,San Isidro,14.4750855,121.0162318,https://www.openstreetmap.org/way/579555563
+Parañaque City,Basketball court,no,San Isidro,14.4643423,121.0149929,https://www.openstreetmap.org/way/579600445
+Parañaque City,Basketball court,no,San Antonio,14.4670046,121.0183169,https://www.openstreetmap.org/way/579600451
+Parañaque City,Basketball court,no,San Isidro,14.4769318,121.0210109,https://www.openstreetmap.org/way/579600458
+Parañaque City,Basketball court,no,Don Bosco,14.4808952,121.0161112,https://www.openstreetmap.org/way/580456561
+Parañaque City,Basketball court,no,Don Bosco,14.4799517,121.0163122,https://www.openstreetmap.org/way/580456564
+Parañaque City,Basketball court,no,Don Bosco,14.4824461,121.0191907,https://www.openstreetmap.org/way/580473001
+Parañaque City,Basketball court,no,Moonwalk,14.4920207,121.0097916,https://www.openstreetmap.org/way/580686354
+Parañaque City,Basketball court,no,San Antonio,14.4612117,121.0315222,https://www.openstreetmap.org/way/581257225
+Parañaque City,Basketball court,no,San Antonio,14.4677654,121.0308257,https://www.openstreetmap.org/way/581270856
+Parañaque City,Basketball court,no,Marcelo Green Village,14.4751557,121.0415044,https://www.openstreetmap.org/way/581308833
+Parañaque City,Basketball court,no,San Martin de Porres,14.5040245,121.0394477,https://www.openstreetmap.org/way/597857784
+Parañaque City,Basketball court,no,Marcelo Green Village,14.4836926,121.0442211,https://www.openstreetmap.org/way/664779773
+Parañaque City,Basketball court,no,Tambo,14.5135242,120.9930844,https://www.openstreetmap.org/way/856827344
+Parañaque City,Basketball court,no,Sun Valley,14.4903773,121.027183,https://www.openstreetmap.org/way/92829996
+Parañaque City,Basketball court,no,Merville,14.5000415,121.0319698,https://www.openstreetmap.org/way/92830090
+Parañaque City,Continental Basketball Court,no,Merville,14.5030402,121.0296694,https://www.openstreetmap.org/way/228177534
+Parañaque City,Covered court,yes,San Martin de Porres,14.5008241,121.0420199,https://www.openstreetmap.org/way/264719096
+Parañaque City,Covered court,yes,Sun Valley,14.4863213,121.040729,https://www.openstreetmap.org/way/276458155
+Parañaque City,Covered court,yes,Sun Valley,14.4949532,121.0276189,https://www.openstreetmap.org/way/505961847
+Parañaque City,Covered court,yes,Sun Valley,14.4952895,121.0286363,https://www.openstreetmap.org/way/505961947
+Parañaque City,Covered court,yes,Don Bosco,14.4803193,121.0358249,https://www.openstreetmap.org/way/544371133
+Parañaque City,Covered court,yes,Marcelo Green Village,14.4797915,121.0423899,https://www.openstreetmap.org/way/555338722
+Parañaque City,Covered court,yes,Marcelo Green Village,14.4614102,121.0372053,https://www.openstreetmap.org/way/581342380
+Parañaque City,Culdesac Golezeum basketball court,yes,"Toyota Street, Sun Valley",14.4953978,121.0368195,https://www.openstreetmap.org/way/554773170
+Parañaque City,Guadalajara Basketball court,no,Merville,14.4916409,121.0220322,https://www.openstreetmap.org/way/554045914
+Parañaque City,MGV Phase 4 Basketball Court,no,Marcelo Green Village,14.4731689,121.0347033,https://www.openstreetmap.org/way/581301844
+Parañaque City,Severina Diamond Basketball Court,no,Marcelo Green Village,14.467697,121.0372641,https://www.openstreetmap.org/way/328516758
+Pasay City,Basketball court,no,Barangay 183,14.5095945,121.0287638,https://www.openstreetmap.org/way/119549495
+Pasay City,Basketball court,no,Barangay 183,14.5151872,121.0184148,https://www.openstreetmap.org/way/132908111
+Pasay City,Basketball court,no,Barangay 43,14.560308,120.9985999,https://www.openstreetmap.org/way/138385055
+Pasay City,Basketball court,no,Barangay 76,14.5480221,120.9830455,https://www.openstreetmap.org/way/245068613
+Pasay City,Basketball court,no,Barangay 76,14.5437587,120.993694,https://www.openstreetmap.org/way/292824654
+Pasay City,Basketball court,no,Barangay 183,14.5185484,121.0259284,https://www.openstreetmap.org/way/306236782
+Pasay City,Basketball court,no,Barangay 128,14.5486863,121.0070629,https://www.openstreetmap.org/way/570460175
+Pasay City,Basketball court,no,Barangay 76,14.5575797,120.9844607,https://www.openstreetmap.org/way/652749988
+Pasig City,Agapito Open Court,no,Rosario,14.5947174,121.090791,https://www.openstreetmap.org/way/1140599861
+Pasig City,Arezzo Place Open Basketball Court,no,Pinagbuhatan,14.5486985,121.0994441,https://www.openstreetmap.org/way/551029828
+Pasig City,Basketball court,no,Bagong Ilog,14.5698641,121.0668729,https://www.openstreetmap.org/node/10056160312
+Pasig City,Basketball court,no,"V. Baltazar Street, Santo Tomas",14.5615444,121.0836358,https://www.openstreetmap.org/node/11064010117
+Pasig City,Basketball court,no,Pinagbuhatan,14.5581226,121.0930947,https://www.openstreetmap.org/node/11934357164
+Pasig City,Basketball court,no,Oranbo,14.5755104,121.0655572,https://www.openstreetmap.org/node/6499272682
+Pasig City,Basketball court,no,Pinagbuhatan,14.5544369,121.0874464,https://www.openstreetmap.org/node/6501530424
+Pasig City,Basketball court,no,San Joaquin,14.549317,121.0806305,https://www.openstreetmap.org/node/6501680734
+Pasig City,Basketball court,no,San Joaquin,14.5524251,121.0763959,https://www.openstreetmap.org/node/6501680774
+Pasig City,Basketball court,no,Bagong Ilog,14.5597523,121.0683849,https://www.openstreetmap.org/node/6501837968
+Pasig City,Basketball court,no,Bagong Katipunan,14.5586098,121.0745226,https://www.openstreetmap.org/node/6503784928
+Pasig City,Basketball court,no,San Nicolas,14.5620617,121.0799327,https://www.openstreetmap.org/node/6505804690
+Pasig City,Basketball court,no,Kalawaan,14.5508093,121.0895499,https://www.openstreetmap.org/node/6522427056
+Pasig City,Basketball court,no,Palatiw,14.5631264,121.0901413,https://www.openstreetmap.org/node/6522549762
+Pasig City,Basketball court,no,San Miguel,14.5682545,121.0928402,https://www.openstreetmap.org/way/102248431
+Pasig City,Basketball court,no,Manggahan,14.5991536,121.0988428,https://www.openstreetmap.org/way/112432425
+Pasig City,Basketball court,no,Rosario,14.5931781,121.1075294,https://www.openstreetmap.org/way/112432433
+Pasig City,Basketball court,no,Santa Lucia,14.5856322,121.1027819,https://www.openstreetmap.org/way/112769009
+Pasig City,Basketball court,no,San Joaquin,14.5492833,121.076549,https://www.openstreetmap.org/way/114055071
+Pasig City,Basketball court,no,San Miguel,14.5696378,121.0929149,https://www.openstreetmap.org/way/1284779024
+Pasig City,Basketball court,no,Ugong,14.5854545,121.082441,https://www.openstreetmap.org/way/1285884541
+Pasig City,Basketball court,no,Rosario,14.5867291,121.08699,https://www.openstreetmap.org/way/133338946
+Pasig City,Basketball court,no,Dela Paz,14.6126571,121.0990324,https://www.openstreetmap.org/way/134097287
+Pasig City,Basketball court,no,Pinagbuhatan,14.5399796,121.1036536,https://www.openstreetmap.org/way/1481439527
+Pasig City,Basketball court,no,San Joaquin,14.55452,121.0737632,https://www.openstreetmap.org/way/1491016464
+Pasig City,Basketball court,no,Santa Lucia,14.5774047,121.1022597,https://www.openstreetmap.org/way/234782606
+Pasig City,Basketball court,no,Santa Lucia,14.5886641,121.0955587,https://www.openstreetmap.org/way/281569322
+Pasig City,Basketball court,no,Caniogan,14.5715123,121.0857141,https://www.openstreetmap.org/way/345183423
+Pasig City,Basketball court,no,Santa Lucia,14.5775893,121.1038519,https://www.openstreetmap.org/way/387455664
+Pasig City,Basketball court,no,Santa Lucia,14.5814113,121.1016696,https://www.openstreetmap.org/way/387457645
+Pasig City,Basketball court,no,Santa Lucia,14.5794622,121.1035912,https://www.openstreetmap.org/way/387457646
+Pasig City,Basketball court,no,Maybunga,14.5786733,121.0847158,https://www.openstreetmap.org/way/428702987
+Pasig City,Basketball court,no,Pinagbuhatan,14.5469031,121.1002149,https://www.openstreetmap.org/way/429577328
+Pasig City,Basketball court,no,Pinagbuhatan,14.538935,121.1012317,https://www.openstreetmap.org/way/430006717
+Pasig City,Basketball court,no,Oranbo,14.5763309,121.0683325,https://www.openstreetmap.org/way/483231799
+Pasig City,Basketball court,no,Santolan,14.6162445,121.0915892,https://www.openstreetmap.org/way/550991504
+Pasig City,Basketball court,no,Maybunga,14.5800393,121.0846025,https://www.openstreetmap.org/way/551362884
+Pasig City,Basketball court,no,Rosario,14.5812509,121.093004,https://www.openstreetmap.org/way/551363502
+Pasig City,Basketball court,no,Rosario,14.5879743,121.0901948,https://www.openstreetmap.org/way/551364565
+Pasig City,Basketball court,no,Santolan,14.6143973,121.0897143,https://www.openstreetmap.org/way/557191249
+Pasig City,Basketball court,no,Pinagbuhatan,14.5520077,121.0967148,https://www.openstreetmap.org/way/558013938
+Pasig City,Basketball court,no,Pinagbuhatan,14.5482386,121.1016555,https://www.openstreetmap.org/way/558013961
+Pasig City,Basketball court,no,Manggahan,14.5992974,121.1008025,https://www.openstreetmap.org/way/587374082
+Pasig City,Basketball court,no,Manggahan,14.601337,121.1031269,https://www.openstreetmap.org/way/587374089
+Pasig City,Basketball court,no,Manggahan,14.6118711,121.0991661,https://www.openstreetmap.org/way/587530496
+Pasig City,Basketball court,no,Manggahan,14.6104516,121.0999109,https://www.openstreetmap.org/way/587533191
+Pasig City,Basketball court,no,Santa Lucia,14.5873995,121.0949598,https://www.openstreetmap.org/way/588949754
+Pasig City,Basketball court,no,Santa Lucia,14.5808653,121.1063827,https://www.openstreetmap.org/way/589040793
+Pasig City,Basketball court,no,Bambang,14.5554385,121.0787764,https://www.openstreetmap.org/way/707116911
+Pasig City,Basketball court,no,Pinagbuhatan,14.5372192,121.1043247,https://www.openstreetmap.org/way/782568936
+Pasig City,Basketball court,no,Santolan,14.6132804,121.090554,https://www.openstreetmap.org/way/803204408
+Pasig City,Basketball court,no,Caniogan,14.5714284,121.086811,https://www.openstreetmap.org/way/886906322
+Pasig City,Basketball court,no,Santolan,14.6212565,121.0890524,https://www.openstreetmap.org/way/905640998
+Pasig City,Basketball court,no,Santolan,14.6187899,121.0868771,https://www.openstreetmap.org/way/905643584
+Pasig City,Basketball court,no,Manggahan,14.6065738,121.0909357,https://www.openstreetmap.org/way/907648836
+Pasig City,Basketball court,no,Santolan,14.6107294,121.0906727,https://www.openstreetmap.org/way/907974368
+Pasig City,Basketball court,no,Santolan,14.6173803,121.0815165,https://www.openstreetmap.org/way/913018532
+Pasig City,Basketball court,no,Rosario,14.5930144,121.0908212,https://www.openstreetmap.org/way/929515532
+Pasig City,Basketball court,no,Santolan,14.6115167,121.0916519,https://www.openstreetmap.org/way/929974202
+Pasig City,Basketball court,no,Ugong,14.5711993,121.0723423,https://www.openstreetmap.org/way/942517148
+Pasig City,Basketball court,no,Ugong,14.5761858,121.0735138,https://www.openstreetmap.org/way/944547854
+Pasig City,Basketball court,no,Caniogan,14.5700168,121.085274,https://www.openstreetmap.org/way/948667082
+Pasig City,Caniogan Basketball Court,no,Caniogan,14.5724119,121.0791489,https://www.openstreetmap.org/way/346684453
+Pasig City,Covered court,yes,Ugong,14.5767168,121.0688664,https://www.openstreetmap.org/way/131940882
+Pasig City,Covered court,yes,Pinagbuhatan,14.5606101,121.0911281,https://www.openstreetmap.org/way/306669362
+Pasig City,Covered court,yes,Santa Lucia,14.5783603,121.1053007,https://www.openstreetmap.org/way/387455672
+Pasig City,Covered court,yes,San Miguel,14.5693557,121.0883687,https://www.openstreetmap.org/way/550993258
+Pasig City,Covered court,yes,Rosario,14.5830845,121.0879018,https://www.openstreetmap.org/way/792762923
+Pasig City,Dilang Basketball Court,no,Pinagbuhatan,14.5466165,121.1064968,https://www.openstreetmap.org/way/1478563707
+Pasig City,Half Court Open,no,Santolan,14.6146787,121.0795797,https://www.openstreetmap.org/node/6524138872
+Pasig City,Octagon Basketball Court,no,Dela Paz,14.6101876,121.0969153,https://www.openstreetmap.org/way/310460827
+Pasig City,Phase 4 Basketball Court,no,Pinagbuhatan,14.5541297,121.0975426,https://www.openstreetmap.org/way/845468973
+Pasig City,Villarosa Open Court,no,Palatiw,14.5638334,121.0822149,https://www.openstreetmap.org/node/6503618525
+Pateros,Basketball court,no,Santo Rosario-Kanluran,14.5521453,121.070386,https://www.openstreetmap.org/node/6501680761
+Pateros,Basketball court,no,Santo Rosario-Silangan,14.5507781,121.0728784,https://www.openstreetmap.org/way/117177963
+Quezon City,Area 17 Basketball Court,no,U.P. Campus,14.6475371,121.0668565,https://www.openstreetmap.org/way/1443040388
+Quezon City,Basketball court,no,Payatas,14.7107184,121.0909532,https://www.openstreetmap.org/node/10125334944
+Quezon City,Basketball court,no,Bahay Toro,14.6740091,121.0329481,https://www.openstreetmap.org/node/1113105183
+Quezon City,Basketball court,no,Capri,14.7177708,121.0292302,https://www.openstreetmap.org/node/12062823691
+Quezon City,Basketball court,no,Capri,14.7166884,121.0301566,https://www.openstreetmap.org/node/12062823697
+Quezon City,Basketball court,no,Commonwealth,14.7007463,121.0804129,https://www.openstreetmap.org/node/14213561125
+Quezon City,Basketball court,no,Payatas,14.713112,121.0965062,https://www.openstreetmap.org/node/2607305775
+Quezon City,Basketball court,no,Culiat,14.666172,121.0450484,https://www.openstreetmap.org/node/5467579421
+Quezon City,Basketball court,no,Immaculate Concepcion,14.6215359,121.0426803,https://www.openstreetmap.org/node/5893744807
+Quezon City,Basketball court,no,Sauyo,14.7039718,121.0528397,https://www.openstreetmap.org/node/7864758717
+Quezon City,Basketball court,no,Tandang Sora,14.6791462,121.0311081,https://www.openstreetmap.org/way/100557104
+Quezon City,Basketball court,no,Marilag,14.6283451,121.069005,https://www.openstreetmap.org/way/100588888
+Quezon City,Basketball court,no,Pasong Putik Proper,14.737552,121.0610701,https://www.openstreetmap.org/way/102647070
+Quezon City,Basketball court,no,Sauyo,14.6948825,121.049873,https://www.openstreetmap.org/way/1046709864
+Quezon City,Basketball court,no,Batasan Hills,14.6819383,121.0954873,https://www.openstreetmap.org/way/1090624605
+Quezon City,Basketball court,no,Bahay Toro,14.667899,121.031446,https://www.openstreetmap.org/way/1096166470
+Quezon City,Basketball court,no,Tandang Sora,14.6914027,121.053764,https://www.openstreetmap.org/way/1100743216
+Quezon City,Basketball court,no,San Bartolome,14.7041543,121.0439975,https://www.openstreetmap.org/way/1100979451
+Quezon City,Basketball court,no,San Bartolome,14.709706,121.0334544,https://www.openstreetmap.org/way/1104338614
+Quezon City,Basketball court,no,Marilag,14.6275773,121.0678671,https://www.openstreetmap.org/way/1134401143
+Quezon City,Basketball court,no,Ugong Norte,14.5983754,121.0670516,https://www.openstreetmap.org/way/116967746
+Quezon City,Basketball court,no,Ugong Norte,14.5972786,121.0666857,https://www.openstreetmap.org/way/116969144
+Quezon City,Basketball court,no,Ugong Norte,14.5942802,121.0682974,https://www.openstreetmap.org/way/117037257
+Quezon City,Basketball court,no,U.P. Campus,14.6590668,121.0693693,https://www.openstreetmap.org/way/117040963
+Quezon City,Basketball court,no,Saint Ignatius,14.6133132,121.0732058,https://www.openstreetmap.org/way/117071067
+Quezon City,Basketball court,no,U.P. Campus,14.6519734,121.0656378,https://www.openstreetmap.org/way/117164672
+Quezon City,Basketball court,no,Baesa,14.6733498,121.0115809,https://www.openstreetmap.org/way/129814606
+Quezon City,Basketball court,no,Kaligayahan,14.7278483,121.0406835,https://www.openstreetmap.org/way/1304613242
+Quezon City,Basketball court,no,Pinyahan,14.6362766,121.0470195,https://www.openstreetmap.org/way/133339746
+Quezon City,Basketball court,no,Marilag,14.6274547,121.068259,https://www.openstreetmap.org/way/1383672868
+Quezon City,Basketball court,no,Batasan Hills,14.6825493,121.0863549,https://www.openstreetmap.org/way/1430821071
+Quezon City,Basketball court,no,Bagong Pag-asa,14.6507719,121.0365518,https://www.openstreetmap.org/way/1435795291
+Quezon City,Basketball court,no,Bagong Silangan,14.7267966,121.1166724,https://www.openstreetmap.org/way/1443457824
+Quezon City,Basketball court,no,San Bartolome,14.7029333,121.0457871,https://www.openstreetmap.org/way/1553616871
+Quezon City,Basketball court,no,Gulod,14.711236,121.0464293,https://www.openstreetmap.org/way/1553617544
+Quezon City,Basketball court,no,Pasong Putik Proper,14.7379354,121.0568292,https://www.openstreetmap.org/way/156577595
+Quezon City,Basketball court,no,Matandang Balara,14.6727385,121.0894577,https://www.openstreetmap.org/way/165710048
+Quezon City,Basketball court,no,West Triangle,14.6470605,121.0337293,https://www.openstreetmap.org/way/174870342
+Quezon City,Basketball court,no,Pasong Tamo,14.684894,121.0620756,https://www.openstreetmap.org/way/175010541
+Quezon City,Basketball court,no,Loyola Heights,14.6305482,121.0755592,https://www.openstreetmap.org/way/197152380
+Quezon City,Basketball court,no,Sauyo,14.6935853,121.0467523,https://www.openstreetmap.org/way/233460209
+Quezon City,Basketball court,no,Pansol,14.6558494,121.0827719,https://www.openstreetmap.org/way/258078185
+Quezon City,Basketball court,no,Pansol,14.6619285,121.0777521,https://www.openstreetmap.org/way/258079526
+Quezon City,Basketball court,no,Immaculate Concepcion,14.6218146,121.0411483,https://www.openstreetmap.org/way/263463539
+Quezon City,Basketball court,no,Batasan Hills,14.6748713,121.103775,https://www.openstreetmap.org/way/276928632
+Quezon City,Basketball court,no,Payatas,14.7134545,121.0944279,https://www.openstreetmap.org/way/281240255
+Quezon City,Basketball court,no,Sauyo,14.6969241,121.057213,https://www.openstreetmap.org/way/318332119
+Quezon City,Basketball court,no,Camp Aguinaldo,14.6073347,121.0676611,https://www.openstreetmap.org/way/319520766
+Quezon City,Basketball court,no,Sangandaan,14.6763804,121.0218136,https://www.openstreetmap.org/way/333370501
+Quezon City,Basketball court,no,Bagumbayan,14.6072415,121.0763074,https://www.openstreetmap.org/way/374477522
+Quezon City,Basketball court,no,Culiat,14.6684957,121.0633812,https://www.openstreetmap.org/way/406222359
+Quezon City,Basketball court,no,Baesa,14.6618306,121.014018,https://www.openstreetmap.org/way/419819390
+Quezon City,Basketball court,no,Kaligayahan,14.73891,121.0436031,https://www.openstreetmap.org/way/44668375
+Quezon City,Basketball court,no,Talayan,14.6347069,121.0134067,https://www.openstreetmap.org/way/469686760
+Quezon City,Basketball court,no,Baesa,14.6659498,121.0126995,https://www.openstreetmap.org/way/480770407
+Quezon City,Basketball court,no,Pasong Tamo,14.6748938,121.0540991,https://www.openstreetmap.org/way/485445127
+Quezon City,Basketball court,no,Culiat,14.6675783,121.0474449,https://www.openstreetmap.org/way/501731731
+Quezon City,Basketball court,no,Batasan Hills,14.6952164,121.0953535,https://www.openstreetmap.org/way/514828373
+Quezon City,Basketball court,no,Tatalon,14.6222698,121.0179488,https://www.openstreetmap.org/way/523840096
+Quezon City,Basketball court,no,Bagong Pag-asa,14.6585275,121.032334,https://www.openstreetmap.org/way/524507044
+Quezon City,Basketball court,no,Kaligayahan,14.7336291,121.0465182,https://www.openstreetmap.org/way/526510127
+Quezon City,Basketball court,no,Kaligayahan,14.7402653,121.0523996,https://www.openstreetmap.org/way/532971571
+Quezon City,Basketball court,no,Kaligayahan,14.7388964,121.0529427,https://www.openstreetmap.org/way/533079832
+Quezon City,Basketball court,no,Pasong Putik Proper,14.7412864,121.055064,https://www.openstreetmap.org/way/536084066
+Quezon City,Basketball court,no,Fairview,14.7093591,121.0720216,https://www.openstreetmap.org/way/550128901
+Quezon City,Basketball court,no,Camp Aguinaldo,14.60185,121.0618539,https://www.openstreetmap.org/way/550873724
+Quezon City,Basketball court,no,Camp Aguinaldo,14.6096668,121.0660253,https://www.openstreetmap.org/way/551370929
+Quezon City,Basketball court,no,Loyola Heights,14.6329337,121.0723745,https://www.openstreetmap.org/way/551556424
+Quezon City,Basketball court,no,Central,14.6469939,121.0449101,https://www.openstreetmap.org/way/551640307
+Quezon City,Basketball court,no,Pasong Tamo,14.6823273,121.0631787,https://www.openstreetmap.org/way/551654171
+Quezon City,Basketball court,no,Greater Lagro,14.7275197,121.0706488,https://www.openstreetmap.org/way/551675182
+Quezon City,Basketball court,no,San Bartolome,14.7083992,121.0189183,https://www.openstreetmap.org/way/553774788
+Quezon City,Basketball court,no,San Bartolome,14.7034204,121.0210303,https://www.openstreetmap.org/way/553793606
+Quezon City,Basketball court,no,Paligsahan,14.6302745,121.0225573,https://www.openstreetmap.org/way/557974373
+Quezon City,Basketball court,no,Kristong Hari,14.6259293,121.0290552,https://www.openstreetmap.org/way/557992059
+Quezon City,Basketball court,no,Roxas,14.6265716,121.0235288,https://www.openstreetmap.org/way/557992072
+Quezon City,Basketball court,no,Fairview,14.7024937,121.072249,https://www.openstreetmap.org/way/558278414
+Quezon City,Basketball court,no,Bagong Lipunan Ng Crame,14.610747,121.0479245,https://www.openstreetmap.org/way/558930347
+Quezon City,Basketball court,no,Camp Aguinaldo,14.6064224,121.0676371,https://www.openstreetmap.org/way/558949102
+Quezon City,Basketball court,no,Tatalon,14.6238127,121.0130468,https://www.openstreetmap.org/way/558956809
+Quezon City,Basketball court,no,Pinyahan,14.6383217,121.0455374,https://www.openstreetmap.org/way/560350239
+Quezon City,Basketball court,no,Santo Cristo,14.6594927,121.0305437,https://www.openstreetmap.org/way/560607764
+Quezon City,Basketball court,no,Camp Aguinaldo,14.605975,121.0632754,https://www.openstreetmap.org/way/566978151
+Quezon City,Basketball court,no,U.P. Campus,14.6466098,121.0719659,https://www.openstreetmap.org/way/567893635
+Quezon City,Basketball court,no,Sauyo,14.694189,121.0524618,https://www.openstreetmap.org/way/569391799
+Quezon City,Basketball court,no,Sauyo,14.6933385,121.0456105,https://www.openstreetmap.org/way/569395419
+Quezon City,Basketball court,no,Sauyo,14.7028982,121.0543031,https://www.openstreetmap.org/way/569691047
+Quezon City,Basketball court,no,Sauyo,14.7032604,121.0538763,https://www.openstreetmap.org/way/569989289
+Quezon City,Basketball court,no,San Agustin,14.7314162,121.0301434,https://www.openstreetmap.org/way/576513550
+Quezon City,Basketball court,no,"Sapphire Street, Tandang Sora",14.6874518,121.045196,https://www.openstreetmap.org/way/584342966
+Quezon City,Basketball court,no,Pasong Tamo,14.6743854,121.0673317,https://www.openstreetmap.org/way/584544342
+Quezon City,Basketball court,no,Culiat,14.6660226,121.0436378,https://www.openstreetmap.org/way/585144817
+Quezon City,Basketball court,no,Greater Lagro,14.7342473,121.0662138,https://www.openstreetmap.org/way/589061677
+Quezon City,Basketball court,no,San Agustin,14.726491,121.0366202,https://www.openstreetmap.org/way/589944919
+Quezon City,Basketball court,no,Kaligayahan,14.735568,121.0412089,https://www.openstreetmap.org/way/589962635
+Quezon City,Basketball court,no,Tandang Sora,14.6813539,121.030753,https://www.openstreetmap.org/way/590913218
+Quezon City,Basketball court,no,Tandang Sora,14.6807347,121.0327793,https://www.openstreetmap.org/way/590914789
+Quezon City,Basketball court,no,San Bartolome,14.7131526,121.0237124,https://www.openstreetmap.org/way/591482675
+Quezon City,Basketball court,no,San Bartolome,14.7146662,121.0240649,https://www.openstreetmap.org/way/591482686
+Quezon City,Basketball court,no,Gulod,14.7097766,121.0348615,https://www.openstreetmap.org/way/591633333
+Quezon City,Basketball court,no,Gulod,14.7132858,121.0345885,https://www.openstreetmap.org/way/591640562
+Quezon City,Basketball court,no,Santa Monica,14.7178125,121.045277,https://www.openstreetmap.org/way/591838659
+Quezon City,Basketball court,no,Santa Monica,14.7110408,121.0471668,https://www.openstreetmap.org/way/591878606
+Quezon City,Basketball court,no,Commonwealth,14.6998041,121.0825054,https://www.openstreetmap.org/way/592125801
+Quezon City,Basketball court,no,Commonwealth,14.7031209,121.0749998,https://www.openstreetmap.org/way/592141486
+Quezon City,Basketball court,no,Commonwealth,14.6971137,121.074875,https://www.openstreetmap.org/way/592141494
+Quezon City,Basketball court,no,Commonwealth,14.6957887,121.0823715,https://www.openstreetmap.org/way/592141496
+Quezon City,Basketball court,no,Fairview,14.6985948,121.061128,https://www.openstreetmap.org/way/592331601
+Quezon City,Basketball court,no,Commonwealth,14.706801,121.0876487,https://www.openstreetmap.org/way/592388751
+Quezon City,Basketball court,no,Commonwealth,14.7061523,121.0923945,https://www.openstreetmap.org/way/592439355
+Quezon City,Basketball court,no,Bagong Silangan,14.7076552,121.1067497,https://www.openstreetmap.org/way/593473998
+Quezon City,Basketball court,no,Commonwealth,14.7054998,121.0912001,https://www.openstreetmap.org/way/594765119
+Quezon City,Basketball court,no,Payatas,14.7116142,121.0948095,https://www.openstreetmap.org/way/595263828
+Quezon City,Basketball court,no,Payatas,14.6997566,121.0915821,https://www.openstreetmap.org/way/596178891
+Quezon City,Basketball court,no,Fairview,14.7030789,121.0739397,https://www.openstreetmap.org/way/602610679
+Quezon City,Basketball court,no,U.P. Campus,14.6610744,121.0593225,https://www.openstreetmap.org/way/608182115
+Quezon City,Basketball court,no,Greater Lagro,14.7332834,121.0596525,https://www.openstreetmap.org/way/610043911
+Quezon City,Basketball court,no,Bagumbayan,14.60192,121.0894509,https://www.openstreetmap.org/way/649826736
+Quezon City,Basketball court,no,Tandang Sora,14.6878022,121.0526073,https://www.openstreetmap.org/way/654275278
+Quezon City,Basketball court,no,Pasong Tamo,14.6775661,121.0470121,https://www.openstreetmap.org/way/654287928
+Quezon City,Basketball court,no,Nagkaisang Nayon,14.7139961,121.0202713,https://www.openstreetmap.org/way/675354690
+Quezon City,Basketball court,no,Commonwealth,14.7060153,121.0832493,https://www.openstreetmap.org/way/794305414
+Quezon City,Basketball court,no,Matandang Balara,14.6739032,121.0815685,https://www.openstreetmap.org/way/794428602
+Quezon City,Basketball court,no,Commonwealth,14.7095451,121.0879627,https://www.openstreetmap.org/way/794646340
+Quezon City,Basketball court,no,Kaligayahan,14.7414688,121.0496445,https://www.openstreetmap.org/way/795132767
+Quezon City,Basketball court,no,Phil-Am,14.649566,121.0308129,https://www.openstreetmap.org/way/795530997
+Quezon City,Basketball court,no,Holy Spirit,14.675956,121.0790703,https://www.openstreetmap.org/way/795839726
+Quezon City,Basketball court,no,Kalusugan,14.6245102,121.0210786,https://www.openstreetmap.org/way/795844908
+Quezon City,Basketball court,no,Apolonio Samson,14.6478779,121.007141,https://www.openstreetmap.org/way/795866991
+Quezon City,Basketball court,no,"Accountant, Sauyo",14.7040938,121.0568825,https://www.openstreetmap.org/way/796878580
+Quezon City,Basketball court,no,Holy Spirit,14.6789598,121.0694323,https://www.openstreetmap.org/way/797770395
+Quezon City,Basketball court,no,Pansol,14.6582001,121.0818684,https://www.openstreetmap.org/way/810355611
+Quezon City,Basketball court,no,Bahay Toro,14.6705615,121.0423005,https://www.openstreetmap.org/way/810692724
+Quezon City,Basketball court,no,Tandang Sora,14.6810191,121.0389274,https://www.openstreetmap.org/way/810907018
+Quezon City,Basketball court,no,Santa Monica,14.7237983,121.0437855,https://www.openstreetmap.org/way/845216551
+Quezon City,Basketball court,no,Del Monte,14.6428776,121.018365,https://www.openstreetmap.org/way/887541865
+Quezon City,Basketball court,no,Socorro,14.6204143,121.0576244,https://www.openstreetmap.org/way/931610604
+Quezon City,Basketball court,no,Sauyo,14.693219,121.041943,https://www.openstreetmap.org/way/932293813
+Quezon City,Basketball court,no,Project 6,14.6515616,121.0398234,https://www.openstreetmap.org/way/96950274
+Quezon City,Basketball court,no,Sacred Heart,14.630101,121.0372561,https://www.openstreetmap.org/way/97810873
+Quezon City,Basketball court,no,Paligsahan,14.6318736,121.0190279,https://www.openstreetmap.org/way/987560991
+Quezon City,Bernardo Basketball Court,yes,Kamuning,14.6293739,121.0454871,https://www.openstreetmap.org/way/116518175
+Quezon City,Brittany Neopolitan Basketball Court,yes,"Neopolitan Avenue, Pasong Putik Proper",14.7260207,121.0553927,https://www.openstreetmap.org/way/132890239
+Quezon City,Casa Milan Basketball Court,no,Greater Lagro,14.7215799,121.057484,https://www.openstreetmap.org/node/4821778725
+Quezon City,College of Science Basketball Court,no,U.P. Campus,14.649164,121.0722426,https://www.openstreetmap.org/way/179942589
+Quezon City,Covered court,yes,Pasong Putik Proper,14.7295356,121.0552899,https://www.openstreetmap.org/way/129819407
+Quezon City,Covered court,yes,Balong Bato,14.6648741,121.0022135,https://www.openstreetmap.org/way/243603412
+Quezon City,Covered court,yes,Kaligayahan,14.7373307,121.0516062,https://www.openstreetmap.org/way/282069345
+Quezon City,Covered court,yes,San Bartolome,14.7053557,121.0307911,https://www.openstreetmap.org/way/553767030
+Quezon City,Covered court,yes,Pasong Tamo,14.6791423,121.0590964,https://www.openstreetmap.org/way/563013716
+Quezon City,Covered court,yes,Gulod,14.712631,121.0384338,https://www.openstreetmap.org/way/591643583
+Quezon City,Covered court,yes,Kaligayahan,14.7352666,121.0467051,https://www.openstreetmap.org/way/591999050
+Quezon City,Covered court,yes,Tandang Sora,14.6813553,121.0357455,https://www.openstreetmap.org/way/680863801
+Quezon City,Covered court,yes,Fairview,14.7000446,121.0633505,https://www.openstreetmap.org/way/796871934
+Quezon City,De Ropa Basketball Court,yes,"M. de Ropa Street, Bahay Toro",14.6691684,121.0219711,https://www.openstreetmap.org/way/431977790
+Quezon City,Don Enrique Heights Covered Basket Ball Court,no,Holy Spirit,14.6840618,121.0816106,https://www.openstreetmap.org/node/7001382555
+Quezon City,Dona Petrona Basketball Court,yes,Pasong Tamo,14.6911459,121.0661721,https://www.openstreetmap.org/way/606950772
+Quezon City,Filheights Basketball Court,yes,Bagong Silangan,14.7017249,121.1062456,https://www.openstreetmap.org/way/280172022
+Quezon City,GYC Court,no,"Madre Silva Street, Roxas",14.6264181,121.0207038,https://www.openstreetmap.org/way/108536661
+Quezon City,Gold Basketball Court,no,Commonwealth,14.6977419,121.0814674,https://www.openstreetmap.org/way/592125816
+Quezon City,Hillcrest Townhomes Basketball Court,no,Kaligayahan,14.74047,121.0393918,https://www.openstreetmap.org/way/766787806
+Quezon City,Hilltop,yes,Greater Lagro,14.7340619,121.0706916,https://www.openstreetmap.org/way/560069446
+Quezon City,KD Court,yes,Kamuning,14.6276025,121.0414457,https://www.openstreetmap.org/way/263295748
+Quezon City,Magnolia Place Basketball Court,no,Talipapa,14.6819619,121.0237336,https://www.openstreetmap.org/way/102249782
+Quezon City,Marcos Compound Basketball Court,no,Pasong Tamo,14.6840477,121.0578297,https://www.openstreetmap.org/way/1130631977
+Quezon City,Mater Carmeli School Basketball Court,no,Pasong Putik Proper,14.7391284,121.0724364,https://www.openstreetmap.org/way/354463354
+Quezon City,NCE I Basketball Court,no,Batasan Hills,14.6813737,121.0862657,https://www.openstreetmap.org/way/129765603
+Quezon City,Open Court,no,Greater Lagro,14.7270584,121.0603258,https://www.openstreetmap.org/way/845025697
+Quezon City,Paltok Basketball Court,no,Pansol,14.6498184,121.0768845,https://www.openstreetmap.org/way/250485420
+Quezon City,Pook Ricarte Open Air Basketball Court,no,U.P. Campus,14.6579368,121.0739686,https://www.openstreetmap.org/way/615743521
+Quezon City,Redarrow Basketball Court,no,Sauyo,14.6984975,121.0555675,https://www.openstreetmap.org/node/11768998674
+Quezon City,SGS Stadium,yes,Santo Domingo,14.6333565,121.0086041,https://www.openstreetmap.org/way/1193296515
+Quezon City,SSS Basketball Court,no,North Fairview,14.7051004,121.0619672,https://www.openstreetmap.org/way/797212235
+Quezon City,Serra Monte Basketball Court,no,Batasan Hills,14.688192,121.10959,https://www.openstreetmap.org/way/601882887
+Quezon City,Spring Country Clubhouse Basketball Court,no,Bagong Silangan,14.7094069,121.1099734,https://www.openstreetmap.org/way/276684742
+Quezon City,Sugartowne Basketball Court,no,Batasan Hills,14.6928152,121.0995735,https://www.openstreetmap.org/way/280413912
+Quezon City,Villa Hermano 4 Basketball Court,no,Santa Lucia,14.702578,121.0481559,https://www.openstreetmap.org/node/10074432333
+Quezon City,Village A Basketball Court,no,"Plaza Hernandez Street, U.P. Campus",14.6485974,121.0637488,https://www.openstreetmap.org/way/798248823
+Quezon City,Village B Basketball Court,yes,U.P. Campus,14.6509201,121.0635603,https://www.openstreetmap.org/way/288592450
+Quezon City,Whole Court,no,Batasan Hills,14.6878231,121.0925205,https://www.openstreetmap.org/way/238820482
+San Juan City,Basketball court,no,Kabayanan,14.5980284,121.0299352,https://www.openstreetmap.org/node/1637353087
+San Juan City,Basketball court,no,Kabayanan,14.5977211,121.0304986,https://www.openstreetmap.org/way/150867940
+San Juan City,Basketball court,no,Batis,14.6004445,121.0246006,https://www.openstreetmap.org/way/1537629693
+San Juan City,Basketball court,no,Greenhills,14.6040072,121.0433575,https://www.openstreetmap.org/way/357570103
+San Juan City,Basketball court,no,Addition Hills,14.594347,121.0404242,https://www.openstreetmap.org/way/457657162
+San Juan City,Basketball court,no,Corazon de Jesus,14.6082665,121.0289503,https://www.openstreetmap.org/way/457770020
+San Juan City,Basketball court,no,Tibagan,14.6027013,121.0297284,https://www.openstreetmap.org/way/496625306
+San Juan City,Basketball court,no,West Crame,14.6086181,121.0491368,https://www.openstreetmap.org/way/500097068
+San Juan City,Basketball court,no,Pasadeña,14.6063332,121.0355985,https://www.openstreetmap.org/way/550766281
+San Juan City,Basketball court,no,Greenhills,14.6034766,121.0475759,https://www.openstreetmap.org/way/566744677
+San Juan City,Basketball court,no,Santa Lucia,14.5992644,121.0362191,https://www.openstreetmap.org/way/635514067
+San Juan City,Basketball court,no,San Perfecto,14.6031385,121.0250559,https://www.openstreetmap.org/way/676482061
+San Juan City,RK Vegan Basketball Court,yes,Batis,14.6022289,121.0249079,https://www.openstreetmap.org/way/691051101
+Taguig City,Aranai Village Basketball Court,no,Ususan,14.5377532,121.0579053,https://www.openstreetmap.org/way/1476466173
+Taguig City,Basketball court,no,Central Bicutan,14.4929944,121.056525,https://www.openstreetmap.org/node/10272765241
+Taguig City,Basketball court,no,Calzada,14.528739,121.086074,https://www.openstreetmap.org/node/6166580744
+Taguig City,Basketball court,no,Santa Ana,14.524599,121.076603,https://www.openstreetmap.org/node/6166580746
+Taguig City,Basketball court,no,Tanyag,14.4741454,121.0505503,https://www.openstreetmap.org/node/6335055379
+Taguig City,Basketball court,no,Tanyag,14.4799103,121.0469057,https://www.openstreetmap.org/node/6335055896
+Taguig City,Basketball court,no,Tanyag,14.4793729,121.0486077,https://www.openstreetmap.org/node/6335055929
+Taguig City,Basketball court,no,Bagumbayan,14.4735638,121.0592383,https://www.openstreetmap.org/node/6337144476
+Taguig City,Basketball court,no,Bagumbayan,14.4797159,121.0576747,https://www.openstreetmap.org/node/6337145226
+Taguig City,Basketball court,no,North Daang Hari,14.4849581,121.0466291,https://www.openstreetmap.org/node/6346732988
+Taguig City,Basketball court,no,South Daang Hari,14.4700145,121.049995,https://www.openstreetmap.org/node/6349150217
+Taguig City,Basketball court,no,South Daang Hari,14.4688472,121.0504607,https://www.openstreetmap.org/node/6349150225
+Taguig City,Basketball court,no,South Daang Hari,14.4688122,121.0491903,https://www.openstreetmap.org/node/6349150230
+Taguig City,Basketball court,no,Hagonoy,14.5109533,121.0661539,https://www.openstreetmap.org/node/6395481487
+Taguig City,Basketball court,no,Hagonoy,14.5101485,121.0667493,https://www.openstreetmap.org/node/6395481489
+Taguig City,Basketball court,no,San Miguel,14.5176785,121.0749576,https://www.openstreetmap.org/node/6420281806
+Taguig City,Basketball court,no,Palingon,14.530735,121.0903661,https://www.openstreetmap.org/node/6422676314
+Taguig City,Basketball court,no,North Signal Village,14.5175026,121.0559039,https://www.openstreetmap.org/node/6425879580
+Taguig City,Basketball court,no,North Signal Village,14.5136028,121.0551905,https://www.openstreetmap.org/node/6425879787
+Taguig City,Basketball court,no,Western Bicutan,14.5159035,121.0446933,https://www.openstreetmap.org/node/6428701588
+Taguig City,Basketball court,no,Western Bicutan,14.5142964,121.0400493,https://www.openstreetmap.org/node/6428701643
+Taguig City,Basketball court,no,Western Bicutan,14.5128928,121.0386959,https://www.openstreetmap.org/node/6428701649
+Taguig City,Basketball court,no,Western Bicutan,14.5084321,121.036864,https://www.openstreetmap.org/node/6428701662
+Taguig City,Basketball court,no,Napindan,14.5365961,121.0919183,https://www.openstreetmap.org/node/6447272021
+Taguig City,Basketball court,no,Katuparan,14.5144013,121.0630101,https://www.openstreetmap.org/node/6448950028
+Taguig City,Basketball court,no,Pinagsama,14.5273131,121.053497,https://www.openstreetmap.org/node/6449466069
+Taguig City,Basketball court,no,Pinagsama,14.528447,121.0516655,https://www.openstreetmap.org/node/6449466076
+Taguig City,Basketball court,no,Ususan,14.5324365,121.0702298,https://www.openstreetmap.org/node/9843438166
+Taguig City,Basketball court,no,Pinagsama,14.5277498,121.0520789,https://www.openstreetmap.org/way/101476018
+Taguig City,Basketball court,no,Wawa,14.5228149,121.0699532,https://www.openstreetmap.org/way/1079677280
+Taguig City,Basketball court,no,Ususan,14.536727,121.0705393,https://www.openstreetmap.org/way/112328389
+Taguig City,Basketball court,no,Tuktukan,14.5307779,121.0710294,https://www.openstreetmap.org/way/1173860239
+Taguig City,Basketball court,no,Pinagsama,14.5297316,121.0486649,https://www.openstreetmap.org/way/118699453
+Taguig City,Basketball court,no,Western Bicutan,14.5270455,121.0298532,https://www.openstreetmap.org/way/128600049
+Taguig City,Basketball court,no,Western Bicutan,14.5274501,121.0330927,https://www.openstreetmap.org/way/128600060
+Taguig City,Basketball court,no,Fort Bonifacio,14.5360062,121.0370011,https://www.openstreetmap.org/way/128616392
+Taguig City,Basketball court,no,Western Bicutan,14.5342439,121.038179,https://www.openstreetmap.org/way/128969966
+Taguig City,Basketball court,no,Tanyag,14.4733027,121.0485245,https://www.openstreetmap.org/way/1472020456
+Taguig City,Basketball court,no,West Rembo,14.5628386,121.0572018,https://www.openstreetmap.org/way/1476340575
+Taguig City,Basketball court,no,Pinagsama,14.5305121,121.0557694,https://www.openstreetmap.org/way/1477817858
+Taguig City,Basketball court,no,Ususan,14.5294272,121.0582476,https://www.openstreetmap.org/way/1524502681
+Taguig City,Basketball court,no,Pembo,14.5468097,121.0599376,https://www.openstreetmap.org/way/284847127
+Taguig City,Basketball court,no,Calzada,14.5317721,121.0791998,https://www.openstreetmap.org/way/286222181
+Taguig City,Basketball court,no,North Signal Village,14.5245111,121.0595667,https://www.openstreetmap.org/way/287416524
+Taguig City,Basketball court,no,Ususan,14.5257899,121.0618371,https://www.openstreetmap.org/way/289044296
+Taguig City,Basketball court,no,West Rembo,14.5629519,121.0593682,https://www.openstreetmap.org/way/290717968
+Taguig City,Basketball court,no,Post Proper Northside,14.564146,121.0550541,https://www.openstreetmap.org/way/339299083
+Taguig City,Basketball court,no,Post Proper Northside,14.5529848,121.0560161,https://www.openstreetmap.org/way/340064066
+Taguig City,Basketball court,no,Ususan,14.5358988,121.0716643,https://www.openstreetmap.org/way/437523624
+Taguig City,Basketball court,no,Pinagsama,14.529509,121.0495772,https://www.openstreetmap.org/way/437701773
+Taguig City,Basketball court,no,Lower Bicutan,14.4848736,121.0526726,https://www.openstreetmap.org/way/442707980
+Taguig City,Basketball court,no,Pembo,14.5492784,121.0594376,https://www.openstreetmap.org/way/445644889
+Taguig City,Basketball court,no,Fort Bonifacio,14.5348987,121.0368828,https://www.openstreetmap.org/way/455608849
+Taguig City,Basketball court,no,Pembo,14.5429997,121.0559416,https://www.openstreetmap.org/way/456281766
+Taguig City,Basketball court,no,Tuktukan,14.5313336,121.0741129,https://www.openstreetmap.org/way/511615247
+Taguig City,Basketball court,no,San Miguel,14.5193782,121.067469,https://www.openstreetmap.org/way/555022201
+Taguig City,Basketball court,no,Bambang,14.521173,121.0672434,https://www.openstreetmap.org/way/555022210
+Taguig City,Basketball court,no,Ususan,14.5368983,121.071804,https://www.openstreetmap.org/way/555455473
+Taguig City,Basketball court,no,Wawa,14.516273,121.0780987,https://www.openstreetmap.org/way/556147939
+Taguig City,Basketball court,no,Cembo,14.5639326,121.0501447,https://www.openstreetmap.org/way/565126306
+Taguig City,Basketball court,no,Western Bicutan,14.5275145,121.0394574,https://www.openstreetmap.org/way/570522109
+Taguig City,Basketball court,no,Western Bicutan,14.5086689,121.0435777,https://www.openstreetmap.org/way/597905300
+Taguig City,Basketball court,no,Ususan,14.5269199,121.0582626,https://www.openstreetmap.org/way/693127342
+Taguig City,Basketball court,no,Western Bicutan,14.5295134,121.0337373,https://www.openstreetmap.org/way/693158522
+Taguig City,Basketball court,no,Ususan,14.5262531,121.0641967,https://www.openstreetmap.org/way/71376395
+Taguig City,Basketball court,no,Fort Bonifacio,14.5268432,121.0269324,https://www.openstreetmap.org/way/740528991
+Taguig City,Basketball court,no,Fort Bonifacio,14.52791,121.0281404,https://www.openstreetmap.org/way/741963852
+Taguig City,Basketball court,no,Fort Bonifacio,14.5377797,121.0411495,https://www.openstreetmap.org/way/741976399
+Taguig City,Basketball court,no,Fort Bonifacio,14.5406029,121.0438454,https://www.openstreetmap.org/way/743748250
+Taguig City,Basketball court,no,Hagonoy,14.5122297,121.0809962,https://www.openstreetmap.org/way/760035772
+Taguig City,Basketball court,no,Comembo,14.5487141,121.063003,https://www.openstreetmap.org/way/770797809
+Taguig City,Basketball court,no,Western Bicutan,14.5086404,121.0373289,https://www.openstreetmap.org/way/860092316
+Taguig City,Basketball court,no,San Miguel,14.5153856,121.0703604,https://www.openstreetmap.org/way/910371818
+Taguig City,Basketball court,no,Bambang,14.5218124,121.0628406,https://www.openstreetmap.org/way/910371837
+Taguig City,Basketball court,no,San Miguel,14.5207216,121.0652247,https://www.openstreetmap.org/way/910371842
+Taguig City,Basketball court,no,Ususan,14.5281171,121.0636634,https://www.openstreetmap.org/way/96951817
+Taguig City,Basketball court,no,Lower Bicutan,14.4866302,121.0558292,https://www.openstreetmap.org/way/986129303
+Taguig City,Covered court,yes,South Signal Village,14.5012288,121.0545305,https://www.openstreetmap.org/way/286838297
+Taguig City,Covered court,yes,Pinagsama,14.525891,121.0456546,https://www.openstreetmap.org/way/286857050
+Taguig City,Covered court,yes,Pinagsama,14.5236322,121.0573877,https://www.openstreetmap.org/way/653871978
+Taguig City,Covered court,yes,Calzada,14.5336386,121.0745977,https://www.openstreetmap.org/way/747727976
+Taguig City,Covered court,yes,Napindan,14.5370263,121.090509,https://www.openstreetmap.org/way/844893698
+Taguig City,Dimson Compound Basketball Court,no,Tanyag,14.4769819,121.049821,https://www.openstreetmap.org/way/888602397
+Taguig City,Gate 1 Open Basketball Court,no,Post Proper Northside,14.5626301,121.0548111,https://www.openstreetmap.org/way/1284646227
+Taguig City,ISG Central Basketball Court,no,Pinagsama,14.5258852,121.053741,https://www.openstreetmap.org/way/101476017
+Taguig City,ISU Village Basketball Court,no,Pinagsama,14.5279373,121.0540616,https://www.openstreetmap.org/way/101476014
+Taguig City,K-9 Extension Open Court,no,Lower Bicutan,14.4871406,121.0523561,https://www.openstreetmap.org/node/12458975765
+Taguig City,Looban,no,Bambang,14.5254801,121.0715985,https://www.openstreetmap.org/way/376627787
+Taguig City,Maya Basketball Court,no,Rizal,14.5327628,121.0608658,https://www.openstreetmap.org/way/1241830446
+Taguig City,Minipark Basketball Court,no,Post Proper Southside,14.5432815,121.0528132,https://www.openstreetmap.org/way/1441611154
+Taguig City,Minipark Lower Basketball Court,no,Post Proper Southside,14.5443237,121.0525849,https://www.openstreetmap.org/way/1476336380
+Taguig City,Multipurpose Court,no,Tanyag,14.4749666,121.0507136,https://www.openstreetmap.org/node/6335055371
+Taguig City,Palar Basketball Court,no,Pinagsama,14.5337795,121.0566233,https://www.openstreetmap.org/way/770825236
+Taguig City,Palingon Basketball Court,no,Palingon,14.5359648,121.0797093,https://www.openstreetmap.org/way/434584731
+Taguig City,Panam Basketball Court,no,Pinagsama,14.5237037,121.0527436,https://www.openstreetmap.org/way/1477817856
+Taguig City,South Cembo Sports Complex,no,South Cembo,14.5593102,121.0494694,https://www.openstreetmap.org/node/3604187431
+Taguig City,TUP-T Quadrangle,no,Western Bicutan,14.5093446,121.0354175,https://www.openstreetmap.org/way/128601192
+Taguig City,Upper Plaza Basketball Court,no,West Rembo,14.5582581,121.0631279,https://www.openstreetmap.org/way/1477029629
+Valenzuela City,Basketball court,no,Malinta,14.6937387,120.9674505,https://www.openstreetmap.org/way/1089701955
+Valenzuela City,Basketball court,no,Bignay,14.7457355,120.9947122,https://www.openstreetmap.org/way/1111957944
+Valenzuela City,Basketball court,no,Parada,14.6991084,120.9958565,https://www.openstreetmap.org/way/119128998
+Valenzuela City,Basketball court,no,Bignay,14.7457594,121.000874,https://www.openstreetmap.org/way/1236241510
+Valenzuela City,Basketball court,no,Lingunan,14.7190256,120.9770229,https://www.openstreetmap.org/way/131873689
+Valenzuela City,Basketball court,no,Parada,14.6979551,120.9901798,https://www.openstreetmap.org/way/1391544677
+Valenzuela City,Basketball court,no,Marulas,14.6785573,120.9748958,https://www.openstreetmap.org/way/175024299
+Valenzuela City,Basketball court,no,Marulas,14.6803851,120.9779052,https://www.openstreetmap.org/way/283106059
+Valenzuela City,Basketball court,no,Gen. T. de Leon,14.6873689,120.9897572,https://www.openstreetmap.org/way/354776972
+Valenzuela City,Basketball court,no,Karuhatan,14.6903045,120.9816501,https://www.openstreetmap.org/way/514067147
+Valenzuela City,Basketball court,no,Karuhatan,14.6878057,120.9808515,https://www.openstreetmap.org/way/52052873
+Valenzuela City,Basketball court,no,Canumay West,14.7092905,120.9862903,https://www.openstreetmap.org/way/553033769
+Valenzuela City,Basketball court,no,Paso de Blas,14.703566,120.9886789,https://www.openstreetmap.org/way/553095941
+Valenzuela City,Basketball court,no,Marulas,14.6703849,120.9854877,https://www.openstreetmap.org/way/553290575
+Valenzuela City,Basketball court,no,Marulas,14.6741534,120.9795788,https://www.openstreetmap.org/way/553301852
+Valenzuela City,Basketball court,no,Malinta,14.6888725,120.9659837,https://www.openstreetmap.org/way/554808524
+Valenzuela City,Basketball court,no,Marulas,14.6724823,120.9867852,https://www.openstreetmap.org/way/555451107
+Valenzuela City,Basketball court,no,Rincon,14.6959124,120.9608609,https://www.openstreetmap.org/way/556157115
+Valenzuela City,Basketball court,no,Malanday,14.719684,120.9535433,https://www.openstreetmap.org/way/585574778
+Valenzuela City,Basketball court,no,Mapulang Lupa,14.7034613,121.0053734,https://www.openstreetmap.org/way/803539468
+Valenzuela City,Basketball court,no,Paso de Blas,14.7022144,120.9955913,https://www.openstreetmap.org/way/82869500
+Valenzuela City,Basketball court,no,Bignay,14.7419808,120.9963131,https://www.openstreetmap.org/way/943408822
+Valenzuela City,Basketball court,no,Bignay,14.7421068,120.9976352,https://www.openstreetmap.org/way/943408823
+Valenzuela City,Bonifacio Court,no,Paso de Blas,14.7134821,120.9968236,https://www.openstreetmap.org/way/1463646652
+Valenzuela City,Covered court,yes,Bignay,14.7489422,120.9990106,https://www.openstreetmap.org/way/1350695707
+Valenzuela City,Covered court,yes,Gen. T. de Leon,14.6851276,120.9920585,https://www.openstreetmap.org/way/432063152
+Valenzuela City,Covered court,yes,Bignay,14.7482521,120.9978939,https://www.openstreetmap.org/way/560640073
+Valenzuela City,Covered court,yes,Bignay,14.748378,120.9962584,https://www.openstreetmap.org/way/560640128
+Valenzuela City,Covered court,yes,Bignay,14.7489715,120.9958735,https://www.openstreetmap.org/way/797792837
+Valenzuela City,Covered court,yes,Bagbaguin,14.7136334,121.0008585,https://www.openstreetmap.org/way/810644556
+Valenzuela City,Covered court,yes,Bignay,14.7478549,120.9971762,https://www.openstreetmap.org/way/943412028
+Valenzuela City,D. E. V. Basketball Court,no,Viente Reales,14.7131851,120.9644407,https://www.openstreetmap.org/way/778258298
+Valenzuela City,Fortune 1 Basketball Court,yes,Gen. T. de Leon,14.6884193,120.9862331,https://www.openstreetmap.org/way/574920926
+Valenzuela City,Nuestra Señora Basketball Court,yes,Balangkas,14.7118885,120.9438907,https://www.openstreetmap.org/way/687479640
+Valenzuela City,"PX25+8R6 San Simon, Valenzuela, NCR",no,Dalandanan,14.7007794,120.9595143,https://www.openstreetmap.org/way/353781722
+Valenzuela City,Pag-asa Subdivision Basketball Court,no,Karuhatan,14.6865414,120.9777855,https://www.openstreetmap.org/way/1241004976
+Valenzuela City,Ugong Centro Basketball Court,yes,Ugong,14.6951158,121.0128771,https://www.openstreetmap.org/way/569041068

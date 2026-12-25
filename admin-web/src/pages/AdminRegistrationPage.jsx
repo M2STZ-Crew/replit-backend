@@ -43,10 +43,14 @@ export default function AdminRegistrationPage() {
 
   useEffect(() => {
     let alive = true;
-    if (!token) { setFailed(t('This link is not valid.')); return undefined; }
+    const bad = { title: t('This link is not valid'), text: t('Ask the central hub for a new one.') };
+    if (!token) { setFailed(bad); return undefined; }
     api.adminRegistration(token)
       .then((l) => { if (alive) setLink(l); })
-      .catch((e) => { if (alive) setFailed(e?.message || t('This link is not valid.')); });
+      // Only the server's 404 says the link is bad; no answer says nothing of it.
+      .catch((e) => {
+        if (alive) setFailed(e?.status === 404 ? bad : { title: t('Your link didn’t open'), text: e?.message, again: true });
+      });
     return () => { alive = false; };
   }, [token]);
 
@@ -77,8 +81,10 @@ export default function AdminRegistrationPage() {
   }
   if (failed) {
     return (
-      <Panel title={t('This link is not valid')} sub={failed}>
-        <button type="button" className="lg-submit" onClick={() => navigate('/login')}>{t('Go to sign in')}</button>
+      <Panel title={failed.title} sub={failed.text}>
+        {failed.again
+          ? <button type="button" className="lg-submit" onClick={() => window.location.reload()}>{t('Try again')}</button>
+          : <button type="button" className="lg-submit" onClick={() => navigate('/login')}>{t('Go to sign in')}</button>}
       </Panel>
     );
   }

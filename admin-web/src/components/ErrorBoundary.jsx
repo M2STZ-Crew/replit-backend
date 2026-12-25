@@ -26,7 +26,7 @@ export default class ErrorBoundary extends Component {
       <main className="rpl-crash" role="alert">
         <p className="web-eyebrow">{t('Admin console')}</p>
         <h1 className="web-page-title">{t('This screen stopped working')}</h1>
-        <p className="web-page-description">{t('Reload to try again. If it happens again, send the message below to the team.')}</p>
+        <p className="web-page-description">{t('Reload to try again. If it comes back, send the message below to the team.')}</p>
         <pre className="rpl-crash-message">{String(error?.message || error)}</pre>
         <div className="rpl-crash-actions">
           <button type="button" className="rpl-button rpl-button--primary" onClick={() => window.location.reload()}>{t('Reload')}</button>

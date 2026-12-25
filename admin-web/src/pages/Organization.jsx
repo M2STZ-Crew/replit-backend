@@ -95,7 +95,7 @@ export default function Organization({ onNavigate }) {
     return (
       <div className="rpl-page">
         <PageHeader eyebrow={t('Organization')} title={t('Organization')} />
-        <EmptyState icon="organization" title={t('No organization on this account')}>{t('Your Admin account isn’t attached to an accredited organization, so there is no profile to show. The organizations on the network are under Affiliates.')}</EmptyState>
+        <EmptyState icon="organization" title={t('No organization on this account')}>{t('Your Admin account isn’t attached to an organization. The organizations on the network are under Affiliates.')}</EmptyState>
       </div>
     );
   }
@@ -138,7 +138,7 @@ export default function Organization({ onNavigate }) {
               ]} />
               <div className="rpl-alert rpl-alert--info">
                 <span className="rpl-alert-mark" aria-hidden="true">i</span>
-                <p className="rpl-alert-body">{t('You create Responder accounts under Accounts, and your Coordinators can on the mobile app.')}</p>
+                <p className="rpl-alert-body">{t('You add Responders under Accounts. Your Coordinators can too, in the app.')}</p>
               </div>
               {onNavigate && (
                 <button type="button" className="rpl-button rpl-button--secondary" onClick={() => onNavigate('accounts')}>{t('View accounts')}</button>

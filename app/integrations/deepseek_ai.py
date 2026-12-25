@@ -54,7 +54,7 @@ _SYSTEM_PROMPT = (
     "agency accepted it and how soon, the response timeline through to fire out, and "
     "how many neighbours corroborated it. Second paragraph, when the facts have it: "
     "what was burning, the smoke and the signs the captains recorded, the water used "
-    "and its levels, the backup that arrived, and what was asked for from the scene. "
+    "and whether it worked, the backup that arrived, and what was asked for from the scene. "
     "Then one paragraph for each responding "
     "team that filed a Post-Incident Report, naming the team and the captain who "
     "filed it and giving the time of the incident and the time the fire was out as "

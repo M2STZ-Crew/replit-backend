@@ -18,13 +18,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_current_user, get_database
-from app.api.routes import fire_codes, map_layers
+from app.api.routes import fire_codes
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.map_layer import HydrantResponse
 from app.services import fire_code_notify
 from app.services.fire_code_notify import recipients
 from app.services.staff_copy import fire_code
+from app.services.water_status import HYDRANT_COLS
 
 AREA = uuid4()
 PRESSER = uuid4()
@@ -174,8 +175,8 @@ def test_who_presses_and_what_follows(
 # Hydrants
 # --------------------------------------------------------------------------- #
 def test_a_hydrant_is_verified_by_a_field_check_for_six_months() -> None:
-    assert "interval '6 months'" in map_layers._HYDRANT_COLS
-    assert "as verified" in map_layers._HYDRANT_COLS
+    assert "interval '6 months'" in HYDRANT_COLS
+    assert "as verified" in HYDRANT_COLS
     row = {
         "id": uuid4(), "latitude": 14.5, "longitude": 121.0, "bfp_status": "unknown",
         "effective_status": "unknown", "source": "osm", "is_active": True,

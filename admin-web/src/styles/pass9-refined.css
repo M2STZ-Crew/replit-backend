@@ -514,6 +514,11 @@
 .rpl-map-chip--info.is-on { background: linear-gradient(var(--info-tint), var(--info-tint)), var(--glass-strong); }
 .rpl-map-chip--ok.is-on { background: linear-gradient(var(--ok-tint), var(--ok-tint)), var(--glass-strong); }
 .rpl-map-chip--danger.is-on { background: linear-gradient(var(--live-tint), var(--live-tint)), var(--glass-strong); }
+.rpl-map-chip--facility .rpl-map-chip-dot { background: var(--facility); }
+.rpl-map-chip--facility.is-on {
+  border-color: var(--facility);
+  background: linear-gradient(var(--facility-tint), var(--facility-tint)), var(--glass-strong);
+}
 
 /* The live map's tools (ADM-30 rpl-map-tools): 44 px glass squares, 8 apart;
  * the legend's switch takes the accent edge while the legend shows. */
@@ -1414,7 +1419,7 @@
   line-height: 26px;
   letter-spacing: -0.2px;
 }
-.mm-page .mm-gcard { height: 74px; min-height: 74px; padding: 9px; }
+.mm-page .mm-gcard { min-height: 74px; padding: 9px; }
 .mm-page .mm-glabel { font-weight: 800; }
 .mm-page .mm-gicon { background: none; color: var(--text); }
 .mm-page .mm-entry-title { font-size: 13px; font-weight: 800; line-height: 16px; }

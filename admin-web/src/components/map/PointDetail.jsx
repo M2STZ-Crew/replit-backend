@@ -1,8 +1,8 @@
 import Place from '../Place.jsx';
 import StatusChip from '../ui/StatusChip.jsx';
-import { riskRadius } from './markers.js';
+import { MARKER_KINDS, riskRadius } from './markers.js';
 import { distanceText, fireName, mapsLink, metresBetween } from '../../lib/place.js';
-import { WATER_STATUS, checkedOf, waterStatusOf, when } from '../../lib/water.js';
+import { checkOf, waterStatusOf, when } from '../../lib/water.js';
 import { t } from '../../i18n/i18n.jsx';
 import Mark from '../ui/Mark.jsx';
 
@@ -13,14 +13,11 @@ import Mark from '../ui/Mark.jsx';
  * Admin who manages the map. Map settings opens a place with the same facts
  * since v1.12.50 (PointFacts). */
 
-// The live map's kinds, and the map editor's layer for each.
-export const POINT_KINDS = {
-  hydrant: { get singular() { return t('Hydrant'); }, layer: 'hydrants' },
-  water: { get singular() { return t('Body of water'); }, layer: 'water' },
-  cistern: { get singular() { return t('Cistern'); }, layer: 'cisterns' },
-  shelter: { get singular() { return t('Evacuation site'); }, layer: 'evac' },
-  risk: { get singular() { return t('Risk zone'); }, layer: 'risk' },
+// The live map's kinds of place, and the map editor's layer for each.
+export const EDITOR_LAYER = {
+  hydrant: 'hydrants', water: 'water', cistern: 'cisterns', shelter: 'evac', facility: 'facilities', risk: 'risk',
 };
+const singularOf = (kind, row) => MARKER_KINDS[kind === 'facility' ? row.kind : kind].label;
 
 export const RISK = {
   low: { get label() { return t('Low'); }, tone: 'neutral' },
@@ -50,17 +47,7 @@ export function nearestFire(point, incidents) {
 function titleOf(kind, row) {
   if (kind === 'hydrant') return row.code || row.address || t('Hydrant');
   if (kind === 'risk') return row.name || t('Risk Area · {barangay}', { barangay: row.barangay });
-  return row.name || row.code || row.address || POINT_KINDS[kind].singular;
-}
-
-/* A hydrant is verified by a check on the ground in the last 6 months
- * (v1.12.46); the rest are gray on the map. */
-function fieldCheck(row) {
-  const checked = checkedOf({ ...row, kind: 'hydrant' });
-  if (row.verified) return t('Verified · {at}', { at: checked.at ?? '—' });
-  return row.ground_truth_at
-    ? t('Not verified · last checked {at}', { at: checked.at ?? '—' })
-    : t('Not verified · never checked on the ground');
+  return row.name || row.code || row.address || singularOf(kind, row);
 }
 
 function factsOf(kind, row) {
@@ -70,12 +57,11 @@ function factsOf(kind, row) {
     const status = waterStatusOf({ ...row, kind });
     add(t('Status'), <StatusChip label={status.label} tone={status.tone} />);
   }
+  if (kind === 'hydrant' || kind === 'cistern') {
+    add(t('Checked'), checkOf(row) ?? t('Nobody has checked it yet'));
+    add(t('Field note'), row.ground_truth_notes);
+  }
   switch (kind) {
-    case 'hydrant':
-      add(t('Field check'), fieldCheck(row));
-      add(t('BFP status'), WATER_STATUS[row.bfp_status]?.label);
-      add(t('Field note'), row.ground_truth_notes);
-      break;
     case 'water':
       add(t('Type'), row.water_type);
       add(t('Record updated'), when(row.updated_at));
@@ -84,14 +70,17 @@ function factsOf(kind, row) {
       add(t('Capacity'), row.capacity_liters != null
         ? t('{amount} litres', { amount: Number(row.capacity_liters).toLocaleString('en-PH') })
         : t('Not recorded'));
-      add(t('Record updated'), when(row.updated_at));
       break;
     case 'shelter':
+      if (row.has_roof === false) add(t('Roof'), <StatusChip label={t('No roof')} tone="warn" />);
       add(t('Capacity'), row.capacity != null
         ? t('{count} people', { count: Number(row.capacity).toLocaleString('en-PH') })
         : t('Not recorded'));
       add(t('Contact'), row.contact_info || t('Not recorded'));
-      if (row.city) add(t('City'), row.city);
+      add(t('City'), row.city);
+      break;
+    case 'facility':
+      add(t('City'), row.city);
       break;
     case 'risk': {
       const level = RISK[row.risk_level];
@@ -139,7 +128,7 @@ export default function PointDetail({ kind, row, incidents, onClose, onOpenIncid
     <aside className="rpl-map-panel rpl-point-panel" aria-labelledby="rpl-point-title">
       <div className="rpl-detail-head">
         <div>
-          <p className="rpl-eyebrow">{POINT_KINDS[kind].singular}</p>
+          <p className="rpl-eyebrow">{singularOf(kind, row)}</p>
           <h2 className="rpl-detail-title" id="rpl-point-title">{titleOf(kind, row)}</h2>
         </div>
         <button type="button" className="rpl-icon-button" onClick={onClose} aria-label={t('Close details')}>

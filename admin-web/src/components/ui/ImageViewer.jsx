@@ -147,7 +147,7 @@ export default function ImageViewer({ src, alt, caption = null, onClose }) {
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
         />
       </div>
-      <p className="rpl-viewer-hint">{t('Scroll, pinch or use + and − to zoom. Drag to move around. Double-click to zoom in, or back out.')}</p>
+      <p className="rpl-viewer-hint">{t('Scroll, pinch or press + and − to zoom. Drag to move.')}</p>
     </dialog>
   );
 }

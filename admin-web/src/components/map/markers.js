@@ -7,21 +7,49 @@ import { t } from '../../i18n/i18n.jsx';
  * the category's 700 step with a white outline and a white filled glyph, on
  * a ground-coloured backing plate so the edge holds on light fallback tiles.
  * Selected grows from 32 to 40 px with a 2 px outline. The glyphs in
- * public/icons/map are the Figma exports. */
+ * public/icons/map are the Figma exports, but for fire-station, hospital and
+ * open-court, drawn from the same font (v1.12.60). */
 
 const KINDS = {
   incident: { tone: 'incident', get label() { return t('Active incident'); } },
-  hydrant: { tone: 'water', get label() { return t('Hydrant'); } },
-  // Not checked on the ground in the last 6 months (v1.12.46): gray.
-  hydrantUnverified: { tone: 'muted', icon: 'hydrant', get label() { return t('Hydrant, not verified'); } },
+  // Gray until a check on site (FOUND, below).
+  hydrant: { tone: 'muted', get label() { return t('Hydrant'); } },
+  cistern: { tone: 'muted', get label() { return t('Cistern'); } },
   water: { tone: 'water', get label() { return t('Body of water'); } },
-  cistern: { tone: 'water', get label() { return t('Cistern'); } },
   shelter: { tone: 'shelter', get label() { return t('Evacuation site'); } },
+  // An evacuation site without a roof (v1.12.60).
+  openCourt: { tone: 'shelter', icon: 'open-court', get label() { return t('Evacuation site, no roof'); } },
+  // By the server's names (public.facilities, v1.12.60). A fire station is a
+  // building: a flame is a live fire here, and a truck is a unit on its way.
+  fire_station: { tone: 'station', icon: 'fire-station', get label() { return t('Fire station'); } },
+  police_station: { tone: 'police', icon: 'police-station', get label() { return t('Police station'); } },
+  hospital: { tone: 'medical', get label() { return t('Hospital'); } },
   risk: { tone: 'risk', get label() { return t('Risk zone'); } },
   unit: { tone: 'unit', get label() { return t('Your organization’s unit'); } },
 };
 
 export const MARKER_KINDS = KINDS;
+export const FACILITY_KINDS = ['fire_station', 'police_station', 'hospital'];
+
+/// The marker of a place: `kind` is its layer's word on the live map.
+export function markerKind(kind, row) {
+  if (kind === 'facility') return row.kind;
+  return kind === 'shelter' && row.has_roof === false ? 'openCourt' : kind;
+}
+
+/* What the last check on site found, on a hydrant's or cistern's marker
+ * (v1.12.60): nobody has checked a gray one; one that works is blue with a
+ * check, one that doesn't is red with a slash, so colour never says it
+ * alone. */
+const FOUND = {
+  operational: { tone: 'water', sign: 'check' },
+  non_operational: { tone: 'risk', sign: 'slash' },
+};
+
+export function markerLook(kind, found = null) {
+  const known = KINDS[kind] ? kind : 'incident';
+  return { icon: known, ...KINDS[known], sign: null, ...FOUND[found] };
+}
 
 /// A unit on the live map, or several that would overlap merged into one
 /// (the mobile app's UnitGroupMarker): the truck, a second plate peeking out
@@ -36,9 +64,9 @@ export function unitIcon(count = 1, stale = false) {
     className: `rpl-marker rpl-unit${stale ? ' is-stale' : ''}`,
     html:
       (many ? '<span class="rpl-marker-backing rpl-unit-behind"></span>' : '')
-      + (many ? '<span class="rpl-marker-disc rpl-marker-disc--unit rpl-unit-behind"></span>' : '')
+      + (many ? '<span class="rpl-marker-disc rpl-tone--unit rpl-unit-behind"></span>' : '')
       + '<span class="rpl-marker-backing"></span>'
-      + '<span class="rpl-marker-disc rpl-marker-disc--unit">'
+      + '<span class="rpl-marker-disc rpl-tone--unit">'
       + '<img src="/icons/map/unit.svg" alt="" width="20" height="20"></span>'
       + (many ? `<span class="rpl-unit-count">${groupCount(count)}</span>` : ''),
     iconSize: [size, size],
@@ -64,17 +92,37 @@ export function riskRadius(zone) {
 
 const cache = new Map();
 
-export function markerIcon(kind, selected = false) {
-  const key = `${kind}:${selected}`;
+/// `found`: what a check says of a hydrant or cistern (lib/water.js foundOf).
+export function markerIcon(kind, selected = false, found = null) {
+  const key = `${kind}:${selected}:${found}`;
   if (cache.has(key)) return cache.get(key);
-  const { tone, icon: glyph = kind } = KINDS[kind] ?? KINDS.incident;
+  const { tone, icon: glyph, sign } = markerLook(kind, found);
   const size = 48;
   const icon = L.divIcon({
     className: 'rpl-marker',
     html:
       `<span class="rpl-marker-backing${selected ? ' is-selected' : ''}"></span>` +
-      `<span class="rpl-marker-disc rpl-marker-disc--${tone}${selected ? ' is-selected' : ''}">` +
-      `<img src="/icons/map/${glyph}.svg" alt="" width="${selected ? 24 : 20}" height="${selected ? 24 : 20}"></span>`,
+      `<span class="rpl-marker-disc rpl-tone--${tone}${selected ? ' is-selected' : ''}">` +
+      `<img src="/icons/map/${glyph}.svg" alt="" width="${selected ? 24 : 20}" height="${selected ? 24 : 20}"></span>` +
+      (sign ? `<span class="rpl-marker-sign rpl-marker-sign--${sign}"></span>` : ''),
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
+  cache.set(key, icon);
+  return icon;
+}
+
+/// The editor draws its places as small dots: one that a check on site found
+/// working or broken is the marker's sign alone, else null.
+export function checkedDot(found) {
+  const sign = FOUND[found]?.sign;
+  if (!sign) return null;
+  const key = `dot:${sign}`;
+  if (cache.has(key)) return cache.get(key);
+  const size = 20;
+  const icon = L.divIcon({
+    className: 'rpl-marker',
+    html: `<span class="rpl-marker-sign rpl-marker-sign--${sign} is-dot"></span>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });

@@ -136,7 +136,6 @@ export default function SituationBoard({ onNavigate }) {
         className="web-page-header--board"
         title={t('Dashboard')}
         badge={<StatusChip label={variantLabel(access)} />}
-        description={t('Your work first, then how responses are going.')}
       />
 
       <section aria-label={t('Your queues')} className="rpl-queues">

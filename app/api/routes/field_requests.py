@@ -11,8 +11,9 @@ its own or to pass an on-scene request on. They accept, decline or acknowledge
 it, and both the Admin and the unit that needed it hear. Declining a request
 never declines the incident.
 
-A water reading is how much water a source had left after a unit drew from it,
-in 5% steps (Figma RES-11, "Used a hydrant?"). The CIAR's water record reads them.
+A water reading says whether a source worked when a unit drew from it (Figma
+RES-11, "Used a hydrant?"; percentages before v1.12.60). The CIAR's water record
+reads them, and a fire team's answer is a check of that hydrant or fire tank.
 """
 
 from __future__ import annotations
@@ -62,6 +63,7 @@ from app.services.incident_notify import (
 )
 from app.services.org_standing import not_frozen_sql
 from app.services.practice import recipients_sql, same_world_sql
+from app.services.water_status import CHECKED_SOURCES, checks_water, save_check, status_sql
 
 log = get_logger(__name__)
 
@@ -107,7 +109,8 @@ _ITEM_SQL = """
 """
 
 _READING_SQL = """
-    select w.id, w.area_id, w.source_type, w.source_id, w.level_pct, w.note,
+    select w.id, w.area_id, w.source_type, w.source_id,
+           coalesce(w.worked, w.level_pct > 0) as worked, w.note,
            w.recorded_by, u.full_name as recorded_by_name,
            o.name as organization_name, w.created_at
       from public.water_readings w
@@ -193,7 +196,7 @@ async def _assert_went(db: Database, incident_id: UUID, user: AuthenticatedUser)
     dispatch that was not stood down before the end (409 ``not_going``)."""
     if user.role == "admin":
         raise ForbiddenError(
-            "Units and Coordinators at the fire record water levels.",
+            "Units and Coordinators at the fire record the water used.",
             error_code="admin_answers",
         )
     went = await db.fetchval(
@@ -721,28 +724,25 @@ async def answer_field_request(
     return result
 
 
-# The working sources around an incident, with who last checked each and how
-# much it had left if a unit drew from it in the last day (an older level says
-# nothing: the source has refilled).
+# The sources around an incident that no check found broken, with who last
+# checked each.
 _NEAREST_WATER_SQL = f"""
     with area as (select centroid from public.areas where id = $1),
     source as (
         select 'hydrant' as source_type, h.id,
                coalesce(nullif(btrim(h.code), ''), nullif(btrim(h.address), ''), 'Hydrant')
                    as name,
-               h.location, h.effective_status::text as status,
+               h.location, {status_sql("h")} as status,
                h.ground_truth_at as checked_at, h.ground_truth_by as checked_by
           from public.hydrants h, area
          where h.is_active
-           and h.effective_status::text in ('operational', 'low_pressure', 'unknown')
            and extensions.ST_DWithin(h.location, area.centroid, {_NEAR_WATER_M})
         union all
         select 'cistern', c.id,
                coalesce(nullif(btrim(c.name), ''), nullif(btrim(c.code), ''), 'Cistern'),
-               c.location, c.status::text, null, null
+               c.location, {status_sql("c")}, c.ground_truth_at, c.ground_truth_by
           from public.underground_cisterns c, area
          where c.is_active
-           and c.status::text in ('operational', 'low_pressure', 'unknown')
            and extensions.ST_DWithin(c.location, area.centroid, {_NEAR_WATER_M})
         union all
         select 'body_of_water', b.id, b.name, b.location, 'operational', null, null
@@ -752,22 +752,12 @@ _NEAREST_WATER_SQL = f"""
     )
     select s.source_type, s.id as source_id, s.name, s.status,
            round(extensions.ST_Distance(s.location, area.centroid))::int as distance_m,
-           r.level_pct, coalesce(r.created_at, s.checked_at) as checked_at,
-           coalesce(r.organization_name, co.name) as checked_by_organization
+           s.checked_at, co.name as checked_by_organization
       from source s
       cross join area
-      left join lateral (
-          select w.level_pct, w.created_at, ro.name as organization_name
-            from public.water_readings w
-            left join public.organizations ro on ro.id = w.organization_id
-           where w.source_type = s.source_type and w.source_id = s.id
-             and w.created_at > now() - interval '1 day'
-           order by w.created_at desc
-           limit 1
-      ) r on true
       left join public.users cu on cu.id = s.checked_by
       left join public.organizations co on co.id = cu.primary_org_id
-     where coalesce(r.level_pct, 100) > 0
+     where s.status <> 'non_operational'
      order by distance_m
      limit 1
 """
@@ -781,8 +771,8 @@ _NEAREST_WATER_SQL = f"""
 async def nearest_water(
     incident_id: UUID, user: StaffUser, db: DatabaseDep
 ) -> NearestWater | None:
-    """The closest hydrant, cistern or body of water that is not known to be out
-    of use, within 2 km; null when there is none."""
+    """The closest hydrant, fire tank or body of water that no check found
+    broken, within 2 km; null when there is none."""
     await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     row = await db.fetchrow(_NEAREST_WATER_SQL, incident_id)
@@ -793,7 +783,7 @@ async def nearest_water(
     "/incidents/{incident_id}/water-readings",
     response_model=WaterReadingItem,
     status_code=status.HTTP_201_CREATED,
-    summary="Record how much water a source had left after use",
+    summary="Record whether a water source worked at an incident",
 )
 async def create_water_reading(
     incident_id: UUID,
@@ -802,14 +792,15 @@ async def create_water_reading(
     user: StaffUser,
     db: DatabaseDep,
 ) -> WaterReadingItem:
-    """A unit or Coordinator that went to the fire records a water source's
-    level after drawing from it, in 5% steps, from on scene until it closes."""
+    """A unit or Coordinator that went to the fire says whether a water source
+    worked, from on scene until it closes. From a fire team that also checks the
+    hydrant or fire tank: every map shows it Functional or Non-functional."""
     current = await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     await _assert_went(db, incident_id, user)
     if current not in ON_SCENE_STATUSES:
         raise ConflictError(
-            "Water levels are recorded once a unit is on scene.", error_code="not_on_scene"
+            "Water used is recorded once a unit is on scene.", error_code="not_on_scene"
         )
     table = _SOURCE_TABLE[payload.source_type]
     found = await db.fetchval(
@@ -822,7 +813,7 @@ async def create_water_reading(
         reading_id = await conn.fetchval(
             """
             insert into public.water_readings
-                (area_id, source_type, source_id, level_pct, note, recorded_by,
+                (area_id, source_type, source_id, worked, note, recorded_by,
                  organization_id)
             values ($1, $2, $3, $4, $5, $6, $7)
             returning id
@@ -830,7 +821,7 @@ async def create_water_reading(
             incident_id,
             payload.source_type,
             payload.source_id,
-            payload.level_pct,
+            payload.worked,
             note or None,
             user.id,
             user.primary_org_id,
@@ -842,9 +833,20 @@ async def create_water_reading(
             metadata={
                 "source_type": payload.source_type,
                 "source_id": str(payload.source_id),
-                "level_pct": payload.level_pct,
+                "worked": payload.worked,
             },
         )
+        # A practice fire changes nothing on the real map.
+        if (
+            payload.source_type in CHECKED_SOURCES
+            and checks_water(user)
+            and not user.is_practice
+        ):
+            await save_check(
+                conn, request, user, payload.source_type, payload.source_id,
+                "operational" if payload.worked else "non_operational",
+                area_id=incident_id,
+            )
     row = await db.fetchrow(f"{_READING_SQL} where w.id = $1", reading_id)
     if row is None:  # pragma: no cover - just inserted
         raise NotFoundError("Reading not found.")
@@ -856,7 +858,7 @@ async def create_water_reading(
 @router.get(
     "/incidents/{incident_id}/water-readings",
     response_model=list[WaterReadingItem],
-    summary="Water levels recorded at an incident",
+    summary="Water sources used at an incident",
 )
 async def list_water_readings(
     incident_id: UUID, user: StaffUser, db: DatabaseDep

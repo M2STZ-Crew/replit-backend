@@ -50,11 +50,11 @@ def new_fire(language: Language, designation: str | None) -> tuple[str, str]:
     if language == "tl":
         return (
             f"May ini-report na sunog: {name or 'bagong insidente'}",
-            "May mamamayang nag-report ng sunog. I-tap para buksan, i-verify at tugunan ito.",
+            "Buksan ito para i-verify at tumugon.",
         )
     return (
         f"Fire reported: {name or 'new incident'}",
-        "A citizen reported a fire. Tap to open it, verify it and respond.",
+        "Open it to verify and respond.",
     )
 
 
@@ -71,30 +71,24 @@ def help_requested(
         title = "May mamamayang humihingi ng tulong"
         if going:
             return title, (
-                f"May humingi ng tulong sa loob ng 100 m ng {fire}. "
-                "Buksan ito para makita kung nasaan sila."
+                f"Nasa loob sila ng 100 m ng {fire}. Buksan ito para makita kung nasaan."
             )
         return title, (
-            f"May humingi ng tulong sa loob ng 100 m ng {fire}. "
-            "I-tap ang I am going para makita kung nasaan sila."
+            f"Nasa loob sila ng 100 m ng {fire}. "
+            "I-tap ang Papunta na ako para makita kung nasaan."
         )
     title = "A citizen needs help"
     if going:
-        return title, (
-            f"Someone within 100 m of {fire} asked for help. Open it to see where they are."
-        )
-    return title, (
-        f"Someone within 100 m of {fire} asked for help. "
-        "Tap I am going to see where they are."
-    )
+        return title, f"They are within 100 m of {fire}. Open it to see where."
+    return title, f"They are within 100 m of {fire}. Tap I am going to see where."
 
 
 def reminder(language: Language, designation: str | None) -> tuple[str, str]:
     """A coordinator's reminder, until they acknowledge the fire."""
     title = new_fire(language, designation)[0]
     if language == "tl":
-        return title, "Hinihintay ka pa. I-tap para buksan at i-acknowledge ito."
-    return title, "Still waiting for you. Tap to open it and acknowledge."
+        return title, "Hinihintay ka pa. Buksan ito para i-acknowledge."
+    return title, "Still waiting for you. Open it to acknowledge."
 
 
 def dispatched(
@@ -123,12 +117,11 @@ def routed(language: Language, designation: str | None) -> tuple[str, str]:
     if language == "tl":
         return (
             "May insidenteng ipinasa sa team mo",
-            f"Ipinasa ng Admin ang {fire_at(designation, language)} sa team mo. "
-            "Buksan ito para tumugon.",
+            f"Buksan ito para tumugon sa {fire_at(designation, language)}.",
         )
     return (
         "Incident routed to your team",
-        f"Admin routed {fire_at(designation, language)} to your team. Open it to respond.",
+        f"Open it to respond to {fire_at(designation, language)}.",
     )
 
 

@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from app.schemas.alarm import alarm_label
+from app.schemas.post_incident_report import source_worked
 from app.services.ai_summary import PH_TIME
 from app.services.fire_type import fire_type_text
 from app.services.incident_records import (
@@ -361,16 +362,14 @@ def _command(facts: dict[str, Any], day: date | None) -> Part:
 
 
 def _merged_water(reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The sources in the teams' reports, each once: the first level given
-    before, and the last after."""
+    """The sources in the teams' reports, each once, with whether it worked as
+    the last team to say had it."""
     sources: dict[tuple[str, str], dict[str, Any]] = {}
     for report in reports:
         for used in report.get("water_used") or []:
             kept = sources.setdefault((str(used.get("source_type")), used["name"]), dict(used))
-            if kept.get("before_pct") is None:
-                kept["before_pct"] = used.get("before_pct")
-            if used.get("after_pct") is not None:
-                kept["after_pct"] = used["after_pct"]
+            if (worked := source_worked(used)) is not None:
+                kept["worked"] = worked
     return list(sources.values())
 
 

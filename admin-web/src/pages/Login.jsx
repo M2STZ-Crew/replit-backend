@@ -57,7 +57,7 @@ export default function Login() {
     const address = email.trim();
     setNotice(null);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-      setReset({ tone: 'error', text: t('Type your Admin email above first, then press Forgot password? again.') });
+      setReset({ tone: 'error', text: t('Type your Admin email above, then press Forgot password? again.') });
       emailInput.current?.focus();
       return;
     }

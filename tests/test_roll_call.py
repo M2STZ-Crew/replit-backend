@@ -279,14 +279,15 @@ def test_the_push_says_who_asked_and_what_to_do() -> None:
     title, body = staff_copy.help_requested("en", "Near F. Victor Street", going=True)
     assert title == "A citizen needs help"
     assert "within 100 m of the fire near F. Victor Street" in body
-    assert body.endswith("Open it to see where they are.")
+    assert body.endswith("Open it to see where.")
     _, before = staff_copy.help_requested("en", "Near F. Victor Street", going=False)
-    assert before.endswith("Tap I am going to see where they are.")
+    assert before.endswith("Tap I am going to see where.")
     title, body = staff_copy.help_requested("tl", "Near F. Victor Street", going=True)
     assert title == "May mamamayang humihingi ng tulong"
     assert "sunog malapit sa F. Victor Street" in body
     _, before = staff_copy.help_requested("tl", None, going=False)
-    assert "I-tap ang I am going" in before
+    # The app's own button, as its Tagalog names it.
+    assert "I-tap ang Papunta na ako" in before
 
 
 class _Push:
@@ -343,7 +344,7 @@ async def test_the_team_going_hears_it(pushes: dict[str, list[Any]]) -> None:
     assert "is_practice is false" in going
     [(ids, type_, _, body, data)] = pushes["inbox"]
     assert set(ids) == {captain, unit} and type_ == "help_requested"
-    assert body.endswith("Open it to see where they are.")
+    assert body.endswith("Open it to see where.")
     assert data == {"area_id": str(AREA), "event": "help_requested"}
     [push] = pushes["push"]
     assert sorted(push["tokens"]) == ["a", "b"]
@@ -363,7 +364,7 @@ async def test_before_anyone_goes_the_fire_coordinators_hear_it(
     assert "u.role = 'sub_admin'" in coordinators
     assert sorted(args[0]) == ["bfp", "fire_volunteer"]
     [(_, _, _, body, _)] = pushes["inbox"]
-    assert body.endswith("Tap I am going to see where they are.")
+    assert body.endswith("Tap I am going to see where.")
 
 
 async def test_a_fire_only_police_were_asked_about_has_no_one_to_tell(

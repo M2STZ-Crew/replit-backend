@@ -1,12 +1,12 @@
 """Map-layer read endpoints (Phase 12, Section 7 #22-#26).
 
 Read-only views of the GIS layers (hydrants, evacuation sites, risk zones, bodies
-of water, underground cisterns), available to any authenticated user. Polygon
-geometries are returned as GeoJSON. Writes + the hydrant ground-truth override are
-added in later parts.
+of water, underground cisterns; since v1.12.60 fire stations, police stations and
+hospitals), available to any authenticated user. Polygon geometries are returned
+as GeoJSON. Writes are in map_layers_admin, checks on site in hydrant_ops.
 
-Hydrants, evacuation sites, cisterns and (v1.12.43) bodies of water can be
-switched off without deleting them. Every map reads the active ones;
+Hydrants, evacuation sites, cisterns, facilities and (v1.12.43) bodies of water
+can be switched off without deleting them. Every map reads the active ones;
 ``include_inactive`` is for the Admin who edits the map, who would otherwise lose
 sight of a row the moment they switched it off.
 """
@@ -31,55 +31,45 @@ from app.schemas.map_layer import (
     BodyOfWaterResponse,
     CisternResponse,
     EvacuationSiteResponse,
+    FacilityResponse,
     HydrantResponse,
     RiskZoneResponse,
 )
 from app.services.access import MANAGE_MAP, admin_access
+from app.services.water_status import CISTERN_COLS, HYDRANT_COLS
 
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/map", tags=["map-layers"])
 
-_HYDRANT_COLS = (
-    "id, code, latitude, longitude, address, bfp_status::text as bfp_status, "
-    "bfp_synced_at, ground_truth_status::text as ground_truth_status, "
-    "ground_truth_by, ground_truth_at, ground_truth_notes, "
-    "effective_status::text as effective_status, source, is_active, "
-    "created_at, updated_at, "
-    # Verified while checked on the ground in the last 6 months (v1.12.46:
-    # gray on every map until then).
-    "(ground_truth_at is not null and ground_truth_at > now() - interval '6 months') "
-    "as verified, "
-    # Who last checked it on site, and for which organisation (v1.12.43).
-    "(select u.full_name from public.users u "
-    " where u.id = hydrants.ground_truth_by) as checked_by_name, "
-    "(select o.name from public.users u "
-    " join public.organizations o on o.id = u.primary_org_id "
-    " where u.id = hydrants.ground_truth_by) as checked_by_org"
-)
 
-
-def _for_resident(user: AuthenticatedUser, row: dict[str, object]) -> dict[str, object]:
+def _for_resident(user: AuthenticatedUser, row: dict[str, Any]) -> dict[str, Any]:
     """Citizens see where water is, never whether it works (v1.12.43): that is
-    for responders, who act on it."""
+    for responders, who act on it. A source keeps its colour on their map once
+    a check found it Functional; any other is gray."""
     if user.role != "general_user":
         return row
-    hidden: dict[str, object] = {
-        "bfp_status": "unknown",
-        "effective_status": "unknown",
-        "ground_truth_status": None,
+    status = "status" if "status" in row else "effective_status"
+    hidden: dict[str, Any] = {
+        "verified": bool(row.get("verified")) and row[status] == "operational",
+        status: "unknown",
         "ground_truth_by": None,
         "ground_truth_at": None,
         "ground_truth_notes": None,
         "checked_by_name": None,
         "checked_by_org": None,
     }
-    if "status" in row:
-        hidden = {"status": "unknown"}
+    if status == "effective_status":
+        hidden |= {"bfp_status": "unknown", "ground_truth_status": None}
     return {**row, **hidden}
+
+
 _EVAC_COLS = (
     "id, name, latitude, longitude, capacity, address, contact_info, "
-    "city, outside_pasay, is_active, created_at, updated_at"
+    "city, outside_pasay, is_active, created_at, updated_at, has_roof"
+)
+_FACILITY_COLS = (
+    "id, kind, name, latitude, longitude, address, city, is_active, created_at, updated_at"
 )
 _RISK_COLS = (
     "id, barangay, name, risk_level::text as risk_level, description, "
@@ -94,42 +84,6 @@ _WATER_COLS = (
 # Before migration 20261120090000 (v1.12.43) bodies_of_water has no is_active:
 # every source is on, as before, rather than no water on any map.
 _WATER_COLS_BEFORE_1_12_43 = _WATER_COLS.removesuffix(", is_active")
-_CISTERN_COLS = (
-    "id, name, code, latitude, longitude, capacity_liters, status::text as status, "
-    "address, description, is_active, created_at, updated_at"
-)
-
-
-# The last three levels recorded at each source of one kind. A practice fire's
-# stay among the practice accounts.
-_LEVELS_SQL = """
-    select source_id, level_pct, recorded_at, organization_name
-      from (
-        select w.source_id, w.level_pct, w.created_at as recorded_at,
-               o.name as organization_name,
-               row_number() over (
-                   partition by w.source_id order by w.created_at desc
-               ) as newest
-          from public.water_readings w
-          join public.areas a on a.id = w.area_id
-          left join public.organizations o on o.id = w.organization_id
-         where w.source_type = $1 and a.is_practice = $2
-      ) latest
-     where newest <= 3
-     order by source_id, newest
-"""
-
-
-async def _with_levels(
-    user: AuthenticatedUser, db: Database, source_type: str, rows: list[Any]
-) -> list[dict[str, Any]]:
-    """The rows with the water levels recorded at each source (v1.12.57). They
-    say whether a source is any use, so a citizen's copy carries none."""
-    found: dict[UUID, list[dict[str, Any]]] = {}
-    if user.role != "general_user" and rows:
-        for level in await db.fetch(_LEVELS_SQL, source_type, user.is_practice):
-            found.setdefault(level["source_id"], []).append(dict(level))
-    return [{**dict(r), "levels": found.get(r["id"], [])} for r in rows]
 
 
 def _active_only(user: AuthenticatedUser, include_inactive: bool) -> str:
@@ -147,15 +101,12 @@ def _active_only(user: AuthenticatedUser, include_inactive: bool) -> str:
 async def list_hydrants(
     user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
 ) -> list[HydrantResponse]:
-    """List active hydrants with their effective status."""
+    """List active hydrants: Unverified, Functional or Non-functional."""
     rows = await db.fetch(
-        f"select {_HYDRANT_COLS} from public.hydrants "
+        f"select {HYDRANT_COLS} from public.hydrants "
         f"{_active_only(user, include_inactive)} order by code nulls last"
     )
-    return [
-        HydrantResponse.model_validate(_for_resident(user, r))
-        for r in await _with_levels(user, db, "hydrant", rows)
-    ]
+    return [HydrantResponse.model_validate(_for_resident(user, dict(r))) for r in rows]
 
 
 @router.get(
@@ -166,7 +117,7 @@ async def get_hydrant(
 ) -> HydrantResponse:
     """Get one hydrant by id."""
     row = await db.fetchrow(
-        f"select {_HYDRANT_COLS} from public.hydrants where id = $1", layer_id
+        f"select {HYDRANT_COLS} from public.hydrants where id = $1", layer_id
     )
     if row is None:
         raise NotFoundError("Hydrant not found.")
@@ -207,6 +158,25 @@ async def get_evacuation_site(
     if row is None:
         raise NotFoundError("Evacuation site not found.")
     return EvacuationSiteResponse.model_validate(dict(row))
+
+
+# --------------------------------------------------------------------------- #
+# Fire stations, police stations and hospitals (v1.12.60)
+# --------------------------------------------------------------------------- #
+@router.get(
+    "/facilities",
+    response_model=list[FacilityResponse],
+    summary="List fire stations, police stations and hospitals",
+)
+async def list_facilities(
+    user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
+) -> list[FacilityResponse]:
+    """List Metro Manila's active fire stations, police stations and hospitals."""
+    rows = await db.fetch(
+        f"select {_FACILITY_COLS} from public.facilities "
+        f"{_active_only(user, include_inactive)} order by kind, name"
+    )
+    return [FacilityResponse.model_validate(dict(r)) for r in rows]
 
 
 # --------------------------------------------------------------------------- #
@@ -257,10 +227,7 @@ async def list_bodies_of_water(
         rows = await db.fetch(
             f"select {_WATER_COLS_BEFORE_1_12_43} from public.bodies_of_water order by name"
         )
-    return [
-        BodyOfWaterResponse.model_validate(r)
-        for r in await _with_levels(user, db, "body_of_water", rows)
-    ]
+    return [BodyOfWaterResponse.model_validate(dict(r)) for r in rows]
 
 
 @router.get(
@@ -298,15 +265,12 @@ async def get_body_of_water(
 async def list_cisterns(
     user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
 ) -> list[CisternResponse]:
-    """List active underground cisterns."""
+    """List active underground cisterns: Unverified, Functional or Non-functional."""
     rows = await db.fetch(
-        f"select {_CISTERN_COLS} from public.underground_cisterns "
+        f"select {CISTERN_COLS} from public.underground_cisterns "
         f"{_active_only(user, include_inactive)} order by code nulls last"
     )
-    return [
-        CisternResponse.model_validate(_for_resident(user, r))
-        for r in await _with_levels(user, db, "cistern", rows)
-    ]
+    return [CisternResponse.model_validate(_for_resident(user, dict(r))) for r in rows]
 
 
 @router.get(
@@ -319,7 +283,7 @@ async def get_cistern(
 ) -> CisternResponse:
     """Get one underground cistern by id."""
     row = await db.fetchrow(
-        f"select {_CISTERN_COLS} from public.underground_cisterns where id = $1", layer_id
+        f"select {CISTERN_COLS} from public.underground_cisterns where id = $1", layer_id
     )
     if row is None:
         raise NotFoundError("Underground cistern not found.")
@@ -332,6 +296,9 @@ async def get_cistern(
 # What the map calls a High zone: research-based, never a BFP designation
 # (the user's risk file, 19 Nov 2026).
 RISK_LABEL = "High fire-risk zone (research-based)"
+# And outside Pasay, where no list exists (25 Dec 2026): scripts/fire_risk.py's
+# estimate, from how crowded a barangay is and how far its nearest fire station.
+ESTIMATE_LABEL = "High fire risk (estimate, not from BFP)"
 
 # The outlines at 5 decimals (about 1 m), each drawn simplified to 2 m but for
 # the High fire-risk barangays, kept as drawn.
@@ -341,9 +308,11 @@ select b.pcode, b.name, b.kind, b.number, b.zone, b.district, b.city,
            case when r.pcode is null then b.geom_map
                 else extensions.ST_Transform(b.geom, 4326) end, 5) as area_geojson,
        r.zone_id as risk_zone, r.risk_level, r.risk_source,
-       r.assessment_start, r.assessment_end
+       r.assessment_start, r.assessment_end,
+       e.pcode is not null as estimated_high
   from public.barangays b
   left join public.fire_risk_barangays r on r.pcode = b.pcode
+  left join public.fire_risk_estimates e on e.pcode = b.pcode and e.high
  order by b.pcode
 """
 
@@ -365,6 +334,13 @@ def _barangay_row(r: Any) -> dict[str, Any]:
             "assessment_end": r["assessment_end"].isoformat(),
             "official_bfp_designation": False,
         }
+    # Pasay's own list first; elsewhere the estimate. ``risk`` stays Pasay's
+    # alone: app 2.0.3 and before draw every one as research-based.
+    fire_risk = None
+    if risk is not None:
+        fire_risk = {"level": "High", "estimate": False, "label": RISK_LABEL}
+    elif r["estimated_high"]:
+        fire_risk = {"level": "High", "estimate": True, "label": ESTIMATE_LABEL}
     return {
         "pcode": r["pcode"],
         "name": r["name"],
@@ -375,6 +351,7 @@ def _barangay_row(r: Any) -> dict[str, Any]:
         "city": r["city"],
         "area_geojson": r["area_geojson"],
         "risk": risk,
+        "fire_risk": fire_risk,
     }
 
 
@@ -398,7 +375,7 @@ async def barangay_layer(db: Database) -> tuple[bytes, bytes]:
 
 @router.get(
     "/barangays",
-    summary="Metro Manila's barangay outlines, with Pasay's High fire-risk zones",
+    summary="Metro Manila's barangay outlines, with those at high fire risk",
     responses={
         200: {"description": "A JSON list of barangays.", "content": {"application/json": {}}}
     },
@@ -410,8 +387,10 @@ async def list_barangays(request: Request, user: CurrentUser, db: DatabaseDep) -
 
     Each row: PSGC code, name ("Barangay 76", "Bel-Air"), kind, number, zone,
     Manila district, city, outline (GeoJSON MultiPolygon, ``area_geojson``),
-    and ``risk`` for the 86 barangays of Pasay's High fire-risk zones ("High
-    fire-risk zone (research-based)", never a BFP designation), else null.
+    ``risk`` for the 86 barangays of Pasay's High fire-risk zones ("High
+    fire-risk zone (research-based)", never a BFP designation), else null; and
+    ``fire_risk`` for every barangay at high risk in Metro Manila (v1.12.60),
+    from that list in Pasay and an estimate elsewhere, else null.
     About 1.3 MB, sent gzipped to any client that accepts it.
     """
     body, packed = await barangay_layer(db)

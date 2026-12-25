@@ -2,6 +2,7 @@ import { t } from '../i18n/i18n.jsx';
 import { PERM, can, governsAll } from './access.js';
 import { barangayOf, distanceText, fireAt, fireName } from './place.js';
 import { OFF_FEED, ago, alarmLabel } from './status.js';
+import { WATER_STATUS, foundOf } from './water.js';
 
 /* Requests for help on a fire (REPLIT (MAIN) 10 · A40 to A46, A26p, A72): one
  * set of rules and words for the Requests page, the sidebar's count, the
@@ -417,15 +418,16 @@ export function sentCard({ type, r }) {
   };
 }
 
-/// "H-074 at 80% · 120 m · Malibay VFB checked 3 d ago".
+/// "H-074 · Functional · 120 m · Malibay VFB checked 3 d ago".
 export function waterLine(water) {
   const checked = water.checked_at && (water.checked_by_organization
     ? t('{organization} checked {ago}', { organization: water.checked_by_organization, ago: ago(water.checked_at) })
     : t('Checked {ago}', { ago: ago(water.checked_at) }));
   return [
-    water.level_pct == null ? water.name : t('{name} at {percent}%', { name: water.name, percent: water.level_pct }),
+    water.name,
+    // One known to be broken or restricted is never the nearest.
+    water.source_type === 'body_of_water' ? t('Accessible') : WATER_STATUS[foundOf(water)].label,
     distanceText(water.distance_m),
-    water.status === 'low_pressure' ? t('Low pressure') : null,
     checked,
   ].filter(Boolean).join(' · ');
 }

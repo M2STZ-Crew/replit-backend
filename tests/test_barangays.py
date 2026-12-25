@@ -211,6 +211,7 @@ class _LayerDb:
                 "number": "76", "zone": 10, "district": None, "city": "Pasay",
                 "area_geojson": outline, "risk_zone": None, "risk_level": None,
                 "risk_source": None, "assessment_start": None, "assessment_end": None,
+                "estimated_high": False,
             },
             {
                 "pcode": "PH1307605183", "name": "Barangay 183", "kind": "numbered",
@@ -218,6 +219,14 @@ class _LayerDb:
                 "area_geojson": outline, "risk_zone": 20, "risk_level": "High",
                 "risk_source": "RepLiT research-based fire incident assessment",
                 "assessment_start": date(2022, 1, 1), "assessment_end": date(2026, 11, 19),
+                "estimated_high": False,
+            },
+            {
+                "pcode": "PH1303901070", "name": "Barangay 70", "kind": "numbered",
+                "number": "70", "zone": 6, "district": "Tondo", "city": "Manila",
+                "area_geojson": outline, "risk_zone": None, "risk_level": None,
+                "risk_source": None, "assessment_start": None, "assessment_end": None,
+                "estimated_high": True,
             },
         ]
 
@@ -242,8 +251,9 @@ def test_everyone_gets_the_layer_gzipped_with_the_high_zones_labelled(
     response = layer_client.get("/map/barangays", headers={"Accept-Encoding": "gzip"})
     assert response.status_code == 200
     assert response.headers["content-encoding"] == "gzip"
-    plain, high = response.json()  # the client unpacks it
+    plain, high, estimated = response.json()  # the client unpacks it
     assert (plain["name"], plain["zone"], plain["risk"]) == ("Barangay 76", 10, None)
+    assert plain["fire_risk"] is None
     assert high["risk"] == {
         "zone_id": 20,
         "level": "High",
@@ -253,9 +263,20 @@ def test_everyone_gets_the_layer_gzipped_with_the_high_zones_labelled(
         "assessment_end": "2026-11-19",
         "official_bfp_designation": False,
     }
+    assert high["fire_risk"] == {
+        "level": "High", "estimate": False, "label": "High fire-risk zone (research-based)",
+    }
+    # Outside Pasay, an estimate that says so (v1.12.60). ``risk`` stays
+    # empty: app 2.0.3 would call it research-based.
+    assert estimated["risk"] is None
+    assert estimated["fire_risk"] == {
+        "level": "High",
+        "estimate": True,
+        "label": "High fire risk (estimate, not from BFP)",
+    }
     unpacked = layer_client.get("/map/barangays", headers={"Accept-Encoding": "identity"})
     assert "content-encoding" not in unpacked.headers
-    assert len(unpacked.json()) == 2
+    assert len(unpacked.json()) == 3
 
 
 def test_before_its_migration_the_layer_is_empty(layer_client: TestClient) -> None:

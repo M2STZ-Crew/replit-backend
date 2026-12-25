@@ -84,15 +84,19 @@ function timelineOf(d, evidence, rollCall) {
   push(d.under_control_at, t('Under control'), [d.under_control_by_name, d.under_control_by_org].filter(Boolean).join(' · ') || null, 'ok');
   push(d.fire_type_set_at, t('Fire type: {label}', { label: fireTypeText(d) }), d.fire_type_org_name || t('The fire team on scene'), 'live');
   push(d.resolved_at, t('Fire out'), d.resolved_by_name ? t('Marked by {resolved_by_name}', { resolved_by_name: d.resolved_by_name }) : t('Marked on scene'), 'ok');
+  // No roll call to read: an incident routed elsewhere, or its read failed.
   const votes = rollCall?.fire_out_votes ?? 0;
-  push(
-    votes > 0 && rollCall.fire_out_last_at,
-    t('Citizens say the fire looks out'),
-    votes === 1
-      ? t('{count} vote within 100 m in {minutes} minutes — the Coordinator decides', { count: votes, minutes: rollCall.fire_out_window_minutes })
-      : t('{count} votes within 100 m in {minutes} minutes — the Coordinator decides', { count: votes, minutes: rollCall.fire_out_window_minutes }),
-    'info',
-  );
+  if (votes > 0) {
+    const said = { count: votes, minutes: rollCall.fire_out_window_minutes };
+    push(
+      rollCall.fire_out_last_at,
+      t('Citizens say the fire looks out'),
+      votes === 1
+        ? t('{count} vote within 100 m in {minutes} minutes — the Coordinator decides', said)
+        : t('{count} votes within 100 m in {minutes} minutes — the Coordinator decides', said),
+      'info',
+    );
+  }
   push(d.closed_at, t('Closed'), t('Post-incident report filed'), 'neutral');
   push(d.rejected_at, t('Rejected'), d.rejection_reason || (d.rejected_by_name ? t('By {rejected_by_name}', { rejected_by_name: d.rejected_by_name }) : ''), 'neutral');
   push(d.merged_at, t('Merged'), d.merged_by_name ? t('By {merged_by_name}', { merged_by_name: d.merged_by_name }) : t('Into another incident'), 'neutral');
@@ -146,7 +150,7 @@ function ViewOnly({ d, access, orgName }) {
         <div className="rpl-alert-text">
           <p className="rpl-alert-title">{t('View only')}</p>
           <p className="rpl-alert-body">
-            {t('This fire asked for {agencies}, not {routed}. You can follow it here but can’t act on it or see who reported it.', { agencies: agenciesOf(d), routed: routedWord(access) })}</p>
+            {t('This fire asked for {agencies}, not {routed}. You can follow it, but not act on it or see who reported it.', { agencies: agenciesOf(d), routed: routedWord(access) })}</p>
         </div>
       </div>
     </section>
@@ -165,7 +169,7 @@ function Decision({ d, access, orgName, onAcknowledge, busy, acknowledgedNow }) 
           <LifecycleChip status={status} />
         </div>
         <p className="rpl-decision-body">
-          {t('This fire asked for {agencies}. Acknowledging says {org} has seen it and will check. It sends nobody: Coordinators decide who goes.', { agencies: agenciesOf(d), org: orgName })}</p>
+          {t('This fire asked for {agencies}. Acknowledging says {org} will check it; it dispatches nobody.', { agencies: agenciesOf(d), org: orgName })}</p>
         <button type="button" className="rpl-button rpl-button--primary rpl-button--run" onClick={onAcknowledge} disabled={busy}>
           {busy ? t('Acknowledging…') : t('Acknowledge')}
         </button>
@@ -184,7 +188,7 @@ function Decision({ d, access, orgName, onAcknowledge, busy, acknowledgedNow }) 
           {d.verified_at
                 ? t('{who} acknowledged it first at {time}.', { who: firstAcknowledger(d), time: clock(d.verified_at) })
                 : t('{who} acknowledged it first.', { who: firstAcknowledger(d) })}
-          {' '}{t('It asked for {agencies} too: acknowledge so everyone sees {org} is on it. It sends nobody.', { agencies: agenciesOf(d), org: orgName })}</p>
+          {' '}{t('It asked for {agencies} too. Acknowledge so everyone sees {org} is on it.', { agencies: agenciesOf(d), org: orgName })}</p>
         <button type="button" className="rpl-button rpl-button--primary" onClick={onAcknowledge} disabled={busy}>
           {busy ? t('Acknowledging…') : t('Acknowledge for {orgName}', { orgName })}
         </button>
@@ -208,7 +212,7 @@ function Decision({ d, access, orgName, onAcknowledge, busy, acknowledgedNow }) 
                 ? (who ? t('Acknowledged for {org} by {name}', { org: orgName, name: who }) : t('Acknowledged for {org}', { org: orgName }))
                 : (who ? t('Acknowledged by {name}', { name: who }) : t('Acknowledged'))} · {clock(at)}
             </p>
-            <p className="rpl-success-body">{t('Coordinators and Responders can see it. It moves to On route when a unit sets off.')}</p>
+            <p className="rpl-success-body">{t('It moves to On route when a unit sets off.')}</p>
           </div>
         </div>
       </section>
@@ -248,7 +252,7 @@ function RollCall({ counts }) {
                 ? t('{count} citizen needs help', { count: counts.need_help })
                 : t('{count} citizens need help', { count: counts.need_help })}
             </p>
-            <p className="rpl-alert-body">{t('Their details go only to the responding Coordinator and units. You see the count, not the person.')}</p>
+            <p className="rpl-alert-body">{t('Only the responding Coordinator and units see who they are.')}</p>
           </div>
         </div>
       )}
@@ -333,7 +337,7 @@ function recordSays(d, reports) {
   const filed = Math.max(reports.length, d.pir_teams_filed ?? 0);
   const waiting = d.pir_waiting_on ?? [];
   if (!filed) {
-    return t('Fire out. Waiting on the responding team captain’s report. The CIAR is written from it, and the incident closes with the CIAR.');
+    return t('Fire out. Waiting for the team captain’s report. The incident closes with its CIAR.');
   }
   if (d.ciar_pending) return t('Every team’s report is in. The incident closes when its CIAR is attached.');
   if (d.status === 'post_incident_report' && waiting.length) {
@@ -342,8 +346,8 @@ function recordSays(d, reports) {
     });
   }
   return filed === 1
-    ? t('{count} team filed. Read its report and the CIAR in Reports & CIAR, or download the record.', { count: filed })
-    : t('{count} teams filed. Read their reports and the CIAR in Reports & CIAR, or download the record.', { count: filed });
+    ? t('{count} team filed. Its report and the CIAR are in Reports & CIAR.', { count: filed })
+    : t('{count} teams filed. Their reports and the CIAR are in Reports & CIAR.', { count: filed });
 }
 
 export default function IncidentDetail({
@@ -430,7 +434,7 @@ export default function IncidentDetail({
         open={withdrawing}
         eyebrow={t('Alarm status')}
         title={t('Withdraw Under control?')}
-        description={t('Everyone sees the fire’s alarm level again, and its crews and coordinators are told without a sound.')}
+        description={t('Everyone sees the fire’s alarm level again.')}
         confirmLabel={t('Withdraw')}
         destructive
         onClose={() => setWithdrawing(false)}
@@ -586,8 +590,8 @@ export default function IncidentDetail({
         eyebrow={t('{designation} · asked for {agenciesOf}', { designation: fireName(d.designation), agenciesOf: agenciesOf(d) })}
         title={d.status === 'reported' ? t('Acknowledge {fire}?', { fire: fireAt(d.designation) }) : t('Acknowledge {fire} for {orgName}?', { fire: fireAt(d.designation), orgName })}
         description={d.status === 'reported'
-          ? t('{orgName} commits to go and check. The incident moves to Acknowledged; nobody is dispatched by this.', { orgName })
-          : t('It is already acknowledged; this adds {orgName}. Nobody is dispatched by this.', { orgName })}
+          ? t('This says {orgName} will check it. It dispatches nobody.', { orgName })
+          : t('It is already acknowledged; this adds {orgName}. It dispatches nobody.', { orgName })}
         confirmLabel={t('Acknowledge')}
         onClose={onCancelAcknowledge}
         onConfirm={onConfirmAcknowledge}
@@ -597,7 +601,7 @@ export default function IncidentDetail({
         open={Boolean(marking)}
         eyebrow={t('Prank or malicious report')}
         title={t('Mark {name}’s report as a prank?', { name: marking?.reporter_name || t('the citizen') })}
-        description={t('Only for a report made up or sent to cause trouble, never an honest mistake. This would be their {step}. Calling 911 and fire alerts are never blocked.', {
+        description={t('Only for a report made up or sent to cause trouble, never an honest mistake. This would be their {step}.', {
           step: stepText(nextStep(marking?.reporter_strikes, markSerious)),
         })}
         confirmLabel={t('Mark as prank')}
@@ -610,7 +614,7 @@ export default function IncidentDetail({
             <label className="rpl-field">
               <span className="rpl-field-label">{t('What did staff find?')}</span>
               <textarea value={markReason} onChange={(e) => setMarkReason(e.target.value)} maxLength={500} rows={3} placeholder={t('e.g. The photo was copied from the internet, and no fire was found.')} />
-              <span className="rpl-field-help">{t('The citizen reads this in the app. It is also kept with the strike.')}</span>
+              <span className="rpl-field-help">{t('The citizen reads this in the app.')}</span>
             </label>
             <label className="rpl-check">
               <input type="checkbox" checked={markSerious} onChange={(e) => setMarkSerious(e.target.checked)} />

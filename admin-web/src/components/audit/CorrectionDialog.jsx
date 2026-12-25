@@ -159,7 +159,7 @@ export default function CorrectionDialog({
           <span id="rpl-correct-value-note" className={shown.value ? 'rpl-field-error' : 'rpl-field-help'}>
             {shown.value
               || (chosen?.value && t('Was: {value}', { value: chosen.value }))
-              || (chosen && t('Say what the narrative should say. It stays as it was written.'))
+              || (chosen && t('Say what the narrative should say.'))
               || null}
           </span>
         </label>

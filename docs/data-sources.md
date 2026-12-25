@@ -1,8 +1,10 @@
-# Data sources: evacuation sites, fire hydrants, cisterns and bodies of water
+# Data sources: RepLiT's map layers
 
 Where RepLiT's map layers came from, how to cite them, and what their licence
 asks of us. Retrieved 18 November 2026. Pasay City came first (the two
-sections below); [Metro Manila](#metro-manila) followed the same day.
+sections below); [Metro Manila](#metro-manila) followed the same day. Stations,
+hospitals, open courts and the fire-risk estimate for every city came on
+[25 December 2026](#stations-hospitals-open-courts-and-fire-risk-25-december-2026).
 
 ## Evacuation sites: Pasay City's covered courts
 
@@ -183,6 +185,88 @@ nwr(area.ncr)["waterway"~"^(river|canal|stream|drain)$"]["name"];
 rel(area.ncr)["boundary"="administrative"]["admin_level"="6"];
 ```
 
+## Stations, hospitals, open courts and fire risk (25 December 2026)
+
+For v1.12.60 ("the map layers we did before ... in the whole metro manila").
+`scripts/load_metro_layers.py` loads the files below from
+[`metro-manila/`](metro-manila/), one row per place with its OpenStreetMap
+link. OpenStreetMap as of 25 December 2026, 01:49 UTC.
+
+| Layer | In OpenStreetMap | In the list |
+|---|---:|---:|
+| Fire stations | 237 | 221 |
+| Police stations | 368 | 238 |
+| Hospitals | 231 | 176 |
+| Basketball courts | 1,093 | 868, of them 789 without a roof |
+
+- **Fire stations**: BFP's and the volunteer brigades' together. Left out: a
+  company's own, two places that are not stations, a fire boat, and doubles.
+- **Police stations**: stations, sub-stations and community precincts of the
+  Philippine National Police. Left out: barangay outposts, traffic and
+  security posts, offices and camps, and unnamed places no one says are the
+  PNP's.
+- **Hospitals**: named ones people can go to. Left out: clinics, health
+  centres, dialysis and dental clinics, hospitals mapped as having no emergency
+  room, and doubles.
+- **Basketball courts**: evacuation sites in the open, shown as "No roof" (79
+  have one). Left out: courts within 30 m of a site already loaded, private,
+  informal and rooftop ones, those under 150 m², and one of any two side by
+  side. As with the covered courts, these are places a city could open, not its
+  list of designated evacuation centres.
+- No phone numbers: many in OpenStreetMap are old, and a wrong one costs time.
+- An address is the place's street, where a mapper gave one, and the barangay
+  whose outline (below) it falls in.
+
+**Citation (APA 7)**
+
+> OpenStreetMap contributors. (2026). *Metro Manila, Philippines: fire
+> stations, police stations, hospitals and basketball courts* [Data set].
+> OpenStreetMap Foundation. Retrieved December 25, 2026, from
+> https://www.openstreetmap.org, via the Overpass API.
+
+**Licence.** © OpenStreetMap contributors, ODbL 1.0, as above.
+
+**Queries used** (Overpass QL), each with `out center tags;`
+
+```
+area["ISO3166-2"="PH-00"]->.ncr;
+nwr(area.ncr)["amenity"="fire_station"];
+nwr(area.ncr)["amenity"="police"];
+nwr(area.ncr)["amenity"="hospital"];
+nwr(area.ncr)["leisure"="pitch"]["sport"~"basketball"];
+```
+
+### High fire risk, an estimate
+
+No public list of BFP's fire-prone barangays was found, so outside Pasay the
+map shows RepLiT's own estimate, always marked "estimate, not from BFP".
+`scripts/fire_risk.py` makes it from three files here and writes
+`metro-manila-fire-risk-estimates.csv`. A barangay is high when it has
+
+- 900 or more people per hectare, or
+- 500 or more, with the nearest fire station over 1 km from its middle.
+
+People are the 2020 Census's (`metro-manila-population-2020.csv`), hectares are
+the whole barangay by PSA's outline, and stations are the list above. The
+result: 279 of 1,509 barangays, 223 of them in Manila and 32 in Caloocan, and
+none in nine of the other cities.
+
+**How weak it is.** Pasay's list (below) comes from fire records, so the rule
+was checked against it: it calls 54 of Pasay's 201 barangays high, and 30 of
+those (56%) are on the list, which holds 43% of the city. That is only a little
+better than chance. Crowding says how far a fire could spread and how many it
+would reach, not where one will start. Fire records from BFP would replace it.
+
+**Citation (APA 7)**
+
+> Philippine Statistics Authority. (2023). *Philippines: Total population by
+> barangay, 2020 Census of Population and Housing* [Data set]. Humanitarian
+> Data Exchange. Retrieved December 25, 2026, from
+> https://data.humdata.org/dataset/2020-census-total-population-by-barangay_admin4.
+
+Licence: CC BY. Two of PSA's 1,712 outlines have no census count: Manila North
+Cemetery and the mall at Tutuban.
+
 ## Streets: what a fire is called
 
 **Fetched 19 November 2026** for v1.12.42 ("Corner, else Near"): Metro
@@ -269,7 +353,8 @@ What the file carries beyond PSA's names:
 - Caloocan's Barangay 176 is one barangay: PSA draws no outlines for 176-A to
   176-F, so none are invented.
 
-**High fire-risk zones** (`pasay-high-fire-risk-barangays.csv`): the 86
+**High fire-risk zones in Pasay** (`pasay-high-fire-risk-barangays.csv`; other
+cities have [an estimate](#high-fire-risk-an-estimate)): the 86
 barangays of Pasay's Zones 8, 11, 13, 14, 15, 16, 19 and 20, from RepLiT's
 research-based fire incident assessment (2022-01-01 to 2026-11-19). They are
 shown as "High fire-risk zone (research-based)", never as a BFP designation,
@@ -286,6 +371,7 @@ of Pasay* the assessment cites:
 - **Share-alike.** If the layers are ever published as a database, for
   example as a download, they must be offered under the ODbL too. Showing them
   on RepLiT's map does not trigger this.
-- **The lists in `docs/`** (`evacuation-sites/`, `hydrants/`, `metro-manila/`)
-  are extracts of OpenStreetMap, so they are © OpenStreetMap contributors and
-  available under the ODbL 1.0 too.
+- **The lists in `docs/`** (`evacuation-sites/`, `hydrants/`, and those in
+  `metro-manila/` whose name ends in `-osm`) are extracts of OpenStreetMap, so
+  they are © OpenStreetMap contributors and available under the ODbL 1.0 too.
+  The population list is PSA's, under CC BY.

@@ -9,6 +9,8 @@ import { t } from '../i18n/i18n.jsx';
  * same as the app's (lib/widgets/map_layer_gate.dart). Incidents are drawn at
  * every zoom. */
 export const LAYER_MIN_ZOOM = 14;
+/* Until this zoom a place is a dot, from here its icon (PlaceMarker.jsx). */
+export const ICON_MIN_ZOOM = 16;
 
 /* How far past the map's edges its points are still drawn, as a share of the
  * view, so a short pan finds them already there. */
@@ -19,18 +21,19 @@ function viewOf(map) {
 }
 
 /* Inside a MapContainer. From LAYER_MIN_ZOOM in, it renders [children], a
- * function of `near(lat, lng)`: true for a point on the screen or just off it,
- * so a page draws only the points nearby. Leaflet would otherwise build every
- * point in Metro Manila; the app's map leaves the off-screen ones out on its
- * own. Below that zoom, while [active] (a layer with points is on), it shows a
- * note to zoom in; [className] places it on a page with a panel over the map. */
+ * function of `near(lat, lng)`, true for a point on the screen or just off it,
+ * and of the zoom, so a page draws only the points nearby. Leaflet would
+ * otherwise build every point in Metro Manila; the app's map leaves the
+ * off-screen ones out on its own. Below that zoom, while [active] (a layer
+ * with points is on), it shows a note to zoom in; [className] places it on a
+ * page with a panel over the map. */
 export default function ZoomGate({ children, active = true, className }) {
   const map = useMap();
   const [view, setView] = useState(() => viewOf(map));
   // `moveend` follows every pan and every zoom; `resize` a map that changed size.
   useMapEvents({ moveend: () => setView(viewOf(map)), resize: () => setView(viewOf(map)) });
   if (view.zoom >= LAYER_MIN_ZOOM) {
-    return children((lat, lng) => view.bounds.contains([lat, lng]));
+    return children((lat, lng) => view.bounds.contains([lat, lng]), view.zoom);
   }
   if (!active) return null;
   return (

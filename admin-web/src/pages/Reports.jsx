@@ -209,7 +209,7 @@ function ReportView({
         phase === 'loading' ? (
           <StatePanel kind="loading" skeleton="lines" rows={8} title={t('Loading the CIAR…')} busy />
         ) : phase === 'error' ? (
-          <StatePanel kind="error" title={t('The CIAR couldn’t load')} description={error ?? t('The report and the audit log are on record all the same.')} onRetry={retry} />
+          <StatePanel kind="error" title={t('The CIAR couldn’t load')} description={error ?? t('The report and the audit log are on record.')} onRetry={retry} />
         ) : (
           <CiarView ciar={ciar} />
         )
@@ -301,7 +301,7 @@ export default function Reports({
       <PageHeader
         eyebrow={org?.name ?? t('Records')}
         title={t('Reports & CIAR')}
-        description={t('Post-incident reports filed by the teams that responded, and each incident’s CIAR.')}
+        description={t('Every team’s post-incident report, and each incident’s CIAR.')}
         actions={(
           <button type="button" className="rpl-button rpl-button--secondary" onClick={() => setAttempt((a) => a + 1)} disabled={state.phase === 'loading'}>{t('Refresh')}</button>
         )}
@@ -316,7 +316,7 @@ export default function Reports({
       ) : state.phase === 'error' ? (
         <StatePanel kind="error" title={t('The reports couldn’t load')} description={state.error} onRetry={() => setAttempt((a) => a + 1)} />
       ) : state.rows.length === 0 ? (
-        <EmptyState icon="reports" title={t('No reports filed yet')}>{t('A team captain files a post-incident report on the mobile app after the fire is out.')}</EmptyState>
+        <EmptyState icon="reports" title={t('No reports filed yet')}>{t('Team captains file them in the app after the fire is out.')}</EmptyState>
       ) : (
         <>
           <div className="web-table-wrap">

@@ -54,7 +54,7 @@ def test_every_resident_message_is_in_both_languages() -> None:
 def test_the_english_table_the_lifecycle_tests_read_is_unchanged() -> None:
     assert incident_notify._REPORTER_MESSAGES["incident_verified"] == (
         "Report verified",
-        "Your fire report was verified. Responders are being assigned.",
+        "Responders are being assigned.",
     )
 
 
@@ -230,7 +230,7 @@ async def test_the_verifying_team_is_named_in_tagalog_too(
         "incident_verified",
     )
     (sent,) = push.sent
-    assert sent["body"].startswith("Na-verify ng Hercules Fire Brigade")
+    assert sent["body"].startswith("Na-verify ito ng Hercules Fire Brigade")
 
 
 # --------------------------------------------------------------------------- #

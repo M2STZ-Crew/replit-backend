@@ -125,7 +125,7 @@ export default function AlarmBanner({ onOpen }) {
                 {reportsOf(inc)} · {statusLabel(inc.status)} ·{' '}
                 <span title={new Date(inc.reported_at).toLocaleString()}>
                   {clock(inc.reported_at)}, {ago(inc.reported_at, now)}
-                </span>{t('. Opening the incident stops the sound; it doesn’t acknowledge it.')}</p>
+                </span>{t('. Opening it stops the sound; it doesn’t acknowledge it.')}</p>
             </div>
             <span className="rpl-alarm-loop">
               <img src="/icons/volume.svg" alt="" width="16" height="16" />{t('Looping until answered')}</span>
@@ -138,7 +138,7 @@ export default function AlarmBanner({ onOpen }) {
       {(!canSound || alarm.permission === 'default') && (
         <div className="rpl-alarms-hints">
           {!canSound && (
-            <p>{t('The browser is holding the alarm sound back. Click anywhere on this page to let it ring.')}</p>
+            <p>{t('The browser is blocking the alarm sound. Click anywhere to let it ring.')}</p>
           )}
           {alarm.permission === 'default' && (
             <p>{t('Want an alert when this tab is in the background?')}{' '}

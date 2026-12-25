@@ -31,7 +31,9 @@ class _Executor(Protocol):
     async def execute(self, query: str, *args: Any) -> str: ...
 
 _UUID = r"[0-9a-fA-F-]{36}"
-_MAP_LAYER = r"/map/(?:hydrants|evacuation-sites|risk-zones|bodies-of-water|underground-cisterns)"
+_MAP_LAYER = (
+    r"/map/(?:hydrants|evacuation-sites|risk-zones|bodies-of-water|underground-cisterns|facilities)"
+)
 
 
 @dataclass(frozen=True)

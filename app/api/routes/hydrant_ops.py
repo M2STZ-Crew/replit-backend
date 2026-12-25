@@ -1,186 +1,181 @@
-"""Hydrant ground-truth override + BFP CSV import (Phase 12, Section 12).
+"""Checking hydrants and fire tanks on site, and BFP's hydrant list (Phase 12,
+Section 12; v1.12.60).
 
-Fire-Volunteer sub-admins set/clear a hydrant's ground-truth status (audited to
-audit_logs); the override wins over the BFP-synced status in effective_status.
-Admins bulk-sync BFP hydrant status from a CSV. These sit on top of the generic
-admin hydrant CRUD in map_layers_admin.
+A Fire Volunteer or BFP coordinator or responder who checked a hydrant or fire
+tank says it is Functional or Non-functional, or takes the check back; each is
+in the audit log. An Admin imports BFP's own list from a CSV. These sit on top
+of the generic Admin CRUD in map_layers_admin.
 """
 
 from __future__ import annotations
 
 import csv
 import io
-import json
-from typing import Annotated
+from datetime import UTC, datetime
+from typing import Annotated, Any
 from uuid import UUID
 
-import asyncpg
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, Request, UploadFile
 
 from app.api.deps import DatabaseDep, MapManager, StaffUser
-from app.core.exceptions import (
-    BadRequestError,
-    ForbiddenError,
-    MigrationPendingError,
-    NotFoundError,
-)
+from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
 from app.core.logging import get_logger
 from app.db.session import Database
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.map_layer import (
-    HydrantGroundTruthRequest,
+    CisternResponse,
     HydrantImportResult,
     HydrantResponse,
+    WaterCheckRequest,
+)
+from app.services.water_status import (
+    CHECKED_SOURCES,
+    CISTERN_COLS,
+    HYDRANT_COLS,
+    checks_water,
+    save_check,
 )
 
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/map", tags=["map-layers"])
 
-_HYDRANT_COLS = (
-    "id, code, latitude, longitude, address, bfp_status::text as bfp_status, "
-    "bfp_synced_at, ground_truth_status::text as ground_truth_status, "
-    "ground_truth_by, ground_truth_at, ground_truth_notes, "
-    "effective_status::text as effective_status, source, is_active, "
-    "created_at, updated_at, "
-    # Verified while checked on the ground in the last 6 months (v1.12.46:
-    # gray on every map until then).
-    "(ground_truth_at is not null and ground_truth_at > now() - interval '6 months') "
-    "as verified, "
-    # Who checked it, so the answer to a check says so at once (v1.12.43).
-    "(select u.full_name from public.users u "
-    " where u.id = hydrants.ground_truth_by) as checked_by_name, "
-    "(select o.name from public.users u "
-    " join public.organizations o on o.id = u.primary_org_id "
-    " where u.id = hydrants.ground_truth_by) as checked_by_org"
-)
-# BFP's own words in its CSV; "low pressure" and "no access" come from the field.
+_COLS = {"hydrant": HYDRANT_COLS, "cistern": CISTERN_COLS}
+_NOT_FOUND = {"hydrant": "Hydrant not found.", "cistern": "Fire tank not found."}
+# The column each kind's answer carries its status in.
+_STATUS = {"hydrant": "effective_status", "cistern": "status"}
+# BFP's own words in its CSV.
 _VALID_STATUS = {"operational", "non_operational", "under_maintenance", "unknown"}
 
 
-def _require_fire_vol_subadmin(user: AuthenticatedUser) -> None:
-    """Who sets a hydrant's status from the field.
-
-    Section 12 had Fire Volunteer coordinators only. Since 19 Nov 2026
-    (v1.12.43, the user's answers) it is Fire Volunteer and BFP coordinators,
-    and their responders "when they reach it": whoever checks it on site.
-    """
-    fire_staff = user.role in ("sub_admin", "response_team") and user.agency_type in (
-        "fire_volunteer",
-        "bfp",
-    )
-    if not fire_staff:
+def _assert_checks_water(user: AuthenticatedUser) -> None:
+    if not checks_water(user):
         raise ForbiddenError(
-            "A hydrant's status is set by Fire Volunteer and BFP coordinators and "
-            "responders, after checking it on site.",
+            "Only Fire Volunteer and BFP coordinators and responders check hydrants "
+            "and fire tanks.",
             error_code="not_fire_staff",
         )
 
 
-async def _audit_hydrant(
-    db: Database,
-    user: AuthenticatedUser,
-    hydrant_id: UUID,
-    action: str,
-    before: str | None,
-    after: str | None,
-    notes: str | None,
-) -> None:
-    """Append an audit_logs row for a hydrant ground-truth change (append-only table)."""
-    await db.execute(
-        """
-        insert into public.audit_logs
-            (actor_user_id, actor_role, actor_agency, action, entity_type, entity_id,
-             before_state, after_state, metadata)
-        values ($1, $2::public.user_role, $3::public.agency_type, $4, 'hydrant', $5,
-                $6::jsonb, $7::jsonb, $8::jsonb)
-        """,
-        user.id,
-        user.role,
-        user.agency_type,
-        action,
-        hydrant_id,
-        json.dumps({"ground_truth_status": before}),
-        json.dumps({"ground_truth_status": after}),
-        json.dumps({"notes": notes}),
+async def _load(db: Database, kind: str, source_id: UUID) -> dict[str, Any]:
+    table = CHECKED_SOURCES[kind][0]
+    row = await db.fetchrow(
+        f"select {_COLS[kind]} from public.{table} where id = $1", source_id
     )
+    if row is None:
+        raise NotFoundError(_NOT_FOUND[kind])
+    return dict(row)
+
+
+async def _check(
+    kind: str,
+    source_id: UUID,
+    payload: WaterCheckRequest,
+    request: Request,
+    user: AuthenticatedUser,
+    db: Database,
+) -> dict[str, Any]:
+    """Save what the check found; the source as every map now shows it."""
+    _assert_checks_water(user)
+    if user.is_practice:
+        # A practice account sees its answer and changes nothing on the real map.
+        return {
+            **await _load(db, kind, source_id),
+            _STATUS[kind]: payload.status,
+            "ground_truth_status": payload.status,
+            "verified": True,
+            "ground_truth_by": user.id,
+            "ground_truth_at": datetime.now(UTC),
+            "ground_truth_notes": payload.notes,
+            "checked_by_name": user.full_name,
+        }
+    async with db.acquire() as conn, conn.transaction():
+        found = await save_check(
+            conn, request, user, kind, source_id, payload.status, notes=payload.notes
+        )
+    if not found:
+        raise NotFoundError(_NOT_FOUND[kind])
+    log.info("water_source_checked", kind=kind, source_id=str(source_id), by=str(user.id))
+    return await _load(db, kind, source_id)
+
+
+async def _uncheck(
+    kind: str, source_id: UUID, request: Request, user: AuthenticatedUser, db: Database
+) -> dict[str, Any]:
+    """Take the check back: the source is Unverified again."""
+    _assert_checks_water(user)
+    if user.is_practice:
+        return await _load(db, kind, source_id)
+    async with db.acquire() as conn, conn.transaction():
+        found = await save_check(conn, request, user, kind, source_id, None)
+    if not found:
+        raise NotFoundError(_NOT_FOUND[kind])
+    log.info("water_source_unchecked", kind=kind, source_id=str(source_id), by=str(user.id))
+    return await _load(db, kind, source_id)
 
 
 @router.post(
     "/hydrants/{layer_id}/ground-truth",
     response_model=HydrantResponse,
-    summary="Set a hydrant's status from the field (Fire Volunteer and BFP staff)",
+    summary="Say what checking a hydrant found (Fire Volunteer and BFP staff)",
 )
-async def set_hydrant_ground_truth(
-    layer_id: UUID, payload: HydrantGroundTruthRequest, user: StaffUser, db: DatabaseDep
+async def check_hydrant(
+    layer_id: UUID,
+    payload: WaterCheckRequest,
+    request: Request,
+    user: StaffUser,
+    db: DatabaseDep,
 ) -> HydrantResponse:
-    """Override the hydrant's effective status with a Fire-Vol ground-truth reading."""
-    _require_fire_vol_subadmin(user)
-    cur = await db.fetchrow(
-        "select ground_truth_status::text as gt from public.hydrants where id = $1", layer_id
+    """Functional or Non-functional, for the next six months or until the next check."""
+    return HydrantResponse.model_validate(
+        await _check("hydrant", layer_id, payload, request, user, db)
     )
-    if cur is None:
-        raise NotFoundError("Hydrant not found.")
-    try:
-        row = await db.fetchrow(
-            f"""
-            update public.hydrants
-               set ground_truth_status = $2::public.hydrant_status, ground_truth_by = $3,
-                   ground_truth_at = now(), ground_truth_notes = $4
-             where id = $1
-            returning {_HYDRANT_COLS}
-            """,
-            layer_id,
-            payload.status,
-            user.id,
-            payload.notes,
-        )
-    except asyncpg.InvalidTextRepresentationError as exc:
-        # "Low pressure" and "No access" arrive with migration 20261120090000.
-        log.warning("hydrant_status_waits_for_migration", status=payload.status)
-        raise MigrationPendingError(
-            "This status can be saved once the database is updated. "
-            "Working, Broken and Under maintenance can be saved now."
-        ) from exc
-    assert row is not None
-    await _audit_hydrant(
-        db, user, layer_id, "hydrant.override", cur["gt"], payload.status, payload.notes
-    )
-    log.info("hydrant_ground_truth_set", layer_id=str(layer_id), by=str(user.id))
-    return HydrantResponse.model_validate(dict(row))
 
 
 @router.delete(
     "/hydrants/{layer_id}/ground-truth",
     response_model=HydrantResponse,
-    summary="Clear a hydrant's ground-truth override (Fire-Vol sub-admin)",
+    summary="Take back a hydrant's check (Fire Volunteer and BFP staff)",
 )
-async def clear_hydrant_ground_truth(
-    layer_id: UUID, user: StaffUser, db: DatabaseDep
+async def uncheck_hydrant(
+    layer_id: UUID, request: Request, user: StaffUser, db: DatabaseDep
 ) -> HydrantResponse:
-    """Remove the Fire-Vol override so effective status falls back to BFP status."""
-    _require_fire_vol_subadmin(user)
-    cur = await db.fetchrow(
-        "select ground_truth_status::text as gt from public.hydrants where id = $1", layer_id
+    """The hydrant is Unverified again."""
+    return HydrantResponse.model_validate(
+        await _uncheck("hydrant", layer_id, request, user, db)
     )
-    if cur is None:
-        raise NotFoundError("Hydrant not found.")
-    row = await db.fetchrow(
-        f"""
-        update public.hydrants
-           set ground_truth_status = null, ground_truth_by = null,
-               ground_truth_at = null, ground_truth_notes = null
-         where id = $1
-        returning {_HYDRANT_COLS}
-        """,
-        layer_id,
+
+
+@router.post(
+    "/underground-cisterns/{layer_id}/ground-truth",
+    response_model=CisternResponse,
+    summary="Say what checking a fire tank found (Fire Volunteer and BFP staff)",
+)
+async def check_cistern(
+    layer_id: UUID,
+    payload: WaterCheckRequest,
+    request: Request,
+    user: StaffUser,
+    db: DatabaseDep,
+) -> CisternResponse:
+    """The same rule as a hydrant's (v1.12.60)."""
+    return CisternResponse.model_validate(
+        await _check("cistern", layer_id, payload, request, user, db)
     )
-    assert row is not None
-    await _audit_hydrant(
-        db, user, layer_id, "hydrant.override_cleared", cur["gt"], None, None
+
+
+@router.delete(
+    "/underground-cisterns/{layer_id}/ground-truth",
+    response_model=CisternResponse,
+    summary="Take back a fire tank's check (Fire Volunteer and BFP staff)",
+)
+async def uncheck_cistern(
+    layer_id: UUID, request: Request, user: StaffUser, db: DatabaseDep
+) -> CisternResponse:
+    """The fire tank is Unverified again."""
+    return CisternResponse.model_validate(
+        await _uncheck("cistern", layer_id, request, user, db)
     )
-    log.info("hydrant_ground_truth_cleared", layer_id=str(layer_id), by=str(user.id))
-    return HydrantResponse.model_validate(dict(row))
 
 
 @router.post(
@@ -193,8 +188,9 @@ async def import_hydrants_csv(
     db: DatabaseDep,
     file: Annotated[UploadFile, File()],
 ) -> HydrantImportResult:
-    """Bulk-upsert hydrant BFP status from a CSV (columns: code, latitude, longitude,
-    address, bfp_status). Existing hydrants are matched by code."""
+    """Add or move hydrants from BFP's list (columns: code, latitude, longitude,
+    address, bfp_status), matched by code. BFP's status stays on record; the map
+    says Unverified until someone checks the hydrant on site."""
     content = await file.read()
     try:
         text = content.decode("utf-8-sig")

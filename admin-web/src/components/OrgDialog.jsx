@@ -278,7 +278,7 @@ export default function OrgDialog({ org, application, glyph, color, onClose, can
           <section className="od-section">
             <h3 className="od-section-title">{t('Application')}</h3>
             {!app ? (
-              <p className="od-empty">{t('No application on file. This organization was added directly rather than through the affiliation form.')}</p>
+              <p className="od-empty">{t('No application on file. This organization was added directly.')}</p>
             ) : (
               <>
                 <dl className="od-facts">

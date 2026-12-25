@@ -192,7 +192,7 @@ export default function ActionRecord({ onOpenIncident }) {
       <PageHeader
         eyebrow={org?.name ?? t('Records')}
         title={t('Audit log')}
-        description={t('Append-only, grouped by incident. Each entry keeps the actor’s role and organization at the time.')}
+        description={t('Grouped by incident. Entries can’t be changed or deleted.')}
         actions={(
           <>
             <button type="button" className="rpl-button rpl-button--secondary" onClick={() => load()} disabled={phase === 'loading'}>{t('Refresh')}</button>
@@ -222,7 +222,7 @@ export default function ActionRecord({ onOpenIncident }) {
       ) : phase === 'error' ? (
         <StatePanel kind="error" title={t('The audit log couldn’t load')} description={error} onRetry={() => load()} />
       ) : rows.length === 0 ? (
-        <EmptyState icon="audit" title={t('Nothing recorded yet')}>{t('Entries appear as incidents are acknowledged, reports are filed and requests are decided.')}</EmptyState>
+        <EmptyState icon="audit" title={t('Nothing recorded yet')}>{t('Decisions, reports and requests appear here.')}</EmptyState>
       ) : (
         <>
           <p className="rpl-table-foot">

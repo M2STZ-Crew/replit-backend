@@ -355,8 +355,8 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
     : tab === 'closed'
       ? tr('Nothing closed yet.')
       : tab === 'routed'
-        ? tr('Nothing is routed to you right now. An incident that asks for your agency appears here, with its sound.')
-        : tr('No active incidents. A new incident appears here the moment its first report is clustered.');
+        ? tr('Incidents that ask for your agency appear here, with a sound.')
+        : tr('No active incidents.');
 
   return (
     <div className="rpl-page">
@@ -365,7 +365,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
         title={tr('Incidents')}
         description={split
           ? tr('Every active incident in Metro Manila. You can act on the ones routed to you.')
-          : tr('Every active incident in Metro Manila. Open one to see it in full and acknowledge it.')}
+          : tr('Every active incident in Metro Manila.')}
       />
 
       <AwayNotice incidents={live} />
@@ -445,8 +445,8 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
           {tab === 'closed'
             ? tr('An incident lands here once its reports are in and its CIAR is attached.')
             : tab === 'routed'
-              ? tr('An incident that asks for your agency appears here, with its sound. Every other one is under All active.')
-              : tr('New reports appear here with a sound. Closed incidents are under Closed.')}
+              ? tr('Incidents that ask for your agency appear here, with a sound. The others are under All active.')
+              : tr('New reports appear here, with a sound.')}
         </EmptyState>
       ) : (rows.length > 0 || !(fetchError || failed)) ? (
         <>

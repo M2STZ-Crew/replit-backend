@@ -50,7 +50,7 @@ function Ended({ link }) {
         <p className="lg-sub">
           {used
             ? t('The Admin account for this organization is already set up. Sign in with it, or ask the central hub for a new link.')
-            : t('Registration links work once and for a limited time. Ask the central hub that accepted your organization for a new one.')}
+            : t('Registration links work once and for a limited time. Ask the central hub for a new one.')}
         </p>
       </div>
       {used && <a className="lg-submit lg-submit--link" href="/login">{t('Go to sign in')}</a>}
@@ -109,7 +109,7 @@ export default function AdminRegistration({ link, domain, rule, checkPrefix, onC
             <span className="rf-status is-ok">{t('Accepted')}</span>
           </div>
           <h2 className="lg-title">{t('Set up your Admin account')}</h2>
-          <p className="lg-sub">{t('Choose the first part of your Admin email. The ending {domain} is fixed.', { domain })}</p>
+          <p className="lg-sub">{t('Choose the first part of your Admin email.')}</p>
         </div>
 
         {/* The answer to a prefix shows in the card below; the field keeps
