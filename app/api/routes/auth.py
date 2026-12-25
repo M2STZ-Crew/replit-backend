@@ -376,10 +376,10 @@ async def change_my_password(
 
     For every role, from the app's Profile and the Admin console's Settings. The
     current password is checked by signing in with it, so a phone left unlocked
-    cannot have its password changed. The new one is set with the service key,
-    which needs no GoTrue reauthentication nonce. Then every session but this
-    one is revoked — the check's own session included — and this device stays
-    signed in.
+    cannot have its password changed. The new one is set through this session,
+    which GoTrue then keeps while it revokes every other, the check's own
+    included. Set with the service key, as until v1.12.60, it revokes this one
+    too: the device could not renew, and was signed out when its hour ran out.
 
     A wrong current password is a 400, never a 401: the clients read 401 as an
     expired session and would sign the person out. Behind the session only,
@@ -404,9 +404,22 @@ async def change_my_password(
             "The current password is not right.", error_code="wrong_password"
         ) from exc
     password_attempts.succeeded(user.email)
-    await auth.admin_update_user(
-        user_id=str(user.id), attributes={"password": payload.new_password}
-    )
+    try:
+        await auth.update_user(
+            access_token=token,
+            attributes={
+                "password": payload.new_password,
+                "current_password": payload.current_password,
+            },
+        )
+    except AuthError:
+        # With "Secure password change" on, GoTrue asks a sign-in over a day old
+        # for an emailed code. The password was just checked, so it changes all
+        # the same; this device then signs in again within the hour.
+        log.info("password_change_with_service_key", user_id=str(user.id))
+        await auth.admin_update_user(
+            user_id=str(user.id), attributes={"password": payload.new_password}
+        )
     try:
         await auth.sign_out(access_token=token, scope="others")
     except (AuthError, ExternalServiceError):

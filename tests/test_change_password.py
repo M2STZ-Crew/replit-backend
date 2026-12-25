@@ -1,7 +1,7 @@
 """POST /auth/me/password: change my password, for every role.
 
 The current password is checked by signing in with it; the new one is set
-with the service key; every other session is revoked and this one kept. A
+through this session, which Supabase then keeps, and every other is revoked. A
 wrong current password is a 400 — never a 401, which the clients would read
 as an expired session and sign the person out.
 """
@@ -28,9 +28,10 @@ NEW = "new-password-2"
 class _Auth:
     """Supabase Auth as far as this endpoint uses it."""
 
-    def __init__(self, *, sign_out_fails: bool = False) -> None:
+    def __init__(self, *, sign_out_fails: bool = False, wants_a_code: bool = False) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.sign_out_fails = sign_out_fails
+        self.wants_a_code = wants_a_code
 
     async def sign_in_with_password(self, *, email: str, password: str) -> dict[str, Any]:
         self.calls.append(("sign_in", {"email": email, "password": password}))
@@ -38,10 +39,20 @@ class _Auth:
             raise AuthError("Invalid login credentials", details={"gotrue_status": 400})
         return {"access_token": "check-session", "refresh_token": "r"}
 
+    async def update_user(
+        self, *, access_token: str, attributes: dict[str, Any]
+    ) -> dict[str, Any]:
+        self.calls.append(("update", {"token": access_token, **attributes}))
+        if self.wants_a_code:
+            raise AuthError(
+                "Password update requires reauthentication", details={"gotrue_status": 400}
+            )
+        return {}
+
     async def admin_update_user(
         self, *, user_id: str, attributes: dict[str, Any]
     ) -> dict[str, Any]:
-        self.calls.append(("update", {"user_id": user_id, **attributes}))
+        self.calls.append(("admin_update", {"user_id": user_id, **attributes}))
         return {"id": user_id}
 
     async def sign_out(self, *, access_token: str, scope: str | None = None) -> None:
@@ -74,14 +85,25 @@ def test_the_password_changes_and_only_this_device_stays_signed_in(
     client: TestClient, role: str
 ) -> None:
     auth = _Auth()
-    user_id = _wire(auth, role=role)
+    _wire(auth, role=role)
     response = _change(client)
     assert response.status_code == 204
+    # Never with the service key: Supabase then ends this session as well, and
+    # the device is signed out when its hour runs out (v1.12.61).
     assert auth.calls == [
         ("sign_in", {"email": "m@x.ph", "password": CURRENT}),
-        ("update", {"user_id": user_id, "password": NEW}),
+        ("update", {"token": "this-session", "password": NEW, "current_password": CURRENT}),
         ("sign_out", {"token": "this-session", "scope": "others"}),
     ]
+
+
+def test_the_password_changes_even_when_supabase_wants_an_emailed_code(
+    client: TestClient,
+) -> None:
+    auth = _Auth(wants_a_code=True)
+    user_id = _wire(auth)
+    assert _change(client).status_code == 204
+    assert auth.calls[2] == ("admin_update", {"user_id": user_id, "password": NEW})
 
 
 def test_a_wrong_current_password_is_a_400_and_changes_nothing(client: TestClient) -> None:
@@ -118,7 +140,7 @@ def test_the_change_stands_when_the_other_sessions_cannot_be_revoked(
     auth = _Auth(sign_out_fails=True)
     _wire(auth)
     assert _change(client).status_code == 204
-    assert ("update", {"user_id": auth.calls[1][1]["user_id"], "password": NEW}) in auth.calls
+    assert [name for name, _ in auth.calls] == ["sign_in", "update", "sign_out"]
 
 
 def test_it_needs_a_session(client: TestClient) -> None:

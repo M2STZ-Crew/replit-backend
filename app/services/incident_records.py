@@ -17,6 +17,7 @@ from app.db.session import Database
 from app.schemas.alarm import alarm_label
 from app.schemas.post_incident_report import source_worked
 from app.services.fire_type import fire_type_text
+from app.services.water_names import source_joins_sql, source_name_sql
 
 # The audit entries about the fire itself, by the first word of their action. A
 # strike is about a person, and a correction stands beside the CIAR, not in it.
@@ -45,23 +46,11 @@ def water_used_sql(whose: str) -> str:
              order by w.source_type, w.source_id, w.created_at desc
         )
         select l.source_type, l.source_id,
-               coalesce(
-                   nullif(concat_ws(' · ', nullif(btrim(h.code), ''),
-                                    nullif(btrim(h.address), '')), ''),
-                   nullif(concat_ws(' · ', nullif(btrim(c.code), ''),
-                                    nullif(btrim(c.name), '')), ''),
-                   nullif(btrim(b.name), ''),
-                   case l.source_type when 'hydrant' then 'Hydrant'
-                                      when 'cistern' then 'Cistern'
-                                      else 'Body of water' end) as name,
+               {source_name_sql("l")} as name,
                l.worked, l.recorded_by, l.created_at as recorded_at
           from last_used l
-          left join public.hydrants h
-                 on l.source_type = 'hydrant' and h.id = l.source_id
-          left join public.underground_cisterns c
-                 on l.source_type = 'cistern' and c.id = l.source_id
-          left join public.bodies_of_water b
-                 on l.source_type = 'body_of_water' and b.id = l.source_id
+          join public.areas a on a.id = $1
+          {source_joins_sql("l")}
          order by l.created_at
     """
 

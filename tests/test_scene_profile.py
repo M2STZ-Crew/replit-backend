@@ -151,6 +151,35 @@ def test_the_scene_profile_is_stored_with_the_report(client: TestClient) -> None
     assert json.loads(backup)[0]["units"] == 2
 
 
+def test_a_filed_source_has_the_map_s_name_not_the_app_s(client: TestClient) -> None:
+    """An app before 2.0.5 calls a hydrant by its city (v1.12.61)."""
+    source = uuid4()
+
+    class _Map(_Db):
+        async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+            if "unnest($2::text[], $3::uuid[])" in query:
+                assert args == (_AREA, ["hydrant", "body_of_water"], [source, None])
+                return [{"n": 1, "name": "Fire hydrant, 225 m from the fire"}]
+            return await super().fetch(query, *args)
+
+    state = _State("post_incident_report", joined=[_ORG])
+    _as(_captain(_ORG), _Map(state))
+    used = [
+        {"source_type": "hydrant", "source_id": str(source), "name": "Pasig City", "worked": True},
+        # Not on the map: the captain's words are all there is.
+        {"source_type": "body_of_water", "name": "A neighbour's pool"},
+    ]
+    sent = client.post(
+        f"/incidents/{_AREA}/post-incident-report", json={**_BODY, "water_used": used}
+    )
+    assert sent.status_code == 201, sent.text
+    water = json.loads(state.inserted[21])
+    assert [w["name"] for w in water] == [
+        "Fire hydrant, 225 m from the fire", "A neighbour's pool",
+    ]
+    assert water[0]["source_id"] == str(source) and water[0]["worked"] is True
+
+
 def test_a_report_reads_back_with_its_scene_and_its_incident(client: TestClient) -> None:
     class _Filed(_Db):
         async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:

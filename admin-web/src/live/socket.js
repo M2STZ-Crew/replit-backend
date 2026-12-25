@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { getToken, liveSocketUrl } from '../api/client.js';
+import { currentToken, liveSocketUrl } from '../api/client.js';
 
 /* The server's live channel, as the app hears it (v1.12.53; 26 Nov 2026:
  * "the web isn't fast when getting info"; answered "Live, within a
@@ -45,8 +45,14 @@ export function openLiveSocket() {
   let wait = 2000;
   let retry = null;
 
-  function connect() {
-    const token = getToken();
+  async function connect() {
+    let token;
+    try {
+      token = await currentToken();
+    } catch {
+      schedule();
+      return;
+    }
     if (stopped || !token || typeof WebSocket === 'undefined') return;
     try {
       socket = new WebSocket(liveSocketUrl(token));

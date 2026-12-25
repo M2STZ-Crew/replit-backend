@@ -59,7 +59,7 @@ function hasStatus(access, inc, key) {
 }
 
 export default function IncidentDesk({ focusId = null, initialTab = null, onOpenRequest = null, onOpenReport = null }) {
-  const { incidents: live, loaded, failed, loadedAt, refresh: refreshFeed, acknowledge } = useLiveFeed();
+  const { incidents: live, loaded, failed, silent, loadedAt, refresh: refreshFeed, acknowledge } = useLiveFeed();
   const { org, console: access } = useConsole();
   const me = useAuth()?.user ?? null;
   const lastViewed = useSurfaceVisit('incidents');
@@ -416,7 +416,8 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
         <Select label={tr('Confidence')} value={band} onChange={setBand} options={confidenceOptions} />
       </div>
 
-      {(fetchError || (!needs && failed)) && (
+      {/* The feed's own failure is on top of the page after half a minute. */}
+      {(fetchError || (!needs && failed && !silent)) && (
         <div className="rpl-alert rpl-alert--danger" role="alert">
           <span className="rpl-alert-mark" aria-hidden="true">!</span>
           <div className="rpl-alert-text">

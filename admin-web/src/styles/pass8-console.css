@@ -392,13 +392,10 @@
 }
 .rpl-board .rpl-queue-label {
   min-width: 0;
-  overflow: hidden;
   color: var(--text);
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .rpl-board .rpl-queue-note {
   display: flex;

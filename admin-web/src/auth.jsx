@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
-import { api, getToken, setToken } from './api/client.js';
+import { api, signOutSaying } from './api/client.js';
+import { closedTooLong, endSession, getToken, onSignedOutElsewhere, startSession } from './api/session.js';
 import { t } from './i18n/i18n.jsx';
 
 // Exported for the development previews in docs/, which supply a fictional
@@ -85,14 +86,19 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return;
     }
+    if (closedTooLong()) {
+      signOutSaying(t('Your sign-in has ended. Sign in again.'));
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setStartupError(null);
     try {
       const me = await api.me();
       if (isConsoleRole(me.role)) setUser(me);
-      else setToken(null);
+      else endSession();
     } catch (e) {
-      if (e?.status === 401 || e?.status === 403) setToken(null);
+      if (e?.status === 401 || e?.status === 403) endSession();
       // The page's title already says the server was not reached.
       else setStartupError(e?.code === 'offline' ? t('Check your connection, then try again.') : e.message);
     } finally {
@@ -101,14 +107,16 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => { resume(); }, [resume]);
+  // Signed out in another tab: this one would show and sound nothing new.
+  useEffect(() => onSignedOutElsewhere(() => setUser(null)), []);
 
   async function login(email, password) {
     const res = await api.login(email, password);
-    setToken(res.access_token);
+    startSession(res);
     const me = await api.me();
     if (!isConsoleRole(me.role)) {
       await api.logout();
-      setToken(null);
+      endSession();
       throw new Error(refusalFor(me));
     }
     setUser(me);
@@ -117,7 +125,7 @@ export function AuthProvider({ children }) {
 
   async function logout() {
     await api.logout();
-    setToken(null);
+    endSession();
     setUser(null);
     setStartupError(null);
   }
