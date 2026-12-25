@@ -161,7 +161,7 @@ def _record_lines(records: dict[str, Any]) -> list[str]:
         named = ", ".join(units_text(a["name"], a["arrived"]) for a in came)
         lines.append(f"Organizations on scene: {named}")
     if water := water_text(records.get("water") or []):
-        lines.append(f"Water levels recorded: {water}")
+        lines.append(f"Water sources used: {water}")
     if requests := records.get("requests"):
         lines.append("Requests from the scene:")
         for r in requests:

@@ -64,7 +64,7 @@ def by_language(languages: dict[UUID, Language]) -> dict[Language, list[UUID]]:
 NEIGHBOUR_ALERT: dict[Language, tuple[str, str]] = {
     "en": (
         "Fire alert",
-        "Is there a fire near you? Tap this alert to send your own report.",
+        "Is there a fire near you? Tap to send your own report.",
     ),
     "tl": (
         "Alerto sa Sunog",
@@ -78,58 +78,57 @@ REPORTER_MESSAGES: dict[str, dict[Language, tuple[str, str]]] = {
     "incident_verified": {
         "en": (
             "Report verified",
-            "Your fire report was verified. Responders are being assigned.",
+            "Responders are being assigned.",
         ),
         "tl": (
             "Na-verify ang report mo",
-            "Na-verify na ang fire report mo. May mga responder nang ipinapadala.",
+            "May mga responder nang ipinapadala.",
         ),
     },
     "responder_dispatched": {
         "en": (
             "Responders dispatched",
-            "A response team has been dispatched to the incident you reported.",
+            "A team was sent to the fire you reported.",
         ),
         "tl": (
             "May responder nang ipinadala",
-            "May response team nang ipinadala sa insidenteng ini-report mo.",
+            "May team nang ipinadala sa sunog na ini-report mo.",
         ),
     },
     "incident_en_route": {
         "en": (
             "Help is on the way",
-            "Responders are on the way to the fire you reported. Open RepLiT to see them.",
+            "Tap to see the responders going to the fire you reported.",
         ),
         "tl": (
             "Papunta na ang tulong",
-            "Papunta na ang mga responder sa sunog na ini-report mo. Buksan ang "
-            "RepLiT para makita sila.",
+            "I-tap para makita ang mga responder na papunta sa sunog na ini-report mo.",
         ),
     },
     "incident_arrived": {
         "en": (
             "Responders on scene",
-            "Responders have arrived at the incident you reported.",
+            "They reached the fire you reported.",
         ),
         "tl": (
             "Nandiyan na ang mga responder",
-            "Dumating na ang mga responder sa insidenteng ini-report mo.",
+            "Nakarating na sila sa sunog na ini-report mo.",
         ),
     },
     "incident_resolved": {
         "en": (
             "Incident resolved",
-            "The incident you reported has been resolved. Stay safe.",
+            "The fire you reported is out.",
         ),
         "tl": (
             "Tapos na ang insidente",
-            "Naayos na ang insidenteng ini-report mo. Mag-ingat palagi.",
+            "Patay na ang sunog na ini-report mo.",
         ),
     },
     "incident_rejected": {
         "en": (
             "Report closed",
-            "Your report has been reviewed and closed.",
+            "Your report was reviewed and closed.",
         ),
         "tl": (
             "Sarado na ang report",
@@ -163,16 +162,18 @@ def fire_verified(language: Language, designation: str | None) -> tuple[str, str
     place = where(designation, language)
     if language == "tl":
         fire = f"ang sunog {place}" if place else "ang isang sunog"
+        see = "" if place else " I-tap para makita kung saan."
         return (
             "Kumpirmadong sunog",
-            f"Kinumpirma ng mga responder {fire}. Lumayo sa lugar at "
-            "bigyang-daan ang mga trak ng bumbero. I-tap para makita kung saan.",
+            f"Kinumpirma ng mga responder {fire}. Lumayo at bigyang-daan ang "
+            f"mga trak ng bumbero.{see}",
         )
     fire = f"a fire {place}" if place else "a fire"
+    see = "" if place else " Tap to see where."
     return (
         "Fire verified",
-        f"Responders verified {fire}. Stay away from the area and keep the "
-        "roads clear for fire trucks. Tap to see where.",
+        f"Responders verified {fire}. Stay away and keep the roads clear for "
+        f"fire trucks.{see}",
     )
 
 
@@ -185,25 +186,23 @@ def alarm_raised(
     if language == "tl":
         fire = f"ang sunog {place}" if place else "ang sunog"
         means = (
-            "Ito ang pinakamataas na alarma"
+            ", ang pinakamataas na alarma"
             if highest
-            else "Kailangan nito ng mas maraming bumbero at trak"
+            else ": kailangan nito ng mas maraming bumbero at trak"
         )
         return (
             "Itinaas ang alarma",
-            f"Nasa {level} na {fire}. {means}. Lumayo sa lugar at bigyang-daan "
-            "ang mga trak ng bumbero.",
+            f"Nasa {level} na {fire}{means}. Lumayo at bigyang-daan ang mga trak "
+            "ng bumbero.",
         )
     fire = f"The fire {place}" if place else "The fire"
     means = (
-        "That is the highest alarm"
-        if highest
-        else "That means it needs more firefighters and trucks"
+        ", the highest alarm" if highest else ": it needs more firefighters and trucks"
     )
     return (
         "Fire alarm raised",
-        f"{fire} is now at {level}. {means}. Stay away and keep the roads clear "
-        "for fire trucks.",
+        f"{fire} is now at {level}{means}. Stay away and keep the roads clear for "
+        "fire trucks.",
     )
 
 
@@ -287,8 +286,8 @@ def strike_message(
 def verified_by(language: Language, team: str) -> str:
     """The verified body naming the team that verified it — never the person."""
     if language == "tl":
-        return f"Na-verify ng {team} ang fire report mo. May mga responder nang ipinapadala."
-    return f"Your fire report was verified by {team}. Responders are being assigned."
+        return f"Na-verify ito ng {team}. May mga responder nang ipinapadala."
+    return f"{team} verified it. Responders are being assigned."
 
 
 # The National ID review's answer (app/services/national_id.py).

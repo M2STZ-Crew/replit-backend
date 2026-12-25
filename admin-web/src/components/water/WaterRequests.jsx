@@ -8,8 +8,8 @@ import { t } from '../../i18n/i18n.jsx';
 /* Coordinators' water changes awaiting an Admin (v1.12.43; 19 Nov 2026:
  * "Status at once, rest approved"). A Fire Volunteer or BFP coordinator adds,
  * changes or switches off a water source from the app; approving applies it to
- * every map, and either answer is sent to the coordinator. A hydrant's status
- * never waits here: it is on the map the moment it is set. */
+ * every map, and either answer is sent to the coordinator. A check of a hydrant
+ * or cistern never waits here: it is on the map the moment it is saved. */
 
 export const WATER_REQUEST_LAYERS = ['hydrant', 'bodies_of_water', 'underground_cistern'];
 
@@ -26,8 +26,6 @@ const FIELD = {
   get description() { return t('Description'); },
   get water_type() { return t('Type'); },
   get capacity_liters() { return t('Capacity (litres)'); },
-  get bfp_status() { return t('Status'); },
-  get status() { return t('Status'); },
   get is_accessible() { return t('Accessible'); },
 };
 
@@ -107,7 +105,7 @@ export default function WaterRequests({ requests, loading, error, onRetry, targe
     else await api.rejectMapLayerRequest(req.id, text);
     setDeciding(null);
     onDecided(kind === 'approve'
-      ? t('Approved. It is on every map now, and the coordinator was told.')
+      ? t('Approved. It is on every map now.')
       : t('Rejected. The coordinator was told.'));
   }
 
@@ -116,7 +114,7 @@ export default function WaterRequests({ requests, loading, error, onRetry, targe
   if (requests.length === 0) {
     return (
       <EmptyState icon="water" title={t('No requests waiting')}>
-        {t('When a Fire Volunteer or BFP coordinator adds, changes or switches off a water source in the app, it waits here for you. Hydrant status needs no approval.')}
+        {t('Water sources that coordinators add, change or switch off wait here for you.')}
       </EmptyState>
     );
   }
@@ -133,8 +131,8 @@ export default function WaterRequests({ requests, loading, error, onRetry, targe
         eyebrow={deciding ? `${LAYER[deciding.req.layer_type]?.label ?? ''} · ${whatOf(deciding.req).label}` : ''}
         title={approving ? t('Approve this change?') : t('Reject this change?')}
         description={approving
-          ? t('It goes on every map at once, and the coordinator is told.')
-          : t('Nothing on the map changes. The coordinator is told, with your note.')}
+          ? t('It goes on every map at once.')
+          : t('Nothing on the map changes. The coordinator reads your note.')}
         confirmLabel={approving ? t('Approve') : t('Reject')}
         destructive={!approving}
         onClose={() => setDeciding(null)}

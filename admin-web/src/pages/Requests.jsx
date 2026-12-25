@@ -136,7 +136,7 @@ export default function Requests({
       holds: (i) => !i.sent && (i.open || (i.type === 'field' && i.recent)),
       caption: t('Requests waiting, and those answered in the last two days'),
       empty: t('Nothing waiting'),
-      emptyHint: t('A request appears here when someone on scene, or another organization, asks for water, equipment or backup, or to raise the alarm.'),
+      emptyHint: t('Requests for water, equipment, backup or a higher alarm appear here.'),
     },
     sends && {
       key: 'sent',
@@ -152,7 +152,7 @@ export default function Requests({
       holds: (i) => !i.open,
       caption: t('Answered requests'),
       empty: t('No answered requests yet'),
-      emptyHint: t('Requests move here once they are done or answered, or cancelled.'),
+      emptyHint: t('Answered and cancelled requests appear here.'),
     },
   ].filter(Boolean);
   const folder = folders.find((f) => f.key === tab) ?? folders[0];
@@ -201,8 +201,8 @@ export default function Requests({
           const sent = await api.askOrganizations(request);
           setAsking(null);
           setNotice(sent.length === 1
-            ? t('Asked {organization}. You’ll see the answer here.', { organization: sent[0].to_organization_name })
-            : t('Asked {count} organizations. You’ll see their answers here.', { count: sent.length }));
+            ? t('Asked {organization}.', { organization: sent[0].to_organization_name })
+            : t('Asked {count} organizations.', { count: sent.length }));
           if (!request.passesOn) open('sent');
           refresh();
         }}
@@ -279,8 +279,8 @@ export default function Requests({
         eyebrow={org?.name ?? t('Alarm Escalations')}
         title={t('Alarm Escalations')}
         description={can(access, PERM.DECIDE_ALARM)
-          ? t('Alarm escalations from the organizations on scene. You set the alarm level or decline.')
-          : t('From your Coordinators on scene and from other Admins. Every send and reply is written to the audit log.')}
+          ? t('Alarm escalations from the organizations on scene.')
+          : t('From your Coordinators on scene and from other Admins.')}
         actions={(
           <>
             {/* The page follows the server by itself; BFP's keeps its Refresh (A40). */}
@@ -347,7 +347,7 @@ export default function Requests({
       {error && inFolder.length > 0 && (
         <div className="rpl-alert rpl-alert--warn" role="status">
           <span className="rpl-alert-mark" aria-hidden="true">!</span>
-          <p className="rpl-alert-body">{t('Some requests may be missing: the last check failed. Trying again by itself.')}</p>
+          <p className="rpl-alert-body">{t('Some requests may be missing: the last check failed. Trying again.')}</p>
         </div>
       )}
 

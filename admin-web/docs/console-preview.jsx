@@ -187,14 +187,39 @@ if (import.meta.env.DEV) {
       { id: id(14), name: 'Example Medical Team', agency_type: 'medical', is_active: true, personnel_count: 2, equipment_count: 0 },
       { id: id(15), name: 'Example Barangay Office', agency_type: 'barangay', is_active: true, personnel_count: 1, equipment_count: 0 },
     ],
+    // One of each status (v1.12.60), and one whose check is too old to count.
     hydrants: [
-      { id: id(200), code: 'EX-074', latitude: 14.538, longitude: 121.0, address: 'Example Avenue corner Sample Street', bfp_status: 'operational', ground_truth_status: 'operational', ground_truth_at: at(180), effective_status: 'operational', source: 'manual', is_active: true, created_at: at(9000), updated_at: at(180) },
-      { id: id(201), code: 'EX-091', latitude: 14.541, longitude: 121.004, address: 'Sample Road', bfp_status: 'unknown', ground_truth_status: null, ground_truth_at: null, effective_status: 'non_operational', source: 'manual', is_active: true, created_at: at(9000), updated_at: at(4000) },
-    ],
+      { id: id(200), code: 'EX-074', latitude: 14.538, longitude: 121.0, address: 'Example Avenue corner Sample Street', verified: true, ground_truth_status: 'operational', ground_truth_at: at(180), checked_by_org: 'Example Fire Volunteers', effective_status: 'operational' },
+      { id: id(201), code: 'EX-091', latitude: 14.541, longitude: 121.004, address: 'Sample Road', verified: true, ground_truth_status: 'non_operational', ground_truth_at: at(4000), ground_truth_notes: 'Fictional example: no water, the valve is stuck.', checked_by_org: 'Example BFP Station', effective_status: 'non_operational' },
+      { id: id(202), code: 'EX-102', latitude: 14.5368, longitude: 121.0035, address: 'Example Lane', verified: false, ground_truth_status: null, ground_truth_at: null, effective_status: 'unknown' },
+      { id: id(203), code: 'EX-110', latitude: 14.5421, longitude: 121.0007, address: 'Sample Alley', verified: false, ground_truth_status: 'operational', ground_truth_at: at(60 * 24 * 200), checked_by_org: 'Example BFP Station', effective_status: 'unknown' },
+    ].map((h) => ({ bfp_status: 'unknown', source: 'manual', is_active: true, created_at: at(9000), updated_at: at(4000), ...h })),
     water: [
       { id: id(210), name: 'Example Creek', water_type: 'Creek', latitude: 14.535, longitude: 121.006, is_accessible: true, created_at: at(9000), updated_at: at(2000) },
     ],
-    cisterns: [],
+    cisterns: [
+      { id: id(215), name: 'Example court cistern', code: 'EX-C1', latitude: 14.5394, longitude: 121.0021, capacity_liters: 40000, address: null, description: null, verified: true, ground_truth_at: at(900), checked_by_org: 'Example Fire Volunteers', status: 'operational', is_active: true, created_at: at(9000), updated_at: at(900) },
+    ],
+    // Two evacuation sites, one of them an open court.
+    shelters: [
+      { id: id(216), name: 'Example covered court', latitude: 14.5361, longitude: 121.0008, capacity: 120, address: 'Example Street', contact_info: null, city: 'Example City', has_roof: true, is_active: true, created_at: at(9000), updated_at: at(9000) },
+      { id: id(217), name: 'Basketball court', latitude: 14.5389, longitude: 121.0056, capacity: null, address: 'Sample Street', contact_info: null, city: 'Example City', has_roof: false, is_active: true, created_at: at(9000), updated_at: at(9000) },
+    ],
+    facilities: [
+      { id: id(218), kind: 'fire_station', name: 'Example Fire Station', latitude: 14.5411, longitude: 120.9982, address: 'Example Avenue', city: 'Example City' },
+      { id: id(219), kind: 'police_station', name: 'Example Police Station', latitude: 14.5347, longitude: 120.9995, address: 'Sample Road', city: 'Example City' },
+      { id: id(222), kind: 'hospital', name: 'Example General Hospital', latitude: 14.5375, longitude: 121.0082, address: null, city: 'Example City' },
+    ].map((f) => ({ is_active: true, created_at: at(9000), updated_at: at(9000), ...f })),
+    // Three square barangays: one at high fire risk from research, one by the
+    // estimate, one neither.
+    barangays: [
+      { pcode: 'PH-EX-1', name: 'Barangay 901', kind: 'numbered', zone: 91, city: 'Example City', lat: 14.538, lng: 120.9985, fire_risk: { level: 'High', estimate: false, label: 'High fire-risk zone (research-based)' } },
+      { pcode: 'PH-EX-2', name: 'Barangay 902', kind: 'numbered', zone: 91, city: 'Example City', lat: 14.538, lng: 121.0035, fire_risk: { level: 'High', estimate: true, label: 'High fire risk (estimate, not from BFP)' } },
+      { pcode: 'PH-EX-3', name: 'Barangay 903', kind: 'numbered', zone: 91, city: 'Example City', lat: 14.538, lng: 121.0085, fire_risk: null },
+    ].map(({ lat, lng, ...b }) => ({
+      ...b,
+      area_geojson: JSON.stringify({ type: 'Polygon', coordinates: [[[lng - 0.0025, lat - 0.004], [lng + 0.0025, lat - 0.004], [lng + 0.0025, lat + 0.004], [lng - 0.0025, lat + 0.004], [lng - 0.0025, lat - 0.004]]] }),
+    })),
     // Fictional risk zones, each with the circle its Admin set.
     riskZones: [
       { id: id(220), barangay: 'Example 76', name: 'Example market row', risk_level: 'high', description: null, centroid_lat: 14.5352, centroid_lng: 121.0031, radius_m: 180, area_geojson: null, created_at: at(9000), updated_at: at(900) },
@@ -281,7 +306,7 @@ if (import.meta.env.DEV) {
     // The first has the scene profile v1.12.57 asks for; the second was sent
     // before it.
     reports: [
-      { id: id(700), area_id: id(105), area_designation: 'Near Example Street', reference: 'IR-2026-00142', place_line: 'Near Example Street, Barangay 000 Zone 0, Example City', area_status: ciarMode === 'corrected' || ciarMode === 'ready' ? 'closed' : 'post_incident_report', fire_type: 'structural', fire_subtype: 'residential', resolved_at: night('22:11:02'), incident_at: night('21:38:00'), fire_out_at: night('22:11:00'), filed_by: id(22), filed_by_name: 'Example Captain', filed_by_role: 'sub_admin', filed_by_agency: 'fire_volunteer', organization_id: id(11), organization_name: 'Example Fire Volunteers', units: [{ name: 'Example Tanker 1', type: 'Tanker' }], truck_label: 'Example Tanker 1', truck_type: 'Tanker', driver_name: 'Example Driver', roster: [{ name: 'Example Driver' }, { name: 'Example Lieutenant' }], equipment_taken: ['2 hoses', '1 nozzle'], smoke_colours: ['grey_white'], scene_signs: ['electrical_arcing'], water_used: [{ source_type: 'hydrant', name: 'EX-074', before_pct: 80, after_pct: 20 }, { source_type: 'hydrant', name: 'EX-091', before_pct: 40, after_pct: 10 }], backup_arrived: [{ name: 'Example BFP Station', agency: 'bfp', units: 2 }, { name: 'Example Medical Team', agency: 'medical', units: 1 }], notes: CIAR.parts[1].rows.find((r) => r.label === 'Narrative').text, false_alarm: false, submitted_at: night('22:24:08') },
+      { id: id(700), area_id: id(105), area_designation: 'Near Example Street', reference: 'IR-2026-00142', place_line: 'Near Example Street, Barangay 000 Zone 0, Example City', area_status: ciarMode === 'corrected' || ciarMode === 'ready' ? 'closed' : 'post_incident_report', fire_type: 'structural', fire_subtype: 'residential', resolved_at: night('22:11:02'), incident_at: night('21:38:00'), fire_out_at: night('22:11:00'), filed_by: id(22), filed_by_name: 'Example Captain', filed_by_role: 'sub_admin', filed_by_agency: 'fire_volunteer', organization_id: id(11), organization_name: 'Example Fire Volunteers', units: [{ name: 'Example Tanker 1', type: 'Tanker' }], truck_label: 'Example Tanker 1', truck_type: 'Tanker', driver_name: 'Example Driver', roster: [{ name: 'Example Driver' }, { name: 'Example Lieutenant' }], equipment_taken: ['2 hoses', '1 nozzle'], smoke_colours: ['grey_white'], scene_signs: ['electrical_arcing'], water_used: [{ source_type: 'hydrant', name: 'EX-074', worked: true }, { source_type: 'hydrant', name: 'EX-091', worked: false }], backup_arrived: [{ name: 'Example BFP Station', agency: 'bfp', units: 2 }, { name: 'Example Medical Team', agency: 'medical', units: 1 }], notes: CIAR.parts[1].rows.find((r) => r.label === 'Narrative').text, false_alarm: false, submitted_at: night('22:24:08') },
       { id: id(701), area_id: id(106), area_designation: 'Example Area 6', reference: 'IR-2026-00141', place_line: null, area_status: 'closed', fire_type: null, fire_subtype: null, resolved_at: at(1500), incident_at: at(1520), fire_out_at: null, filed_by: id(22), filed_by_name: 'Example Captain', filed_by_role: 'sub_admin', filed_by_agency: 'fire_volunteer', organization_id: id(11), organization_name: 'Example Fire Volunteers', units: [], truck_label: 'Example Tanker', truck_type: 'Tanker', driver_name: 'Example Driver', roster: [], equipment_taken: [], smoke_colours: [], scene_signs: [], water_used: [], backup_arrived: [], notes: null, false_alarm: true, false_alarm_note: 'Fictional example: smoke from a grill, no fire.', submitted_at: at(1490) },
     ],
     corrections: ciarMode === 'corrected' ? [
@@ -311,6 +336,8 @@ if (import.meta.env.DEV) {
         ['21:54:12', 'field_request.create', { kind: 'water', amount: '2,000 L', urgency: 'high', to_organization: 'Example BFP Station' }, {}],
         ['21:56:20', 'field_request.answer', { kind: 'water', before: 'sent', after: 'accepted', note: 'Fictional example: tender on the way' }, {}, 'bfp'],
         ['21:58:30', 'alarm.raise', { notes: 'Fictional example: strong wind' }, { alarm_level: 'second_alarm' }, 'bfp'],
+        ['22:01:10', 'water_reading.create', { source_type: 'hydrant', worked: true }, {}],
+        ['22:01:10', 'hydrant.override', { notes: null }, { ground_truth_status: 'operational' }],
         ['22:02:30', 'incident.under_control', {}, {}],
         ['22:11:02', 'incident.resolve', {}, {}],
         ['22:24:08', 'incident.post_incident_report', {}, { units: ['Example Tanker 1'], false_alarm: false, roster_count: 2 }],
@@ -358,8 +385,8 @@ if (import.meta.env.DEV) {
     'underground-cisterns': 'cisterns',
     'risk-zones': 'riskZones',
     'evacuation-sites': 'shelters',
+    facilities: 'facilities',
   };
-  fixtures.shelters ??= [];
 
   /* The Dashboard's statistics (ADM-20 to 20j): ADM-20's 18 fires in the 30
    * days to 28 Nov 2026, repeated back for 90 days and doubled for all
@@ -470,7 +497,8 @@ if (import.meta.env.DEV) {
       const row = {
         id: id(230 + Object.values(MAP_LAYERS).reduce((n, k) => n + fixtures[k].length, 0)),
         ...body,
-        effective_status: body.bfp_status,
+        // A new hydrant or cistern waits for a check on site.
+        ...(['hydrants', 'cisterns'].includes(key) ? { verified: false, effective_status: 'unknown', status: 'unknown' } : {}),
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
@@ -482,7 +510,7 @@ if (import.meta.env.DEV) {
       const key = MAP_LAYERS[changed[1]];
       const body = JSON.parse(init.body || '{}');
       fixtures[key] = fixtures[key].map((r) => (r.id === changed[2]
-        ? { ...r, ...body, effective_status: body.bfp_status ?? r.effective_status, updated_at: new Date().toISOString() }
+        ? { ...r, ...body, updated_at: new Date().toISOString() }
         : r));
       return json(fixtures[key].find((r) => r.id === changed[2]));
     }
@@ -669,6 +697,8 @@ if (import.meta.env.DEV) {
     if (pathname === '/map/underground-cisterns') return json(fixtures.cisterns);
     if (pathname === '/map/risk-zones') return json(fixtures.riskZones);
     if (pathname === '/map/evacuation-sites') return json(fixtures.shelters);
+    if (pathname === '/map/facilities') return json(fixtures.facilities);
+    if (pathname === '/map/barangays') return json(fixtures.barangays);
     // The accounts an Admin manages (ADM-48): fictional Coordinators and
     // Responders, one of them on a fire and one turned off.
     if (method === 'GET' && pathname === '/admin/coordinators') {
@@ -731,7 +761,7 @@ if (import.meta.env.DEV) {
         : { safe: 0, need_help: 0, not_in_area: 0, updated_at: null, help_visible: false, help: [], fire_out_votes: 0, fire_out_window_minutes: 10, fire_out_last_at: null });
     }
     if (/^\/incidents\/[^/]+\/nearest-water$/.test(pathname)) {
-      return json({ source_type: 'hydrant', source_id: id(200), name: 'EX-074', distance_m: 120, status: 'operational', level_pct: 80, checked_at: at(60 * 24 * 3), checked_by_organization: 'Example BFP Station' });
+      return json({ source_type: 'hydrant', source_id: id(200), name: 'EX-074', distance_m: 120, status: 'operational', checked_at: at(60 * 24 * 3), checked_by_organization: 'Example BFP Station' });
     }
     if (pathname === '/admin/verifications/pending') return json(fixtures.verifications);
     const areaEvidence = pathname.match(/^\/incidents\/([^/]+)\/reports$/);
@@ -841,7 +871,7 @@ if (import.meta.env.DEV) {
   const Opened = () => {
     if (startup === 'waking') return <StartupLoading />;
     if (startup === 'failed') {
-      return <StartupError message={t('Cannot reach the server. Check your connection and try again.')} onRetry={() => {}} onSignOut={() => {}} />;
+      return <StartupError message={t('Check your connection, then try again.')} onRetry={() => {}} onSignOut={() => {}} />;
     }
     return <Dashboard />;
   };

@@ -114,7 +114,7 @@ function CiarDocument({ ciar }) {
       <article className="rpl-panel rpl-ciar-doc" ref={doc} tabIndex={0} aria-label={t('CIAR')}>
         <p className="rpl-ciar-lock">
           <Icon name="lock" />
-          {t('Locked {time} · read only · compiled from the reports and the audit log, with an AI narrative', { time: momentText(ciar.locked_at) })}
+          {t('Locked {time} · read only · the narrative is written by AI', { time: momentText(ciar.locked_at) })}
         </p>
         {corrections.map((c) => (
           <div className="rpl-alert rpl-alert--warn" key={c.id}>
@@ -185,7 +185,7 @@ export default function CiarView({ ciar }) {
         ciar={ciar}
         plate={<span className="rpl-ciar-plate"><Icon name="reports" /></span>}
         title={t('No CIAR for this incident')}
-        body={t('This server isn’t set up to write one. The reports and the audit log are on record, and the PDF has them.')}
+        body={t('This server isn’t set up to write one. The PDF has the reports and the audit log.')}
         rows={[
           [ciar.reports_filed > 1 ? t('Last report sent') : t('Report sent'), sent],
           [t('Incident'), closed ? t('Closed') : t('Closes by itself')],
@@ -200,7 +200,7 @@ export default function CiarView({ ciar }) {
         tone="danger"
         plate={<span className="rpl-ciar-plate"><Icon name="error" /></span>}
         title={t('The CIAR couldn’t be generated')}
-        body={t('Every Post-Incident Report is saved. RepLiT tries again by itself every ten minutes.')}
+        body={t('Every Post-Incident Report is saved. RepLiT tries again every ten minutes.')}
         rows={[
           [t('Reference'), ciar.reference ?? '—'],
           [t('Post-incident report'), t('Saved — nothing to send again')],
@@ -218,7 +218,7 @@ export default function CiarView({ ciar }) {
         title={waiting.length === 1
           ? t('Waiting for {count} more report', { count: waiting.length })
           : t('Waiting for {count} more reports', { count: waiting.length })}
-        body={t('The CIAR is written once every team that joined has sent its Post-Incident Report.')}
+        body={t('The CIAR is written once every team has sent its Post-Incident Report.')}
         rows={[
           [t('Reports sent'), t('{count} of {total}', { count: ciar.reports_filed, total: ciar.reports_filed + waiting.length })],
           [t('Still to send'), waiting.join(', ') || '—'],
@@ -233,7 +233,7 @@ export default function CiarView({ ciar }) {
       // Lit, the mascot, in the circle the design keeps for it.
       plate={<span className="rpl-lit"><img src="/lit.webp" alt="" width="58" height="58" /></span>}
       title={t('Writing the CIAR')}
-      body={t('Lit is composing the formal report from the Post-Incident Reports. Usually under a minute.')}
+      body={t('Lit is writing it from the Post-Incident Reports. Usually under a minute.')}
       rows={[
         [ciar.reports_filed > 1 ? t('Last report sent') : t('Report sent'), sent],
         [t('Incident'), ending],

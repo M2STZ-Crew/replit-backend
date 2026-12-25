@@ -43,9 +43,7 @@ class LayerSpec:
 
 
 LAYER_SPECS: dict[str, LayerSpec] = {
-    "hydrant": LayerSpec(
-        "hydrants", HydrantCreate, HydrantUpdate, {"bfp_status": "public.hydrant_status"}
-    ),
+    "hydrant": LayerSpec("hydrants", HydrantCreate, HydrantUpdate, {}),
     "evacuation_site": LayerSpec(
         "evacuation_sites", EvacuationSiteCreate, EvacuationSiteUpdate, {}
     ),
@@ -55,9 +53,7 @@ LAYER_SPECS: dict[str, LayerSpec] = {
     "bodies_of_water": LayerSpec(
         "bodies_of_water", BodyOfWaterCreate, BodyOfWaterUpdate, {}
     ),
-    "underground_cistern": LayerSpec(
-        "underground_cisterns", CisternCreate, CisternUpdate, {"status": "public.hydrant_status"}
-    ),
+    "underground_cistern": LayerSpec("underground_cisterns", CisternCreate, CisternUpdate, {}),
     "equipment": LayerSpec(
         "equipment", EquipmentCreate, EquipmentUpdate, {"status": "public.equipment_status"}
     ),
@@ -118,12 +114,12 @@ async def _do_update(
 
 
 async def _waiting_for_migration(change: Coroutine[Any, Any, UUID]) -> UUID:
-    """Run a change; one the database cannot hold yet (switching water off, or
-    a hydrant's "Low pressure", before migration 20261120090000) stays pending
-    with a 409 rather than failing."""
+    """Run a change; one the database cannot hold yet (switching water off
+    before migration 20261120090000) stays pending with a 409 rather than
+    failing."""
     try:
         return await change
-    except (asyncpg.exceptions.UndefinedColumnError, asyncpg.InvalidTextRepresentationError) as exc:
+    except asyncpg.exceptions.UndefinedColumnError as exc:
         raise MigrationPendingError() from exc
 
 

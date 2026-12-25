@@ -84,7 +84,7 @@ export default function AlarmDetail({
               </div>
               <div className="rpl-alert rpl-alert--info">
                 <span className="rpl-alert-mark" aria-hidden="true">i</span>
-                <p className="rpl-alert-body">{t('Only {org} sets the alarm level. Setting it updates {area} for every organization.', { org: orgName, area: areaOf(r) })}</p>
+                <p className="rpl-alert-body">{t('Only {org} sets the alarm level.', { org: orgName })}</p>
               </div>
             </div>
           ) : r.status === 'pending' && !waiting ? (
@@ -100,7 +100,7 @@ export default function AlarmDetail({
               <Icon name="visibility" />
               <div className="rpl-alert-text">
                 <p className="rpl-alert-title">{t('Waiting on BFP')}</p>
-                <p className="rpl-alert-body">{t('Only BFP sets the alarm level: a BFP Coordinator on the mobile app, or the BFP Admin here. Setting it updates {area} for every organization.', { area: areaOf(r) })}</p>
+                <p className="rpl-alert-body">{t('Only BFP sets the alarm level: a Coordinator in the app, or the BFP Admin here.')}</p>
               </div>
             </div>
           ) : r.status === 'cancelled' ? (
@@ -109,7 +109,7 @@ export default function AlarmDetail({
               <div className="rpl-alert-text">
                 <p className="rpl-alert-title">{t('Cancelled')}{r.reviewed_at ? ` · ${clock(r.reviewed_at)}` : ''}</p>
                 <p className="rpl-alert-body">
-                  {r.review_notes || t('Taken back before BFP answered. The alarm level was not changed.')}
+                  {r.review_notes || t('Taken back before BFP answered.')}
                 </p>
               </div>
             </div>
@@ -158,7 +158,7 @@ export default function AlarmDetail({
         open={confirm === 'decline'}
         eyebrow={t('{areaOf} · requested by {askedBy}', { areaOf: areaOf(r), askedBy: askedBy(r) })}
         title={t('Decline {level} for {areaOf}?', { level, areaOf: areaOf(r) })}
-        description={t('The alarm level stays as it is. Say why, so the organization on scene knows.')}
+        description={t('The alarm level stays as it is.')}
         confirmLabel={t('Decline')}
         destructive
         onClose={() => setConfirm(null)}
@@ -177,7 +177,7 @@ export default function AlarmDetail({
         open={confirm === 'cancel'}
         eyebrow={t('{areaOf} · requested by {askedBy}', { areaOf: areaOf(r), askedBy: askedBy(r) })}
         title={t('Cancel the escalation to {level}?', { level })}
-        description={t('BFP stops seeing it as waiting. It stays in History as Cancelled.')}
+        description={t('It stays in History as Cancelled.')}
         confirmLabel={t('Cancel escalation')}
         cancelLabel={t('Keep it')}
         onClose={() => setConfirm(null)}

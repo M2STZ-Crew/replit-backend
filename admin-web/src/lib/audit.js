@@ -4,6 +4,7 @@ import { ciarWord } from './ciarWords.js';
 import { fireName } from './place.js';
 import { requestWhat } from './requests.js';
 import { alarmLabel, fireTypeText } from './status.js';
+import { WATER_STATUS } from './water.js';
 
 /* The audit log in words (REPLIT (MAIN) 10 · A64, A65): what an entry did, what
  * it adds to that, and who did it. The Audit log page and a report's Audit
@@ -22,6 +23,7 @@ const CATEGORY = {
   get field_request() { return t('Request'); },
   get kyc() { return t('Identity'); },
   get hydrant() { return t('Water'); },
+  get cistern() { return t('Water'); },
   get water_reading() { return t('Water'); },
   get map_layer() { return t('Map layer'); },
   get user() { return t('Account'); },
@@ -74,7 +76,11 @@ const VERB = {
   get 'alarm.delete'() { return t('Deleted the alarm request'); },
   get 'field_request.create'() { return t('Asked for help on scene'); },
   get 'field_request.answer'() { return t('Answered a request'); },
-  get 'water_reading.create'() { return t('Recorded a water level'); },
+  get 'water_reading.create'() { return t('Used a water source'); },
+  get 'hydrant.override'() { return t('Checked a hydrant'); },
+  get 'hydrant.override_cleared'() { return t('Took back a hydrant check'); },
+  get 'cistern.override'() { return t('Checked a cistern'); },
+  get 'cistern.override_cleared'() { return t('Took back a cistern check'); },
   get 'kyc.approve'() { return t('Approved an ID'); },
   get 'kyc.reject'() { return t('Rejected an ID'); },
   get 'map_layer.create'() { return t('Added a place to the map'); },
@@ -142,10 +148,10 @@ const ANSWER = {
   get done() { return t('done'); },
   get cancelled() { return t('taken back'); },
 };
-const LEFT_IN = {
-  hydrant: (percent) => t('{percent}% left in a hydrant', { percent }),
-  cistern: (percent) => t('{percent}% left in a cistern', { percent }),
-  body_of_water: (percent) => t('{percent}% left in a body of water', { percent }),
+const SOURCE = {
+  get hydrant() { return t('Hydrant'); },
+  get cistern() { return t('Cistern'); },
+  get body_of_water() { return t('Body of water'); },
 };
 
 const joined = (...parts) => parts.filter(Boolean).join(' · ') || null;
@@ -154,6 +160,13 @@ const levelAnd = (m, before, after) => {
   return joined(level ? alarmLabel(level) : null, after.justification ?? m.notes);
 };
 const strike = (m) => (m.step ? t('Strike {step}', { step: m.step }) : null);
+const checkFound = (m, before, after) => joined(WATER_STATUS[after.ground_truth_status]?.label, m.notes);
+
+/// "H-074, worked": a water source a team drew from.
+export function sourceWorked(name, worked) {
+  if (worked == null || !name) return name ?? null;
+  return worked ? t('{name}, worked', { name }) : t('{name}, did not work', { name });
+}
 
 /* What each action adds, from what its entry kept: metadata, and the state
  * before and after. */
@@ -195,7 +208,9 @@ const DETAIL = {
     const said = [KIND[m.kind], ANSWER[m.after]].filter(Boolean).join(': ');
     return m.note ? `${said} (${m.note})` : said;
   },
-  'water_reading.create': (m) => (m.level_pct == null ? null : LEFT_IN[m.source_type]?.(m.level_pct)),
+  'water_reading.create': (m) => sourceWorked(SOURCE[m.source_type], m.worked ?? (m.level_pct == null ? null : m.level_pct > 0)),
+  'hydrant.override': checkFound,
+  'cistern.override': checkFound,
   'report_strike.give': strike,
   'report_strike.confirm': strike,
   'report_strike.decline': strike,

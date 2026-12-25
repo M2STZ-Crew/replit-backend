@@ -3,8 +3,8 @@
 Figma Stage 3 (17 Dec 2026): a unit at the scene may find no fire and close the
 incident as Declined with a short decline report (RES-15 to 17); every unit's
 own arrival is kept for its Runs (RES-12); on scene, units and Coordinators ask
-their own Admin for water, equipment or backup (RES-18, COO-20) and record how
-much water a source had left (RES-11).
+their own Admin for water, equipment or backup (RES-18, COO-20) and record
+whether the water source they used worked (RES-11; percentages before v1.12.60).
 """
 
 from __future__ import annotations
@@ -382,11 +382,16 @@ def test_each_request_carries_its_own_field() -> None:
             FieldRequestCreate(**missing)
 
 
-def test_water_levels_come_in_five_percent_steps() -> None:
-    WaterReadingCreate(source_type="hydrant", source_id=uuid4(), level_pct=35)
-    for bad in (37, -5, 105):
+def test_water_used_says_whether_the_source_worked() -> None:
+    source = {"source_type": "hydrant", "source_id": uuid4()}
+    assert WaterReadingCreate(**source, worked=False).worked is False
+    # App 2.0.3 says how much was left: any water at all, and it worked.
+    assert WaterReadingCreate(**source, level_pct=35).worked is True
+    assert WaterReadingCreate(**source, level_pct=0).worked is False
+    for bad in ({}, {"level_pct": -5}, {"level_pct": 105}, {"level_pct": "full"},
+                {"worked": None}):
         with pytest.raises(ValidationError):
-            WaterReadingCreate(source_type="hydrant", source_id=uuid4(), level_pct=bad)
+            WaterReadingCreate(**source, **bad)
 
 
 def _item(status: str = "sent", *, org: UUID = ORG, practice: bool = False) -> dict[str, Any]:
@@ -523,39 +528,83 @@ async def test_only_the_asked_organizations_admins_answer(requesting: dict[str, 
     assert raised.value.error_code == "already_answered"
 
 
-async def test_water_is_recorded_by_a_team_that_went(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def using_water(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
     async def on_scene(*args: Any, **kwargs: Any) -> str:
         return "fire_out"
 
-    sent: list[Any] = []
+    seen: dict[str, list[Any]] = {"sent": [], "checked": []}
 
     async def broadcast(incident_id: UUID, item: dict[str, Any]) -> None:
-        sent.append(item["level_pct"])
+        seen["sent"].append(item["worked"])
+
+    async def save_check(
+        conn: Any, request: Any, user: AuthenticatedUser, source_type: str, source_id: UUID,
+        found: str, *, area_id: UUID,
+    ) -> bool:
+        seen["checked"].append((source_type, source_id, found, area_id))
+        return True
 
     monkeypatch.setattr(field_requests, "_load_status", on_scene)
     monkeypatch.setattr(field_requests, "_assert_visible", _nothing)
     monkeypatch.setattr(field_requests, "record_audit", _nothing)
     monkeypatch.setattr(field_requests, "broadcast_water_reading", broadcast)
-    payload = WaterReadingCreate(source_type="hydrant", source_id=uuid4(), level_pct=40)
+    monkeypatch.setattr(field_requests, "save_check", save_check)
+    return seen
+
+
+async def _use_water(
+    user: AuthenticatedUser, *, source_type: str = "hydrant", worked: bool = True,
+    went: bool = True,
+) -> tuple[WaterReadingCreate, _Db]:
+    payload = WaterReadingCreate(source_type=source_type, source_id=uuid4(), worked=worked)
     reading = {
-        "id": uuid4(), "area_id": AREA, "source_type": "hydrant",
-        "source_id": payload.source_id, "level_pct": 40, "note": None,
+        "id": uuid4(), "area_id": AREA, "source_type": source_type,
+        "source_id": payload.source_id, "worked": worked, "note": None,
         "recorded_by": None, "recorded_by_name": "Juan dela Cruz",
         "organization_name": "Pasay Fire Volunteers",
         "created_at": datetime(2026, 12, 17, 14, 0, tzinfo=UTC),
     }
-    db = _Db(exists=True, rows=[reading])
+    db = _Db(exists=went, rows=[reading])
     result = await field_requests.create_water_reading(
         incident_id=AREA, payload=payload, request=None,  # type: ignore[arg-type]
-        user=_responder(), db=db,  # type: ignore[arg-type]
+        user=user, db=db,  # type: ignore[arg-type]
     )
-    assert result.level_pct == 40 and sent == [40]
+    assert result.worked is worked
+    return payload, db
+
+
+async def test_water_is_recorded_by_a_team_that_went(using_water: dict[str, list[Any]]) -> None:
+    _, db = await _use_water(_responder())
+    assert using_water["sent"] == [True]
     assert db.ran("from public.hydrants")
+    (_, saved), = db.ran("insert into public.water_readings")
+    assert saved[3] is True
     with pytest.raises(ConflictError):
-        await field_requests.create_water_reading(
-            incident_id=AREA, payload=payload, request=None,  # type: ignore[arg-type]
-            user=_responder(), db=_Db(exists=False),  # type: ignore[arg-type]
-        )
+        await _use_water(_responder(), went=False)
+
+
+@pytest.mark.parametrize("source_type", ["hydrant", "cistern"])
+@pytest.mark.parametrize(
+    ("worked", "found"), [(True, "operational"), (False, "non_operational")]
+)
+async def test_did_it_work_is_a_fire_teams_check_of_the_source(
+    using_water: dict[str, list[Any]], source_type: str, worked: bool, found: str
+) -> None:
+    payload, _ = await _use_water(_coordinator("bfp"), source_type=source_type, worked=worked)
+    assert using_water["checked"] == [(source_type, payload.source_id, found, AREA)]
+
+
+async def test_what_else_is_used_changes_no_map(using_water: dict[str, list[Any]]) -> None:
+    """A river has no status, police and medical teams don't check hydrants, and
+    a practice fire changes nothing real. The CIAR has each all the same."""
+    await _use_water(_responder(), source_type="body_of_water")
+    await _use_water(_responder("medical"))
+    practice = _responder()
+    practice.is_practice = True
+    await _use_water(practice)
+    assert using_water["checked"] == []
+    assert using_water["sent"] == [True, True, True]
 
 
 # --------------------------------------------------------------------------- #

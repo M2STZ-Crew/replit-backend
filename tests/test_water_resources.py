@@ -1,32 +1,48 @@
-"""v1.12.43: water resources managed from the field, one place in the console.
+"""Water sources on the map: who checks a hydrant or fire tank, and who adds one.
 
-19 Nov 2026, the user's answers: Fire Volunteer and BFP coordinators and
-responders set a hydrant's status after checking it (working, low pressure,
-broken, no access); coordinators add, change and switch off water sources for
-an Admin to approve; residents see where water is, never its status.
+19 Nov 2026 (v1.12.43), the user's answers: Fire Volunteer and BFP coordinators
+and responders set a hydrant's status after checking it; coordinators add,
+change and switch off water sources for an Admin to approve; citizens see where
+water is, never its status.
+
+25 Dec 2026 (v1.12.60): "downgrade hydrant from levels (0%, by 5% to 100%) to
+unverified (and make all the hydrants unverified because they need to verify
+it), functional, and non-functional only"; fire tanks follow the same rule.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import asyncpg
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.api.deps import get_current_user, get_database
+from app.api.routes import field_requests
 from app.core.config import get_settings
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
-from app.schemas.map_layer import HydrantGroundTruthRequest
+from app.schemas.map_layer import CisternUpdate, HydrantCreate, HydrantUpdate, WaterCheckRequest
+from app.services import water_status
 from app.services.staff_copy import map_request_decided
 
 NOW = datetime(2026, 11, 20, 2, 0, tzinfo=UTC)
+MIGRATION = " ".join(
+    (
+        Path(__file__).resolve().parents[1]
+        / "supabase/migrations/20261225100000_water_checks_and_metro_layers.sql"
+    )
+    .read_text(encoding="utf-8")
+    .split()
+)
 
 
 @pytest.fixture(autouse=True)
@@ -43,13 +59,14 @@ def _hydrant(**kw: Any) -> dict[str, Any]:
         "latitude": 14.5378,
         "longitude": 121.0014,
         "address": "F. Victor Street, Pasay",
-        "bfp_status": "operational",
+        "bfp_status": "unknown",
         "bfp_synced_at": None,
-        "ground_truth_status": "low_pressure",
+        "ground_truth_status": "non_operational",
         "ground_truth_by": uuid4(),
         "ground_truth_at": NOW,
-        "ground_truth_notes": "Weak flow at 8 PM.",
-        "effective_status": "low_pressure",
+        "ground_truth_notes": "No water at 8 PM.",
+        "effective_status": "non_operational",
+        "verified": True,
         "source": "openstreetmap:node/1",
         "is_active": True,
         "created_at": NOW,
@@ -61,27 +78,47 @@ def _hydrant(**kw: Any) -> dict[str, Any]:
     return row
 
 
+def _cistern(**kw: Any) -> dict[str, Any]:
+    row = _hydrant()
+    for column in ("bfp_status", "bfp_synced_at", "ground_truth_status", "source"):
+        del row[column]
+    row |= {
+        "name": "Harrison Plaza cistern",
+        "capacity_liters": 50000,
+        "description": None,
+        "status": row.pop("effective_status"),
+    }
+    return row | kw
+
+
 class _Db:
+    """The map's tables, with every write kept in ``saved``."""
+
     def __init__(self) -> None:
         self.hydrants = [_hydrant()]
+        self.cisterns = [_cistern()]
         self.inserted: dict[str, Any] | None = None
-        self.levels: list[dict[str, Any]] = []
-        self.levels_asked: list[tuple[Any, ...]] = []
+        self.on_the_map = True
+        self.saved: list[tuple[str, tuple[Any, ...]]] = []
+
+    @asynccontextmanager
+    async def acquire(self) -> AsyncIterator[Any]:
+        yield self
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        yield
 
     async def fetch(self, query: str, *args: Any) -> list[Any]:
         if "from public.hydrants" in query:
             return list(self.hydrants)
-        if "from public.water_readings" in query:
-            self.levels_asked.append(args)
-            return list(self.levels)
+        if "from public.underground_cisterns" in query:
+            return list(self.cisterns)
         return []
 
     async def fetchrow(self, query: str, *args: Any) -> Any:
-        if "select ground_truth_status::text as gt" in query:
-            return {"gt": None}
-        if "update public.hydrants" in query:
-            return {k: v for k, v in _hydrant(ground_truth_status=args[1]).items()
-                    if not k.startswith("checked_by")}
+        if "for update" in query:
+            return {"status": None} if self.on_the_map else None
         if "insert into public.map_layer_update_requests" in query:
             self.inserted = {
                 "id": uuid4(), "requested_by": args[0], "organization_id": args[1],
@@ -93,12 +130,16 @@ class _Db:
             return self.inserted
         if "from public.hydrants" in query:
             return self.hydrants[0]
+        if "from public.underground_cisterns" in query:
+            return self.cisterns[0]
         return None
 
     async def fetchval(self, query: str, *args: Any) -> Any:
         return None
 
     async def execute(self, query: str, *args: Any) -> str:
+        if query.strip().startswith(("update", "insert", "delete")):
+            self.saved.append((" ".join(query.split()), args))
         return "OK"
 
 
@@ -115,19 +156,70 @@ def client(db: _Db) -> Iterator[TestClient]:
     app.dependency_overrides.clear()
 
 
-def _as(role: str, agency: str | None = None) -> AuthenticatedUser:
+def _as(role: str, agency: str | None = None, **kw: Any) -> AuthenticatedUser:
     person = AuthenticatedUser(
-        id=uuid4(), role=role, email="staff@example.com", agency_type=agency
+        id=uuid4(), role=role, email="staff@example.com", agency_type=agency, **kw
     )
     app.dependency_overrides[get_current_user] = lambda: person
     return person
 
 
-def test_low_pressure_and_no_access_are_statuses() -> None:
-    assert HydrantGroundTruthRequest(status="low_pressure").status == "low_pressure"
-    assert HydrantGroundTruthRequest(status="no_access").status == "no_access"
+# --------------------------------------------------------------------------- #
+# Functional or Non-functional, once someone has checked it
+# --------------------------------------------------------------------------- #
+def test_a_check_finds_a_source_functional_or_not() -> None:
+    assert WaterCheckRequest(status="operational").status == "operational"
+    assert WaterCheckRequest(status="non_operational").status == "non_operational"
+    for neither in ("unknown", "80", ""):
+        with pytest.raises(ValidationError):
+            WaterCheckRequest(status=neither)
 
 
+@pytest.mark.parametrize(
+    ("before", "now"),
+    [
+        ("low_pressure", "operational"),
+        ("no_access", "non_operational"),
+        ("under_maintenance", "non_operational"),
+    ],
+)
+def test_what_app_2_0_3_can_still_say_becomes_one_of_the_two(before: str, now: str) -> None:
+    assert WaterCheckRequest(status=before).status == now
+
+
+def test_a_check_counts_for_six_months_and_nothing_else_does() -> None:
+    for columns, table in (
+        (water_status.HYDRANT_COLS, "hydrants"),
+        (water_status.CISTERN_COLS, "underground_cisterns"),
+    ):
+        assert water_status.status_sql(table) in columns
+        assert f"{water_status.verified_sql(table)} as verified" in columns
+    assert "interval '6 months'" in water_status.verified_sql("hydrants")
+    # What BFP's own list says is on record; the status never reads it.
+    assert "bfp_status" not in water_status.status_sql("hydrants")
+    # The nearest water leaves out a source known to be broken, by the same rule.
+    nearest = field_requests._NEAREST_WATER_SQL
+    assert water_status.status_sql("h") in nearest and water_status.status_sql("c") in nearest
+    assert "s.status <> 'non_operational'" in nearest
+
+
+def test_every_hydrant_starts_unverified_and_no_reading_is_a_percentage() -> None:
+    assert (
+        "update public.hydrants set bfp_status = 'unknown' where bfp_status <> 'unknown'"
+        in MIGRATION
+    )
+    assert "alter table public.water_readings add column if not exists worked boolean" in MIGRATION
+    # The server before v1.12.60 still saves a percentage and no answer.
+    assert "alter column level_pct drop not null" in MIGRATION
+    assert "check (worked is not null or level_pct is not null)" in MIGRATION
+
+
+_SOURCES = [("hydrants", "hydrant", "effective_status"),
+            ("underground-cisterns", "cistern", "status")]
+_TABLE = {"hydrant": "hydrants", "cistern": "underground_cisterns"}
+
+
+@pytest.mark.parametrize(("path", "kind", "_status"), _SOURCES)
 @pytest.mark.parametrize(
     ("role", "agency"),
     [
@@ -137,104 +229,121 @@ def test_low_pressure_and_no_access_are_statuses() -> None:
         ("response_team", "bfp"),
     ],
 )
-def test_fire_coordinators_and_responders_set_a_hydrants_status(
-    client: TestClient, role: str, agency: str
+def test_fire_coordinators_and_responders_check_a_source(
+    client: TestClient, db: _Db, role: str, agency: str, path: str, kind: str, _status: str
 ) -> None:
-    _as(role, agency)
+    person, source = _as(role, agency), uuid4()
     response = client.post(
-        f"/map/hydrants/{uuid4()}/ground-truth",
-        json={"status": "no_access", "notes": "A car parked on it."},
+        f"/map/{path}/{source}/ground-truth",
+        json={"status": "non_operational", "notes": "A car parked on it."},
     )
     assert response.status_code == 200, response.text
-    assert response.json()["ground_truth_status"] == "no_access"
+    (change, args), (logged, entry) = db.saved
+    assert change.startswith(f"update public.{_TABLE[kind]}")
+    assert args == (source, "non_operational", person.id, "A car parked on it.")
+    assert "insert into public.audit_logs" in logged
+    assert f"{kind}.override" in entry
+
+
+@pytest.mark.parametrize(("path", "kind", "_status"), _SOURCES)
+def test_a_check_can_be_taken_back(
+    client: TestClient, db: _Db, path: str, kind: str, _status: str
+) -> None:
+    _as("response_team", "bfp")
+    source = uuid4()
+    response = client.delete(f"/map/{path}/{source}/ground-truth")
+    assert response.status_code == 200, response.text
+    (_, args), (_, entry) = db.saved
+    assert args == (source, None, None, None)
+    assert f"{kind}.override_cleared" in entry
 
 
 @pytest.mark.parametrize(
     ("role", "agency"),
     [("sub_admin", "police"), ("response_team", "medical"), ("general_user", None)],
 )
-def test_nobody_else_sets_it(client: TestClient, role: str, agency: str | None) -> None:
+def test_nobody_else_checks_one(
+    client: TestClient, db: _Db, role: str, agency: str | None
+) -> None:
     _as(role, agency)
-    response = client.post(
-        f"/map/hydrants/{uuid4()}/ground-truth", json={"status": "operational"}
-    )
-    assert response.status_code == 403
+    for path, _, _ in _SOURCES:
+        response = client.post(
+            f"/map/{path}/{uuid4()}/ground-truth", json={"status": "operational"}
+        )
+        assert response.status_code == 403
+    assert db.saved == []
 
 
-def test_residents_see_where_hydrants_are_never_their_status(client: TestClient) -> None:
+@pytest.mark.parametrize(("path", "_kind", "status"), _SOURCES)
+def test_a_practice_account_changes_nothing_on_the_real_map(
+    client: TestClient, db: _Db, path: str, _kind: str, status: str
+) -> None:
+    """Google's reviewers sign in as practice staff: they see their answer, and
+    no real hydrant changes."""
+    _as("response_team", "bfp", is_practice=True, full_name="Practice Responder")
+    answered = client.post(f"/map/{path}/{uuid4()}/ground-truth", json={"status": "operational"})
+    assert answered.status_code == 200, answered.text
+    seen = answered.json()
+    assert (seen[status], seen["verified"]) == ("operational", True)
+    assert seen["checked_by_name"] == "Practice Responder"
+    assert client.delete(f"/map/{path}/{uuid4()}/ground-truth").status_code == 200
+    assert db.saved == []
+
+
+def test_a_source_off_the_map_is_not_found(client: TestClient, db: _Db) -> None:
+    db.on_the_map = False
+    _as("response_team", "bfp")
+    for path, _, _ in _SOURCES:
+        response = client.post(
+            f"/map/{path}/{uuid4()}/ground-truth", json={"status": "operational"}
+        )
+        assert response.status_code == 404
+    assert db.saved == []
+
+
+@pytest.mark.parametrize(("path", "kind", "status"), _SOURCES)
+def test_citizens_see_where_water_is_never_whether_it_works(
+    client: TestClient, db: _Db, path: str, kind: str, status: str
+) -> None:
     _as("general_user")
-    (resident_view,) = client.get("/map/hydrants").json()
-    assert resident_view["latitude"] == 14.5378
-    assert resident_view["effective_status"] == "unknown"
-    assert resident_view["ground_truth_status"] is None
-    assert resident_view["checked_by_org"] is None
+    (citizen_view,) = client.get(f"/map/{path}").json()
+    assert citizen_view["latitude"] == 14.5378
+    assert citizen_view[status] == "unknown"
+    assert citizen_view.get("ground_truth_status") is None
+    assert citizen_view["ground_truth_notes"] is None
+    assert citizen_view["checked_by_org"] is None
+    # Broken looks like Unverified: gray, on their map.
+    assert citizen_view["verified"] is False
+
+    works = {"verified": True, status: "operational"}
+    if kind == "hydrant":
+        db.hydrants = [_hydrant(ground_truth_status="operational", **works)]
+    else:
+        db.cisterns = [_cistern(**works)]
+    (citizen_view,) = client.get(f"/map/{path}").json()
+    assert (citizen_view[status], citizen_view["verified"]) == ("unknown", True)
 
     _as("response_team", "bfp")
-    (staff_view,) = client.get("/map/hydrants").json()
-    assert staff_view["effective_status"] == "low_pressure"
-    assert staff_view["checked_by_org"] == "BFP Pasay"
+    (staff_view,) = client.get(f"/map/{path}").json()
+    assert (staff_view[status], staff_view["checked_by_org"]) == ("operational", "BFP Pasay")
+    assert "levels" not in staff_view
 
 
-def test_staff_see_the_levels_recorded_at_a_source(
-    client: TestClient, db: _Db
-) -> None:
-    """v1.12.57: the map's water list and a source's history of levels."""
-    source = db.hydrants[0]["id"]
-    db.levels = [
-        {"source_id": source, "level_pct": pct, "recorded_at": NOW,
-         "organization_name": "Malibay Volunteer Fire Brigade"}
-        for pct in (80, 85, 90)
-    ] + [{"source_id": uuid4(), "level_pct": 5, "recorded_at": NOW,
-          "organization_name": None}]
-
-    _as("sub_admin", "police")
-    (staff_view,) = client.get("/map/hydrants").json()
-    assert [level["level_pct"] for level in staff_view["levels"]] == [80, 85, 90]
-    assert staff_view["levels"][0]["organization_name"] == "Malibay Volunteer Fire Brigade"
-    # Only a practice account sees the levels of a practice fire.
-    assert db.levels_asked == [("hydrant", False)]
-
-
-def test_a_residents_copy_has_no_levels(client: TestClient, db: _Db) -> None:
-    db.levels = [{"source_id": db.hydrants[0]["id"], "level_pct": 80,
-                  "recorded_at": NOW, "organization_name": None}]
-    _as("general_user")
-    (resident_view,) = client.get("/map/hydrants").json()
-    assert resident_view["levels"] == []
-    assert db.levels_asked == []
-
-
-@pytest.mark.parametrize(
-    ("path", "source_type"),
-    [("bodies-of-water", "body_of_water"), ("underground-cisterns", "cistern")],
-)
-def test_every_kind_of_source_asks_for_its_own_levels(
-    client: TestClient, db: _Db, monkeypatch: pytest.MonkeyPatch,
-    path: str, source_type: str,
-) -> None:
-    source = uuid4()
-    row = {
-        "id": source, "name": "Harrison Plaza cistern", "code": None,
-        "latitude": 14.55, "longitude": 120.99, "is_active": True,
-        "is_accessible": True, "status": "operational",
-        "created_at": NOW, "updated_at": NOW,
+def test_only_a_check_sets_a_status() -> None:
+    """Not an Admin's form, nor a Coordinator's proposal from before v1.12.60."""
+    old = {"latitude": 14.5, "longitude": 121.0, "bfp_status": "operational"}
+    assert "bfp_status" not in HydrantCreate.model_validate(old).model_dump()
+    assert HydrantUpdate.model_validate(old).model_dump(exclude_unset=True) == {
+        "latitude": 14.5, "longitude": 121.0,
     }
-    asked: list[Any] = []
-
-    async def fetch(query: str, *args: Any) -> list[Any]:
-        if "from public.water_readings" in query:
-            asked.append(args)
-            return [{"source_id": source, "level_pct": 60, "recorded_at": NOW,
-                     "organization_name": "BFP Pasay"}]
-        return [row]
-
-    monkeypatch.setattr(db, "fetch", fetch)
-    _as("response_team", "bfp")
-    (seen,) = client.get(f"/map/{path}").json()
-    assert asked == [(source_type, False)]
-    assert seen["levels"][0]["level_pct"] == 60
+    assert CisternUpdate.model_validate({"status": "operational"}).model_dump(
+        exclude_unset=True
+    ) == {}
 
 
+# --------------------------------------------------------------------------- #
+# Adding, changing and switching off a source
+# --------------------------------------------------------------------------- #
 def test_water_changes_are_proposed_by_fire_coordinators(
     client: TestClient, db: _Db
 ) -> None:
@@ -318,7 +427,7 @@ def _no_column() -> asyncpg.exceptions.UndefinedColumnError:
 
 
 class _BeforeMigration(_Db):
-    """No bodies_of_water.is_active, and no "Low pressure" or "No access" yet."""
+    """No bodies_of_water.is_active yet."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -340,10 +449,6 @@ class _BeforeMigration(_Db):
             if "is_active" in query:
                 raise _no_column()
             return _water(name=args[1])
-        if "update public.hydrants" in query and args[1] in ("low_pressure", "no_access"):
-            raise asyncpg.InvalidTextRepresentationError(
-                f'invalid input value for enum hydrant_status: "{args[1]}"'
-            )
         if "select layer_type::text" in query:
             return {
                 "layer_type": "bodies_of_water", "operation": "update",
@@ -382,20 +487,6 @@ def test_water_is_on_every_map_before_its_migration() -> None:
     (water,) = response.json()
     assert (water["name"], water["is_active"]) == ("Tripa de Gallina", True)
     assert one.status_code == 200, one.text
-
-
-def test_a_new_status_waits_for_its_migration_the_old_ones_do_not() -> None:
-    with _client_for(_BeforeMigration()) as client:
-        _as("response_team", "bfp")
-        waits = client.post(
-            f"/map/hydrants/{uuid4()}/ground-truth", json={"status": "low_pressure"}
-        )
-        saved = client.post(
-            f"/map/hydrants/{uuid4()}/ground-truth", json={"status": "non_operational"}
-        )
-    assert waits.status_code == 409
-    assert waits.json()["error"] == "migration_pending"
-    assert saved.status_code == 200, saved.text
 
 
 def test_switching_water_off_waits_for_its_migration_other_edits_do_not() -> None:

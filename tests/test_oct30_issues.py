@@ -73,6 +73,7 @@ class _MapDb:
             "code": "H-1", "bfp_status": "unknown", "effective_status": "unknown",
             "source": "manual", "barangay": "Barangay 76", "risk_level": "high",
             "centroid_lat": 14.5, "centroid_lng": 121.0, "radius_m": 300.0,
+            "has_roof": True, "kind": "fire_station",
         }
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
@@ -148,10 +149,47 @@ def test_a_hydrant_can_be_added_changed_and_deleted(
     hydrant = uuid4()
     body = {"code": "H-1", "latitude": 14.5, "longitude": 121.0}
     assert client.post("/map/hydrants", json=body).status_code == 201
-    changed = client.patch(f"/map/hydrants/{hydrant}", json={"bfp_status": "operational"})
+    changed = client.patch(f"/map/hydrants/{hydrant}", json={"address": "Taft Avenue"})
     assert changed.status_code == 200
+    # Its status is for whoever checks it on site to say (v1.12.60).
+    status = client.patch(f"/map/hydrants/{hydrant}", json={"bfp_status": "operational"})
+    assert status.status_code == 400
     assert client.delete(f"/map/hydrants/{hydrant}").status_code == 204
     assert [q.split()[0] for q in db.queries] == ["insert", "update", "delete"]
+
+
+@_EDITORS
+def test_a_station_or_hospital_can_be_added_changed_and_deleted(
+    client: TestClient, user: AuthenticatedUser
+) -> None:
+    """v1.12.60: a map layer each, for all of Metro Manila."""
+    db = _MapDb()
+    _wire(user, db)
+    place = uuid4()
+    body = {"kind": "hospital", "name": "Pasay City General Hospital",
+            "latitude": 14.5, "longitude": 121.0}
+    assert client.post("/map/facilities", json=body).status_code == 201
+    assert db.args[-1][:2] == ("hospital", "Pasay City General Hospital")
+    moved = client.patch(f"/map/facilities/{place}", json={"latitude": 14.51})
+    assert moved.status_code == 200
+    assert client.delete(f"/map/facilities/{place}").status_code == 204
+    assert [q.split()[0] for q in db.queries] == ["insert", "update", "delete"]
+    for bad in ({"kind": "bank"}, {"name": ""}, {"latitude": 91}):
+        assert client.post("/map/facilities", json={**body, **bad}).status_code == 422
+
+
+def test_an_open_court_is_an_evacuation_site_without_a_roof(client: TestClient) -> None:
+    db = _MapDb()
+    _wire(_admin("bfp"), db)
+    assert client.post("/map/evacuation-sites", json=_SITE).status_code == 201
+    assert db.args[-1][-1] is True, "a roof unless the Admin says otherwise"
+    assert client.post(
+        "/map/evacuation-sites", json={**_SITE, "has_roof": False}
+    ).status_code == 201
+    assert db.args[-1][-1] is False
+    assert client.patch(
+        f"/map/evacuation-sites/{uuid4()}", json={"has_roof": False}
+    ).status_code == 200
 
 
 def test_the_editor_sends_its_whole_form(client: TestClient) -> None:
@@ -181,6 +219,7 @@ def test_nobody_else_writes_the_shared_map(client: TestClient, user: Authenticat
     site = uuid4()
     assert client.post("/map/evacuation-sites", json=_SITE).status_code == 403
     assert client.patch(f"/map/risk-zones/{site}", json={"name": "x"}).status_code == 403
+    assert client.patch(f"/map/facilities/{site}", json={"name": "x"}).status_code == 403
     assert client.delete(f"/map/risk-zones/{site}").status_code == 403
     assert db.queries == [], "refused before anything touched the database"
 
@@ -199,7 +238,9 @@ def test_every_admin_keeps_deleting_water_sources(client: TestClient) -> None:
     assert client.delete(f"/map/hydrants/{uuid4()}").status_code == 204
 
 
-@pytest.mark.parametrize("path", ["hydrants", "evacuation-sites", "underground-cisterns"])
+@pytest.mark.parametrize(
+    "path", ["hydrants", "evacuation-sites", "underground-cisterns", "facilities"]
+)
 def test_only_the_editor_sees_what_was_switched_off(client: TestClient, path: str) -> None:
     db = _MapDb()
     _wire(_admin(hub=True), db)
@@ -215,7 +256,8 @@ def test_only_the_editor_sees_what_was_switched_off(client: TestClient, path: st
 
 @pytest.mark.parametrize(
     "path",
-    ["hydrants", "evacuation-sites", "risk-zones", "bodies-of-water", "underground-cisterns"],
+    ["hydrants", "evacuation-sites", "risk-zones", "bodies-of-water", "underground-cisterns",
+     "facilities"],
 )
 def test_a_change_to_the_map_leaves_a_record(path: str) -> None:
     layer = uuid4()

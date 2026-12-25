@@ -47,7 +47,7 @@ export default function AuthBrand({ join = null }) {
           {mark}
           <div className="lg-pitch">
             <h1 className="lg-headline">{t('Every organization that answers a fire in Metro Manila, on one map.')}</h1>
-            <p className="lg-lede">{t('Live incident awareness, affiliate governance and a permanent record of every response decision.')}</p>
+            <p className="lg-lede">{t('Live incidents, affiliates and a permanent record of every decision.')}</p>
           </div>
           {foot}
         </>
@@ -68,13 +68,11 @@ function JoinSteps({ step, sentAt }) {
     },
     {
       title: t('The central hub reviews it'),
-      text: sent
-        ? t('In review now. An Admin at the hub accepts or declines it.')
-        : t('An Admin at the hub accepts or declines it.'),
+      text: t('An Admin at the hub accepts or declines it.'),
     },
     {
       title: t('Accepted: you are on the network'),
-      text: t('Your Coordinator sign-in and a link to set its password arrive by email, then a link to set up your Admin for this console.'),
+      text: t('Your Coordinator sign-in arrives by email, then a link to set up your Admin for this console.'),
     },
   ];
   return (

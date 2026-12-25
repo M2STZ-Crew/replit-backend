@@ -227,8 +227,8 @@ export default function Accounts({ onOpenIncident }) {
         title={t('Accounts')}
         description={managesResponders
           ? (everyOrg
-            ? t('Coordinators and Responders of every organization. Dispatching stays with Coordinators.')
-            : t('You manage your organization’s Coordinator and Responder accounts. Dispatching stays with Coordinators.'))
+            ? t('Coordinators and Responders of every organization.')
+            : t('Your organization’s Coordinators and Responders.'))
           : t('Responder accounts are created by Coordinators.')}
         actions={actsHere && (
           <button type="button" className="rpl-button rpl-button--primary" onClick={() => setCreating(tab)}>

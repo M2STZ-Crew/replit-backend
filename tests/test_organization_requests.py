@@ -493,7 +493,7 @@ async def test_the_nearest_working_water(
     monkeypatch.setattr(field_requests, "_assert_visible", visible)
     row = {
         "source_type": "hydrant", "source_id": uuid4(), "name": "H-074", "distance_m": 120,
-        "status": "operational", "level_pct": 80, "checked_at": NOW,
+        "status": "operational", "checked_at": NOW,
         "checked_by_organization": "Malibay VFB",
     }
     found = await field_requests.nearest_water(

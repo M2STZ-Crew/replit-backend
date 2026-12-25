@@ -43,8 +43,7 @@ _MIGRATION = (
 _HYDRANT = {
     "source_type": "hydrant",
     "name": "H-074 \u00b7 Taft Avenue hydrant",
-    "before_pct": 80,
-    "after_pct": 20,
+    "worked": True,
     "recorded_by": "J. Pineda",
 }
 _SCENE = {
@@ -82,8 +81,7 @@ def test_each_tick_is_kept_once_in_the_form_s_order() -> None:
     [
         {"smoke_colours": ["purple"]},
         {"scene_signs": ["ghosts"]},
-        {"water_used": [{**_HYDRANT, "after_pct": 101}]},
-        {"water_used": [{**_HYDRANT, "after_pct": 23}]},  # a level is one of twenty-one
+        {"water_used": [{**_HYDRANT, "worked": "80%"}]},
         {"water_used": [{**_HYDRANT, "source_type": "puddle"}]},
         {"backup_arrived": [{"name": "  "}]},
         {"backup_arrived": [{"name": "BFP Pasay", "units": 0}]},
@@ -92,6 +90,21 @@ def test_each_tick_is_kept_once_in_the_form_s_order() -> None:
 def test_what_the_form_cannot_offer_is_refused(scene: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         PostIncidentReportCreate.model_validate({**_BODY, **scene})
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "worked"),
+    [(80, 20, True), (80, 0, True), (None, 40, True), (None, 0, False), (None, None, None)],
+)
+def test_a_report_with_percentages_says_whether_each_source_worked(
+    before: int | None, after: int | None, worked: bool | None
+) -> None:
+    """From app 2.0.3, or filed before v1.12.60."""
+    used = {k: v for k, v in _HYDRANT.items() if k != "worked"}
+    used |= {"before_pct": before, "after_pct": after}
+    report = PostIncidentReportCreate.model_validate({**_BODY, "water_used": [used]})
+    assert report.water_used[0].worked is worked
+    assert "after_pct" not in report.water_used[0].model_dump()
 
 
 def test_the_choices_are_the_database_s() -> None:
@@ -192,8 +205,7 @@ class _Records:
                     "source_type": "hydrant",
                     "source_id": uuid4(),
                     "name": "H-074 \u00b7 Taft Avenue hydrant",
-                    "before_pct": 80,
-                    "after_pct": 20,
+                    "worked": True,
                     "recorded_by": "J. Pineda",
                     "recorded_at": _NOW,
                 }
@@ -221,8 +233,8 @@ def test_the_form_is_filled_in_from_the_records(client: TestClient) -> None:
     body = client.get(f"/incidents/{_AREA}/post-incident-report/prefill").json()
 
     water = body["water_used"][0]
-    assert (water["name"], water["before_pct"], water["after_pct"], water["recorded_by"]) == (
-        "H-074 \u00b7 Taft Avenue hydrant", 80, 20, "J. Pineda",
+    assert (water["name"], water["worked"], water["recorded_by"]) == (
+        "H-074 \u00b7 Taft Avenue hydrant", True, "J. Pineda",
     )
     # Ticked at first only when a unit of it arrived.
     assert [(b["name"], b["units"], b["arrived"]) for b in body["backup"]] == [

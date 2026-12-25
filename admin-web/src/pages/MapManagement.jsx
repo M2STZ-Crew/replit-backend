@@ -13,23 +13,25 @@ import {
 } from 'react-leaflet';
 
 import BaseTiles, { useConsoleTheme } from '../map/BaseTiles.jsx';
-import ZoomGate, { LAYER_MIN_ZOOM } from '../map/ZoomGate.jsx';
+import ZoomGate, { ICON_MIN_ZOOM, LAYER_MIN_ZOOM } from '../map/ZoomGate.jsx';
 
 import { api } from '../api/client.js';
 import { useConsole } from '../components/ConsoleShell.jsx';
+import PlaceMarker from '../components/map/PlaceMarker.jsx';
 import { PointFacts, RISK } from '../components/map/PointDetail.jsx';
 import {
   ConfirmDialog, Icon, Pager, SearchBox, Select, StatusChip, usePager,
 } from '../components/ui/index.js';
 import Skeleton from '../components/ui/Skeleton.jsx';
 import {
-  RISK_CIRCLE_STYLE, RISK_RADIUS_M, RISK_RADIUS_MAX_M, RISK_RADIUS_MIN_M, markerIcon, riskRadius,
+  FACILITY_KINDS, MARKER_KINDS, RISK_CIRCLE_STYLE, RISK_RADIUS_M, RISK_RADIUS_MAX_M, RISK_RADIUS_MIN_M,
+  checkedDot, markerIcon, riskRadius,
 } from '../components/map/markers.js';
 import WaterRequests, { WATER_REQUEST_LAYERS } from '../components/water/WaterRequests.jsx';
 import { PERM, can } from '../lib/access.js';
 import { degrees, fireName, knownAddress, mapsLink } from '../lib/place.js';
 import { statusOf } from '../lib/status.js';
-import { WATER_STATUS, checkedOf, waterStatusOf, when } from '../lib/water.js';
+import { WATER_STATUS, checkOf, foundOf, waterStatusOf, when } from '../lib/water.js';
 import { useLiveFeed } from '../live/LiveFeed.jsx';
 import { t } from '../i18n/i18n.jsx';
 import FirePulse from '../map/FirePulse.jsx';
@@ -39,7 +41,7 @@ import { TILE_ATTRIBUTION } from '../map/tiles.js';
 import { alarmStatusOf } from '../lib/alarmStatus.js';
 import Mark from '../components/ui/Mark.jsx';
 
-/* Map settings: the five layers every organisation's maps share.
+/* Map settings: the six layers every organisation's maps share.
  *
  * v1.12.50 (22 Nov 2026: "Pagsamahin nalang tong dalawang Page nato Tanggalin
  * na yung Water Resources Page ilagay nalang ito sa Map Settings Page katulad
@@ -80,7 +82,8 @@ function KeepView() {
   return null;
 }
 
-// Marker colours per layer key.
+// Marker colours per layer key. A hydrant or cistern a check on site found
+// working or broken shows that instead (markers.js checkedDot, v1.12.60).
 const COLORS = {
   incidents: '#FF544E',
   evac: '#22C55E',
@@ -88,12 +91,10 @@ const COLORS = {
   hydrants: '#767575',
   water: '#4EA8FF',
   cisterns: '#9A8CFF',
+  facilities: '#35B5A6',
 };
-// A hydrant checked on the ground in the last 6 months has a hydrant's own
-// colour; the rest are gray (v1.12.46).
-const VERIFIED_HYDRANT = '#4168AE';
 
-// The five layers an admin can create/update/delete here. Each `icon` is
+// The six layers an admin can create/update/delete here. Each `icon` is
 // its glyph in public/icons/layers (13 November 2026: the supplied icons in
 // place of the emoji they had), drawn by <Icon> in the layer's colour.
 const EDIT_LAYERS = [
@@ -102,11 +103,16 @@ const EDIT_LAYERS = [
   { key: 'cisterns', get label() { return t('Underground Cisterns'); }, get singular() { return t('Cistern'); }, path: 'underground-cisterns', icon: 'layers/underground-cisterns', get tagline() { return t('Underground reserves'); } },
   { key: 'evac', get label() { return t('Evacuation Sites'); }, get singular() { return t('Evacuation Site'); }, path: 'evacuation-sites', icon: 'layers/evacuation-sites', get tagline() { return t('Safe gathering points across Metro Manila'); } },
   { key: 'risk', get label() { return t('Risk Areas'); }, get singular() { return t('Risk Area'); }, path: 'risk-zones', icon: 'layers/risk-areas', get tagline() { return t('High-priority zones'); } },
+  // v1.12.60: every city's, from OpenStreetMap.
+  { key: 'facilities', get label() { return t('Stations and Hospitals'); }, get singular() { return t('Station or Hospital'); }, path: 'facilities', icon: 'layers/stations', get tagline() { return t('Fire, police and medical'); } },
 ];
 const WATER_LAYERS = ['hydrants', 'water', 'cisterns'];
 const isWater = (key) => WATER_LAYERS.includes(key);
+const isChecked = (key) => key === 'hydrants' || key === 'cisterns';
 // The live map's word for each layer's places (components/map/PointDetail).
-const KIND = { hydrants: 'hydrant', water: 'water', cisterns: 'cistern', evac: 'shelter', risk: 'risk' };
+const KIND = {
+  hydrants: 'hydrant', water: 'water', cisterns: 'cistern', evac: 'shelter', risk: 'risk', facilities: 'facility',
+};
 // A water request's layer, as this page names it.
 const LAYER_OF_REQUEST = { hydrant: 'hydrants', bodies_of_water: 'water', underground_cistern: 'cisterns' };
 
@@ -114,10 +120,9 @@ const LAYER_OF_REQUEST = { hydrant: 'hydrants', bodies_of_water: 'water', underg
 //   'edit'      → an editable GIS layer with backend data
 //   'incidents' → live incidents (read-only here; a click opens the incident)
 //
-// The design also showed Response Teams, Fire/Police Department, Hospital and
-// Barangay Hall chips. None has data behind it — there is no station GIS
-// table, and responder positions are per incident — so, as §2.7.1 asks, they
-// are left out rather than drawn as toggles that do nothing.
+// The design also showed Response Teams and Barangay Hall chips. Neither has
+// data behind it (responder positions are per incident), so, as §2.7.1 asks,
+// they are left out rather than drawn as toggles that do nothing.
 const CHIPS = [
   { key: 'incidents', get label() { return t('Incidents'); }, kind: 'incidents' },
   { key: 'hydrants', get label() { return t('Fire Hydrants'); }, kind: 'edit' },
@@ -125,13 +130,14 @@ const CHIPS = [
   { key: 'cisterns', get label() { return t('Underground Cisterns'); }, kind: 'edit' },
   { key: 'evac', get label() { return t('Evacuation Sites'); }, kind: 'edit' },
   { key: 'risk', get label() { return t('Risk Areas'); }, kind: 'edit' },
+  { key: 'facilities', get label() { return t('Stations and Hospitals'); }, kind: 'edit' },
 ];
 
 const RISK_OPTS = ['low', 'medium', 'high', 'critical'];
-// From the field since v1.12.43: low pressure, no access.
-const STATUS_OPTS = ['operational', 'non_operational', 'low_pressure', 'no_access', 'under_maintenance', 'unknown'];
 
-// Form field schema per editable layer (mirrors the backend create/update models).
+// Form field schema per editable layer (mirrors the backend create/update
+// models). A hydrant's or cistern's status isn't here: only a check on site
+// says it works (v1.12.60).
 const FIELDS = {
   risk: [
     { name: 'barangay', get label() { return t('Barangay'); }, type: 'text', required: true },
@@ -152,6 +158,16 @@ const FIELDS = {
     { name: 'capacity', get label() { return t('Capacity'); }, type: 'number' },
     { name: 'address', get label() { return t('Address'); }, type: 'text' },
     { name: 'contact_info', get label() { return t('Contact info'); }, type: 'text' },
+    { name: 'has_roof', get label() { return t('Has a roof'); }, type: 'checkbox', default: true },
+    { name: 'is_active', get label() { return t('Active'); }, type: 'checkbox', default: true },
+  ],
+  facilities: [
+    { name: 'kind', get label() { return t('Type'); }, type: 'select', options: FACILITY_KINDS, default: FACILITY_KINDS[0] },
+    { name: 'name', get label() { return t('Name'); }, type: 'text', required: true },
+    { name: 'latitude', get label() { return t('Latitude'); }, type: 'coord', coord: 'lat', required: true },
+    { name: 'longitude', get label() { return t('Longitude'); }, type: 'coord', coord: 'lng', required: true },
+    { name: 'city', get label() { return t('City / municipality'); }, type: 'text', required: true, default: '' },
+    { name: 'address', get label() { return t('Address'); }, type: 'text' },
     { name: 'is_active', get label() { return t('Active'); }, type: 'checkbox', default: true },
   ],
   hydrants: [
@@ -159,7 +175,6 @@ const FIELDS = {
     { name: 'latitude', get label() { return t('Latitude'); }, type: 'coord', coord: 'lat', required: true },
     { name: 'longitude', get label() { return t('Longitude'); }, type: 'coord', coord: 'lng', required: true },
     { name: 'address', get label() { return t('Address'); }, type: 'text' },
-    { name: 'bfp_status', get label() { return t('BFP status'); }, type: 'select', options: STATUS_OPTS, default: 'unknown' },
     { name: 'is_active', get label() { return t('Active'); }, type: 'checkbox', default: true },
   ],
   water: [
@@ -178,7 +193,6 @@ const FIELDS = {
     { name: 'latitude', get label() { return t('Latitude'); }, type: 'coord', coord: 'lat', required: true },
     { name: 'longitude', get label() { return t('Longitude'); }, type: 'coord', coord: 'lng', required: true },
     { name: 'capacity_liters', get label() { return t('Capacity (liters)'); }, type: 'number' },
-    { name: 'status', get label() { return t('Status'); }, type: 'select', options: STATUS_OPTS, default: 'unknown' },
     { name: 'address', get label() { return t('Address'); }, type: 'text' },
     { name: 'description', get label() { return t('Description'); }, type: 'textarea' },
     { name: 'is_active', get label() { return t('Active'); }, type: 'checkbox', default: true },
@@ -190,7 +204,7 @@ function cfgOf(key) {
 }
 
 function choiceLabel(field, value) {
-  return (field.name === 'risk_level' ? RISK[value] : WATER_STATUS[value])?.label ?? value;
+  return (field.name === 'risk_level' ? RISK[value] : MARKER_KINDS[value])?.label ?? value;
 }
 
 function coordNames(layer) {
@@ -242,39 +256,50 @@ function lineOf(key, r) {
     return [r.city, base].filter(Boolean).join(' · ');
   }
   if (key === 'water') return [r.water_type, whereOf(key, r)].filter(Boolean).join(' · ');
+  if (key === 'facilities') {
+    const where = [r.address, !r.address?.includes(r.city) && r.city].filter(Boolean).join(', ');
+    return `${MARKER_KINDS[r.kind].label} · ${where}`;
+  }
   return whereOf(key, r);
 }
 
-/* A water source's third line: when it was last looked at, and by whom. */
+/* A water source's third line: who last checked it, or when a body of water's
+ * record last changed. The chip says when nobody has. */
 function lastCheck(key, r) {
-  if (!isWater(key)) return null;
-  if (key === 'hydrants') {
-    return r.ground_truth_at
-      ? t('Checked {at}', { at: checkedOf({ ...r, kind: 'hydrant' }).at ?? '—' })
-      : t('Never checked on the ground');
+  if (isChecked(key)) {
+    const check = checkOf(r);
+    return check && t('Checked {at}', { at: check });
   }
-  const at = when(r.updated_at);
-  return at ? t('Record updated {at}', { at }) : null;
+  const at = key === 'water' ? when(r.updated_at) : null;
+  return at && t('Record updated {at}', { at });
 }
 
 /* Its state in colour and words. */
 function chipOf(key, r) {
   if (inactive(r)) return { label: t('Inactive'), tone: 'neutral' };
+  if (key === 'evac' && r.has_roof === false) return { label: t('No roof'), tone: 'warn' };
   return isWater(key) ? waterStatusOf({ ...r, kind: KIND[key] }) : null;
 }
 
+/* What a list can be narrowed by: a water source's status, or whether a place
+ * is a fire station, a police station or a hospital. */
 function stateKey(key, r) {
   if (inactive(r)) return 'inactive';
-  if (key === 'water') return r.is_accessible ? 'accessible' : 'not_accessible';
-  const value = key === 'hydrants' ? r.effective_status : r.status;
-  return WATER_STATUS[value] ? value : 'unknown';
+  if (key === 'water') return r.is_accessible ? 'accessible' : 'restricted';
+  return key === 'facilities' ? r.kind : foundOf(r);
 }
 
-function stateChoices(key, withInactive) {
-  const states = key === 'water'
-    ? [{ key: 'accessible', label: t('Accessible') }, { key: 'not_accessible', label: t('Not accessible') }]
-    : Object.entries(WATER_STATUS).map(([value, s]) => ({ key: value, label: s.label }));
-  return withInactive ? [...states, { key: 'inactive', label: t('Inactive') }] : states;
+function filterOf(key, withInactive) {
+  if (!isWater(key) && key !== 'facilities') return null;
+  const choices = {
+    water: () => [{ key: 'accessible', label: t('Accessible') }, { key: 'restricted', label: t('Restricted') }],
+    facilities: () => FACILITY_KINDS.map((kind) => ({ key: kind, label: MARKER_KINDS[kind].label })),
+  }[key]?.() ?? Object.entries(WATER_STATUS).map(([value, s]) => ({ key: value, label: s.label }));
+  return {
+    label: key === 'facilities' ? t('Type') : t('Status'),
+    all: key === 'facilities' ? t('All types') : t('All statuses'),
+    choices: withInactive ? [...choices, { key: 'inactive', label: t('Inactive') }] : choices,
+  };
 }
 
 function found(key, r, term) {
@@ -301,7 +326,7 @@ function initValues(layer, rec) {
     if (rec) {
       const v = rec[f.name];
       vals[f.name] = f.type === 'checkbox'
-        ? !!v
+        ? !!(v ?? f.default)
         : v == null ? (f.type === 'radius' ? f.default : '') : String(v);
     } else if (f.type === 'checkbox') {
       vals[f.name] = f.default ?? true;
@@ -339,7 +364,7 @@ function CenterOn({ point, panel }) {
   const map = useMap();
   useEffect(() => {
     if (point?.lat == null || point?.lng == null) return;
-    const zoom = Math.max(map.getZoom(), LAYER_MIN_ZOOM + 2);
+    const zoom = Math.max(map.getZoom(), ICON_MIN_ZOOM);
     const box = map.getContainer().getBoundingClientRect();
     const cover = panel.current?.getBoundingClientRect();
     let dx = 0;
@@ -645,7 +670,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
     setForm((f) => (f && f.id === rec.id ? null : f));
     setOpened((o) => (o && o.id === rec.id ? null : o));
     setDeleting(null);
-    flash(t('{title} deleted. It is gone from every map; the deletion is in the audit log.', { title: titleOf(layer, rec) }));
+    flash(t('{title} deleted from every map.', { title: titleOf(layer, rec) }));
   }
 
   function targetName(req) {
@@ -666,26 +691,25 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
 
   const selCfg = cfgOf(selected);
   const selRows = data[selected] || [];
-  const water = isWater(selected);
+  const filter = filterOf(selected, manages);
+  const filtered = Boolean(filter) && stateFilter !== 'all';
   const term = query.trim().toLowerCase();
   const searched = useMemo(
     () => (term ? selRows.filter((r) => found(selected, r, term)) : selRows),
     [selRows, selected, term],
   );
   const listRows = useMemo(
-    () => (water && stateFilter !== 'all' ? searched.filter((r) => stateKey(selected, r) === stateFilter) : searched),
-    [searched, selected, water, stateFilter],
+    () => (filtered ? searched.filter((r) => stateKey(selected, r) === stateFilter) : searched),
+    [searched, selected, filtered, stateFilter],
   );
   const { shown: listed, pager } = usePager(listRows, { key: 'map-editor', reset: [selected, term, stateFilter] });
-  const stateOptions = water
-    ? [
-      { key: 'all', label: t('All statuses') },
-      ...stateChoices(selected, manages).map((choice) => ({
-        ...choice,
-        count: loading ? null : searched.filter((r) => stateKey(selected, r) === choice.key).length,
-      })),
-    ]
-    : null;
+  const stateOptions = filter && [
+    { key: 'all', label: filter.all },
+    ...filter.choices.map((choice) => ({
+      ...choice,
+      count: loading ? null : searched.filter((r) => stateKey(selected, r) === choice.key).length,
+    })),
+  ];
 
   const openRec = opened ? (data[opened.layer] || []).find((r) => r.id === opened.id) ?? null : null;
   const mode = form ? 'form' : openRec ? 'place' : 'list';
@@ -756,7 +780,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
         ) : (
           <p className="mm-bar-note">
             {deletesWater
-              ? t('View only, except that you can delete water resources. Fire Volunteer, BFP and central hub Admins make the other changes.')
+              ? t('View only, except that you can delete water resources. Fire Volunteer, BFP and central hub Admins make the changes.')
               : t('View only. Fire Volunteer, BFP and central hub Admins make the changes.')}
           </p>
         )}
@@ -841,37 +865,56 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
               active={EDIT_LAYERS.some((l) => enabled.has(l.key) && (data[l.key] || []).length > 0)}
               className={panelOpen ? 'mm-zoom-hint is-beside-panel' : 'mm-zoom-hint'}
             >
-              {(near) => EDIT_LAYERS.filter((l) => enabled.has(l.key)).flatMap((l) =>
+              {(near, zoom) => EDIT_LAYERS.filter((l) => enabled.has(l.key)).flatMap((l) =>
                 (data[l.key] || []).map((r) => {
                   const p = pointOf(l.key, r);
                   if (p.lat == null || p.lng == null || !near(p.lat, p.lng)) return null;
                   // The zone being edited is drawn by the form preview instead.
                   if (l.key === 'risk' && form?.layer === 'risk' && form.id === r.id) return null;
                   const chip = chipOf(l.key, r);
-                  const label = [titleOf(l.key, r), chip?.label ?? (isWater(l.key) ? null : lineOf(l.key, r))]
+                  const label = [titleOf(l.key, r), isWater(l.key) ? null : lineOf(l.key, r), chip?.label]
                     .filter(Boolean).join(' · ');
                   // While a marker is being placed, a click here places it.
                   const handlers = form ? undefined : { click: () => openPlace(l.key, r) };
-                  if (l.key === 'risk') {
-                    // The zone's icon; its circle is drawn above, at every zoom.
+                  // A station or hospital as the live map draws it: three
+                  // kinds share this layer's colour.
+                  if (l.key === 'facilities') {
+                    return [
+                      <PlaceMarker
+                        key={`m-${r.id}`}
+                        zoom={zoom}
+                        lat={p.lat}
+                        lng={p.lng}
+                        kind={r.kind}
+                        selected={opened?.id === r.id}
+                        tip={label}
+                        onClick={handlers?.click}
+                        dimmed={inactive(r)}
+                      />,
+                    ];
+                  }
+                  // A zone's icon (its circle is drawn above, at every zoom),
+                  // or the sign of what a check on site found.
+                  const dot = isChecked(l.key) ? checkedDot(foundOf(r)) : null;
+                  if (dot || l.key === 'risk') {
                     return [
                       <Marker
                         key={`m-${r.id}`}
                         position={[p.lat, p.lng]}
-                        icon={markerIcon('risk', opened?.id === r.id)}
+                        icon={dot ?? markerIcon('risk', opened?.id === r.id)}
+                        opacity={inactive(r) ? 0.45 : 1}
                         eventHandlers={handlers}
                       >
-                        <Tooltip direction="top" offset={[0, -18]}>{label}</Tooltip>
+                        <Tooltip direction="top" offset={[0, dot ? -10 : -18]}>{label}</Tooltip>
                       </Marker>,
                     ];
                   }
-                  const fill = l.key === 'hydrants' && r.verified ? VERIFIED_HYDRANT : COLORS[l.key];
                   return [
                     <CircleMarker
                       key={`m-${r.id}`}
                       center={[p.lat, p.lng]}
-                      radius={7}
-                      pathOptions={{ color: '#fff', weight: 1, fillColor: fill, fillOpacity: inactive(r) ? 0.35 : 0.95 }}
+                      radius={zoom < ICON_MIN_ZOOM ? 5 : 7}
+                      pathOptions={{ color: '#fff', weight: 1, fillColor: COLORS[l.key], fillOpacity: inactive(r) ? 0.35 : 0.95 }}
                       eventHandlers={handlers}
                     >
                       <Tooltip>{label}</Tooltip>
@@ -1023,12 +1066,12 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
                     <div className="mm-tools">
                       <SearchBox
                         label={t('Search {things}', { things: selCfg.label })}
-                        placeholder={water ? t('Search codes, names and streets') : t('Search names and places')}
+                        placeholder={isWater(selected) ? t('Search codes, names and streets') : t('Search names and places')}
                         value={query}
                         onChange={setQuery}
                       />
                       {stateOptions && (
-                        <Select label={t('Status')} value={stateFilter} onChange={setStateFilter} options={stateOptions} />
+                        <Select label={filter.label} value={stateFilter} onChange={setStateFilter} options={stateOptions} />
                       )}
                     </div>
 

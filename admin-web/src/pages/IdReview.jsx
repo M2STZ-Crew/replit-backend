@@ -42,12 +42,12 @@ const RESULTS = [
   {
     key: 'unreadable',
     get label() { return t('QR Code could not be read'); },
-    get reason() { return t('PhilSys Check could not read your QR code. Take the QR photo again, close up, in good light, with the whole code in frame.'); },
+    get reason() { return t('PhilSys Check could not read your QR code. Take its photo again, close up, in good light, with the whole code in frame.'); },
   },
 ];
 
 const NEXT = {
-  get verified() { return t('Check the name, birth date and card number it shows match the ID photo. An ePhilID also shows a portrait. Then check the selfie is the same person.'); },
+  get verified() { return t('Check that the name, birth date and card number match the ID photo, and that the selfie is the same person.'); },
   get deactivated() { return t('Ask them to try again. The reason below is filled in for you.'); },
   get unreadable() { return t('PSA asks for three tries. If it still fails, ask them to try again.'); },
 };
@@ -118,7 +118,7 @@ export default function IdReview() {
       <PageHeader
         eyebrow={t('{org} · Manual National ID review', { org: org?.name ?? t('Central hub') })}
         title={t('ID reviews')}
-        description={t('National IDs citizens sent from the app. Run each QR code through PhilSys Check, then decide. Approving adds 50% to a citizen’s verification. Verification never blocks a report.')}
+        description={t('National IDs that citizens sent. Run each QR code through PhilSys Check, then decide.')}
         actions={(
           <button type="button" className="rpl-button rpl-button--secondary" onClick={load} disabled={phase === 'loading'}>{t('Refresh')}</button>
         )}
@@ -129,7 +129,7 @@ export default function IdReview() {
       ) : phase === 'error' ? (
         <StatePanel kind="error" title={t('The reviews couldn’t load')} description={error} onRetry={load} />
       ) : items.length === 0 ? (
-        <EmptyState icon="verification" title={t('Nothing waiting')}>{t('A submission appears here when a citizen sends their National ID from the app.')}</EmptyState>
+        <EmptyState icon="verification" title={t('Nothing waiting')}>{t('National IDs that citizens send appear here.')}</EmptyState>
       ) : (
         <section className="rpl-panel" aria-labelledby="rpl-idr-waiting">
           <h2 className="rpl-decision-title" id="rpl-idr-waiting">{t('Waiting ·')}{' '}{items.length}</h2>
@@ -317,7 +317,7 @@ function Review({ item, onBack, onDecided }) {
         open={asking}
         eyebrow={t('ID review')}
         title={t('Ask {name} to try again?', { name })}
-        description={t('Their ID isn’t approved and nothing is added. Their photos are deleted, and they can send new ones from the app.')}
+        description={t('Their photos are deleted. They can send new ones from the app.')}
         confirmLabel={t('Ask to try again')}
         onClose={() => setAsking(false)}
         onConfirm={askAgain}
@@ -325,7 +325,7 @@ function Review({ item, onBack, onDecided }) {
         <label className="rpl-field">
           <span className="rpl-field-label">{t('What should they fix?')}</span>
           <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('e.g. The ID photo is too blurry to read')} maxLength={1000} />
-          <span className="rpl-field-help">{t('They read this in the app. It’s also recorded with the review.')}</span>
+          <span className="rpl-field-help">{t('They read this in the app.')}</span>
         </label>
       </ConfirmDialog>
     </div>

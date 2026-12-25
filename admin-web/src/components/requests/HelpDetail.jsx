@@ -216,7 +216,7 @@ export default function HelpDetail({ request: r, onBack, onOpenIncident, onAsk, 
               {between ? (
                 <>
                   <button type="button" className="rpl-button rpl-button--primary rpl-button--run" disabled={busy} onClick={() => ask('accepted')}>{t('Accept')}</button>
-                  <p className="rpl-reply-help">{t('Say what is on its way. {organization} is told at once.', { organization: sender })}</p>
+                  <p className="rpl-reply-help">{t('Say what is on its way.')}</p>
                 </>
               ) : asksOthers(access) && (
                 <>
@@ -249,7 +249,7 @@ export default function HelpDetail({ request: r, onBack, onOpenIncident, onAsk, 
                       : t('{organization} knows you’ve seen it, not yet if help is coming.', { organization: sender })
                     : r.status === 'sent'
                       ? t('Acknowledge tells {name} you’ve seen it.', { name: sender })
-                      : t('Mark done once it is handled. {name} is told.', { name: sender })}
+                      : t('Mark done once it is handled.')}
                   {' '}{t('Declining a request never declines the incident.')}
                 </p>
               </div>
@@ -290,9 +290,7 @@ export default function HelpDetail({ request: r, onBack, onOpenIncident, onAsk, 
         open={asking === 'declined'}
         eyebrow={from}
         title={t('Decline this request?')}
-        description={between
-          ? t('{organization} is told at once. Declining a request never declines the incident.', { organization: sender })
-          : t('{name} is told at once. Declining a request never declines the incident.', { name: sender })}
+        description={t('Declining a request never declines the incident.')}
         confirmLabel={t('Decline')}
         destructive
         onClose={() => setAsking(null)}
@@ -307,7 +305,7 @@ export default function HelpDetail({ request: r, onBack, onOpenIncident, onAsk, 
         open={asking === 'cancelled'}
         eyebrow={t('To {organization}', { organization: r.to_organization_name })}
         title={t('Cancel this request?')}
-        description={t('{organization} stops seeing it as waiting. It stays in History as Cancelled.', { organization: r.to_organization_name })}
+        description={t('It stays in History as Cancelled.')}
         confirmLabel={t('Cancel request')}
         cancelLabel={t('Keep it')}
         onClose={() => setAsking(null)}

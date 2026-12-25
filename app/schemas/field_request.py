@@ -4,15 +4,14 @@
 A Coordinator or Responder on scene asks their own organisation's Admins for
 water, equipment, or backup from another agency (Figma RES-18, COO-20). An
 Admin may ask another organisation's Admins for the same, on its own or to
-pass an on-scene request on (ADM-41 to 44). A water reading records how much
-water was left at a source after a unit drew from it, in 5% steps (Figma
-RES-11, "Used a hydrant?").
+pass an on-scene request on (ADM-41 to 44). A water reading says whether a
+source worked when a unit drew from it (Figma RES-11, "Used a hydrant?").
 """
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -162,21 +161,30 @@ class NearestWater(BaseModel):
     source_id: UUID
     name: str
     distance_m: int
-    # operational, low_pressure or unknown; the rest are left out.
+    # operational or unknown: one known to be broken is left out.
     status: str
-    # How much it had left at the last reading, when one was taken.
-    level_pct: int | None = None
     checked_at: datetime | None = None
     checked_by_organization: str | None = None
 
 
 class WaterReadingCreate(BaseModel):
-    """How much water was left at a source after drawing from it."""
+    """Whether a source worked when a unit drew from it."""
 
     source_type: WaterSourceType
     source_id: UUID
-    level_pct: int = Field(ge=0, le=100, multiple_of=5)
+    worked: bool
     note: str | None = Field(default=None, max_length=300)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _as_before_1_12_60(cls, data: Any) -> Any:
+        """App 2.0.3 says how much was left, 0 to 100 percent: a source that
+        gave any water worked."""
+        if isinstance(data, dict) and "worked" not in data:
+            left = data.get("level_pct")
+            if isinstance(left, int) and 0 <= left <= 100:
+                return {**data, "worked": left > 0}
+        return data
 
 
 class WaterReadingItem(BaseModel):
@@ -186,7 +194,7 @@ class WaterReadingItem(BaseModel):
     area_id: UUID
     source_type: WaterSourceType
     source_id: UUID
-    level_pct: int
+    worked: bool
     note: str | None = None
     recorded_by: UUID | None = None
     recorded_by_name: str | None = None

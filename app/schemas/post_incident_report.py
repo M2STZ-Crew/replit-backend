@@ -71,21 +71,38 @@ class RosterMember(BaseModel):
         return value or None
 
 
-class WaterUsed(BaseModel):
-    """One water source the team drew from, and what was in it before and after.
+def source_worked(source: dict[str, Any]) -> bool | None:
+    """Whether a water source worked, as a report or the CIAR's records have
+    it; None when nobody said. Before v1.12.60 they had how full it was before
+    and after, in percent: one that held any water worked."""
+    if source.get("worked") is not None:
+        return bool(source["worked"])
+    levels = [source.get(k) for k in ("before_pct", "after_pct")]
+    known = [level for level in levels if isinstance(level, (int, float))]
+    return any(level > 0 for level in known) if known else None
 
-    Filled in from the readings the units recorded at the fire
-    (``water_readings``); either level may be unknown."""
+
+class WaterUsed(BaseModel):
+    """One water source the team drew from, and whether it worked.
+
+    Filled in from what the units recorded at the fire (``water_readings``)."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
     source_type: WaterSourceType
     source_id: UUID | None = None
     name: str = Field(min_length=1, max_length=200, description="e.g. 'H-074 - Taft Avenue'.")
-    before_pct: int | None = Field(default=None, ge=0, le=100, multiple_of=5)
-    after_pct: int | None = Field(default=None, ge=0, le=100, multiple_of=5)
+    worked: bool | None = None
     recorded_by: str | None = Field(default=None, max_length=200)
     recorded_at: datetime | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _as_before_1_12_60(cls, data: Any) -> Any:
+        """A report from app 2.0.3, or filed before v1.12.60, has percentages."""
+        if isinstance(data, dict) and data.get("worked") is None:
+            return {**data, "worked": source_worked(data)}
+        return data
 
 
 class BackupArrived(BaseModel):
@@ -276,7 +293,7 @@ class PostIncidentReportPrefill(BaseModel):
     """What the system already knows for a team's report (v1.12.57; COO-13b)."""
 
     water_used: list[WaterUsed] = Field(
-        description="The sources this team recorded a level for, from its readings."
+        description="The sources this team used, as its units recorded them."
     )
     backup: list[BackupOption] = Field(
         description="The other organisations that answered, those on scene first."

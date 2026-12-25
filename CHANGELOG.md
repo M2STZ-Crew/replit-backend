@@ -7,6 +7,64 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.60 — 25 December 2026 — Hydrants are Unverified, Functional or Non-functional; map layers for all of Metro Manila; shorter texts
+
+Server and Admin console. One migration to apply **before** this deploys, then
+`python scripts/load_metro_layers.py` once; both are re-runnable, and v1.12.59
+keeps working in between. Goes with app v2.0.4; app 2.0.3 keeps working. From
+the four things asked on 25 December 2026.
+
+**Hydrants and fire tanks**
+
+- **Three statuses, no percentage** ("downgrade hydrant from levels (0%, by 5%
+  to 100%) to unverified (and make all the hydrants unverified because they need
+  to verify it), functional, and non-functional only"). All 1,274 hydrants and
+  the 11 fire tanks start Unverified. Only a check on site says otherwise, by a
+  Fire Volunteer or BFP coordinator or responder: `POST
+  /map/hydrants/{id}/ground-truth` and, new,
+  `/map/underground-cisterns/{id}/ground-truth`. It counts for six months, as
+  before; `DELETE` takes it back. An Admin's form and a coordinator's proposal
+  no longer set a status, and BFP's own list stays on record only.
+- **"Did it work?" instead of "How much is left?"** A water reading at a fire
+  says `worked`; from a fire team it is a check too. The Post-Incident Report and
+  the CIAR name the sources used and whether each worked. A CIAR already written
+  stays as it is, and a percentage app 2.0.3 sends still counts: a source that
+  gave any water worked.
+- Low pressure, No access and Under maintenance are gone. A river or pond is
+  Accessible or Restricted. "Nearest water" leaves out what a check found
+  Non-functional.
+
+**Map layers for all of Metro Manila**
+
+- **High fire risk** outside Pasay is an estimate from how crowded a barangay is
+  and how far its nearest fire station, always marked "estimate, not from BFP":
+  279 of 1,509 barangays. Pasay keeps its own list. Checked against that list the
+  estimate does only a little better than chance; `docs/data-sources.md` has the
+  rule and the numbers. `GET /map/barangays` carries it as `fire_risk`.
+- **221 fire stations, 238 police stations and 176 hospitals** from
+  OpenStreetMap: `GET /map/facilities`, and an Admin edits them in Map settings.
+- **868 basketball courts** join the evacuation sites, 789 of them marked "No
+  roof" (`has_roof`).
+
+**Admin console**
+
+- **An incident asked of other agencies opens again.** Since v1.12.57 an Admin
+  who opened one got "This screen stopped working": its timeline read the roll
+  call, which such an Admin does not get. The same happened when that read
+  failed.
+- Hydrants and tanks are gray, blue with a check, or red with a slash. Places are
+  dots until the map is close enough to tell them apart. Map settings has
+  Stations and Hospitals, and "Has a roof" for a site.
+- **119 texts are about a third shorter** ("cut off filler words"), in English
+  and Tagalog. Consents, the privacy policy, the terms and every warning before
+  something is deleted stay as they were.
+- A page no longer says the same thing twice when a registration link is bad or
+  the server cannot be reached, and a lost connection is not called a bad link.
+
+**Alerts** are shorter too: the text no longer repeats its title.
+
+---
+
 ## v1.12.59 — 25 December 2026 — SOS is free again after "no fire found"; RepLiT says "citizen"
 
 Server, Admin console and both websites. No migration. Goes with app v2.0.3,

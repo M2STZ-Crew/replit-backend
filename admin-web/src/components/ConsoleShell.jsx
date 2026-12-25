@@ -379,7 +379,7 @@ export default function ConsoleShell({ active, onNavigate, children }) {
       <ConfirmDialog
         open={askingSignOut}
         title={t('Sign out?')}
-        description={t('You’ll need your email and password to sign in again. Until then, this browser won’t show or sound new alerts.')}
+        description={t('This browser won’t show or sound new alerts until you sign in again.')}
         confirmLabel={t('Sign out')}
         destructive
         onClose={() => setAskingSignOut(false)}

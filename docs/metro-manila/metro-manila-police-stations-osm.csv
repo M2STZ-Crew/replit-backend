@@ -1,0 +1,239 @@
+city,name,address,latitude,longitude,osm_link
+Caloocan City,Amparo Police Sub-station,"Quirino Highway, Barangay 179",14.746197,121.079799,https://www.openstreetmap.org/way/312963843
+Caloocan City,Bagong Silang Police Station,Barangay 176,14.7745152,121.044824,https://www.openstreetmap.org/node/4790139421
+Caloocan City,COMPAC Extension Office,Barangay 183,14.7596781,121.0861655,https://www.openstreetmap.org/node/8860848641
+Caloocan City,Caloocan City Police Community Precinct 7,Barangay 162,14.6815301,121.0089111,https://www.openstreetmap.org/node/255054486
+Caloocan City,Caloocan City Police Community Precinct 8,"General San Miguel Street, Barangay 4",14.6583107,120.9707119,https://www.openstreetmap.org/way/288744529
+Caloocan City,Caloocan City Police Station,Barangay 171,14.7484346,121.0308572,https://www.openstreetmap.org/node/8038138785
+Caloocan City,Caloocan City Police Station,"Samson Road, Barangay 80",14.6578039,120.9745218,https://www.openstreetmap.org/way/266413076
+Caloocan City,"Caloocan City Police Station, North Extension Office",Barangay 175,14.7677763,121.0437001,https://www.openstreetmap.org/way/1079804775
+Caloocan City,Caloocan City Police Sub-station 5,"Zapote Road, Barangay 177",14.7510107,121.0539328,https://www.openstreetmap.org/way/907933709
+Caloocan City,East Grace Park Police Station,"C-3 Road, Barangay 124",14.6443335,120.9899723,https://www.openstreetmap.org/node/255058503
+Caloocan City,Hillcrest Police Sub-station,"Camarin Road, Barangay 172",14.7510085,121.0385306,https://www.openstreetmap.org/node/8717675646
+Caloocan City,Police Community Precinct,Barangay 146,14.6645415,120.9961382,https://www.openstreetmap.org/way/301869146
+Caloocan City,Police Sub-station 4,"Zabarte Road, Barangay 172",14.75145,121.044197,https://www.openstreetmap.org/node/255069680
+Caloocan City,Police station,Barangay 183,14.7609407,121.086462,https://www.openstreetmap.org/way/312543665
+Caloocan City,Tala Police Station,Barangay 188,14.7678224,121.059962,https://www.openstreetmap.org/node/4186250697
+Caloocan City,West Grace Park Police Sub-station,Barangay 62,14.6503119,120.9821874,https://www.openstreetmap.org/way/265893836
+Las Piñas City,CAA Police Community Precinct,"CAA Avenue, B. F. International Village",14.4614618,120.9949266,https://www.openstreetmap.org/node/5749690821
+Las Piñas City,CAA Police Community Precinct 4,B. F. International Village,14.457091,120.994751,https://www.openstreetmap.org/node/255051494
+Las Piñas City,Las Piñas City Police,Pamplona Tres,14.4512285,120.9828894,https://www.openstreetmap.org/way/652136060
+Las Piñas City,Pamplona Police Sub-station,"Magnolia Street, Pamplona Tres",14.4614013,120.9773986,https://www.openstreetmap.org/way/890845563
+Las Piñas City,Police Community Precinct 1,"P. Diego Cera Avenue, Daniel Fajardo",14.4807742,120.9815772,https://www.openstreetmap.org/node/255061715
+Las Piñas City,Police Community Precinct 2,"Alabang-Zapote Road, Pamplona Uno",14.4585299,120.9701761,https://www.openstreetmap.org/node/255049933
+Las Piñas City,Police Community Precinct 3,Zapote,14.4661887,120.967851,https://www.openstreetmap.org/node/255058436
+Las Piñas City,Police Community Precinct 7,"Doña Pilar Aguirre Avenue, Pilar",14.424131,121.0089114,https://www.openstreetmap.org/node/4281349455
+Las Piñas City,Police Precinct,"Marcos Alvarez Avenue, Talon Uno",14.4176721,120.9968401,https://www.openstreetmap.org/way/311517297
+Las Piñas City,Talon Sub-station,"Governor G. Licaros Avenue, Talon Dos",14.4324937,120.9856903,https://www.openstreetmap.org/way/1180590708
+Makati City,Makati Central Police Station,"Malugay Street, San Antonio",14.5585776,121.0080593,https://www.openstreetmap.org/way/1473296370
+Makati City,Makati Police Station,"Archimedes Street, La Paz",14.5683683,121.0073615,https://www.openstreetmap.org/node/6568964446
+Makati City,Makati Police Station 9,"San Mateo Street, Poblacion",14.5666284,121.0313575,https://www.openstreetmap.org/way/469743713
+Makati City,Makati Police Sub-station 3,"Batangas Street, San Isidro",14.5505829,121.0072453,https://www.openstreetmap.org/way/309927964
+Makati City,Palanan Police Station,"Casino Street, Palanan",14.5603236,121.0056626,https://www.openstreetmap.org/node/4520639894
+Makati City,Police Community Precinct 4,"Evangelista Street, Bangkal",14.541426,121.0120271,https://www.openstreetmap.org/node/255064839
+Makati City,Police Sub-station 7,Guadalupe Nuevo,14.5652039,121.0457858,https://www.openstreetmap.org/node/255071033
+Malabon City,Hulong Duhat Police Sub-station,"Don Basilio Bautista Boulevard, Hulong Duhat",14.6778454,120.941941,https://www.openstreetmap.org/way/1204086903
+Malabon City,Malabon City Police Station Headquarters,Catmon,14.6715457,120.9607007,https://www.openstreetmap.org/node/12193944181
+Malabon City,Malabon City Police Sub-station,Tugatog,14.6636072,120.9686641,https://www.openstreetmap.org/way/603496944
+Malabon City,Police Community Precinct 2,"MacArthur Highway, Potrero",14.6634751,120.9840103,https://www.openstreetmap.org/node/255049936
+Malabon City,Police Community Precinct 3,Longos,14.65179,120.960632,https://www.openstreetmap.org/node/255058373
+Malabon City,Police Community Precinct 4,"Dagat-Dagatan Avenue, Longos",14.657553,120.9615108,https://www.openstreetmap.org/way/313349345
+Malabon City,Police Sub-station 4,Catmon,14.6702152,120.9602107,https://www.openstreetmap.org/node/7363528785
+Malabon City,Potrero Police Sub-station,"Governor Wenceslao Pascual Avenue, Potrero",14.6659572,120.9806547,https://www.openstreetmap.org/node/12075001329
+Malabon City,Tugatog Police Sub-station,Tugatog,14.6645126,120.9697164,https://www.openstreetmap.org/way/324129456
+Mandaluyong City,"Addition Hills, Police Sub-station 2","Molave Street, Addition Hills",14.5851253,121.0365433,https://www.openstreetmap.org/node/9768685613
+Mandaluyong City,Barangka Police Sub-station,"P. Oliveros Street, Barangka Ibaba",14.5715114,121.0410936,https://www.openstreetmap.org/node/11173244240
+Mandaluyong City,Hulo Police Sub-station,"Coronado Street, Hulo",14.5701453,121.0318474,https://www.openstreetmap.org/node/10913135789
+Mandaluyong City,Mabini - J. Rizal Police Sub-station,"J. P. Rizal Street, Mabini-J. Rizal",14.5855163,121.0211081,https://www.openstreetmap.org/node/11743296258
+Mandaluyong City,Mandaluyong City Police Station,"Maysilo Circle, Plainview",14.5772131,121.0330858,https://www.openstreetmap.org/node/14377182498
+Mandaluyong City,Mandaluyong Police Community Precinct 1,"A. T. Reyes Street, Pag-asa",14.5897925,121.0268436,https://www.openstreetmap.org/node/255063581
+Mandaluyong City,Mandaluyong Police Community Precinct 5,"Mayflower Street, Highway Hills",14.5778239,121.0535323,https://www.openstreetmap.org/node/4196499445
+Mandaluyong City,Mauway Police Sub-station,"Barangka Drive, Mauway",14.5790044,121.0439927,https://www.openstreetmap.org/way/279275151
+Mandaluyong City,Pag-asa Police Sub-station,"General Kalentong Street, Pag-asa",14.5913857,121.0253942,https://www.openstreetmap.org/node/5142570622
+Mandaluyong City,Police Community Precinct 2,San Jose,14.581231,121.02983,https://www.openstreetmap.org/node/255050240
+Manila,Asuncion Police Community Precinct,"C. M. Recto Avenue, Barangay 1",14.6027987,120.9673714,https://www.openstreetmap.org/way/629915204
+Manila,Bacood Police Station,Barangay 620,14.5904792,121.0207744,https://www.openstreetmap.org/node/2126363178
+Manila,Bambang Police Community Precinct,"Bambang Street, Barangay 265",14.6113969,120.9792915,https://www.openstreetmap.org/node/7440507610
+Manila,Barbosa Police Community Precinct,"Ariston Bautista, Barangay 393",14.5987316,120.9847326,https://www.openstreetmap.org/way/179408054
+Manila,Baseco Police Station 13,"Main Road 2, Barangay 649",14.5913819,120.9613173,https://www.openstreetmap.org/way/711803647
+Manila,Binondo Police Station,Barangay 293,14.6043649,120.9732126,https://www.openstreetmap.org/way/319521036
+Manila,Calabash Police Community Precinct,Barangay 539,14.6114875,121.003199,https://www.openstreetmap.org/node/4175755590
+Manila,Central Market Police Station,Barangay 310,14.6039633,120.9846776,https://www.openstreetmap.org/node/255065215
+Manila,Dagonoy Police Community Precinct,"Dagonoy Street, Barangay 767",14.5720282,121.0044632,https://www.openstreetmap.org/node/255071445
+Manila,Delpan Police Community Precinct,Barangay 18,14.5998948,120.9645226,https://www.openstreetmap.org/node/8652201976
+Manila,Ermita Police Station,"Katigbak Drive, Barangay 653",14.582094,120.9734547,https://www.openstreetmap.org/way/542700242
+Manila,Ermita Police Station 5,Barangay 680,14.5801278,120.995186,https://www.openstreetmap.org/node/13727414876
+Manila,Escolta Police Community Precinct,"Escolta Street, Barangay 291",14.5967982,120.9768964,https://www.openstreetmap.org/way/1188818053
+Manila,Gagalangin Police Community Precinct,"Pampanga, Barangay 173",14.6288627,120.9736226,https://www.openstreetmap.org/node/4812536028
+Manila,Gandara Police Community Precinct,"S. Padilla Street, Barangay 290",14.6000872,120.977187,https://www.openstreetmap.org/way/185502253
+Manila,Gulod Police Community Precinct,"Visayan Avenue, Barangay 568",14.6096134,121.0085211,https://www.openstreetmap.org/way/310901338
+Manila,Hermosa Police Community Precinct,"Hermosa Street, Barangay 184",14.6326372,120.9758668,https://www.openstreetmap.org/way/1088740185
+Manila,Intramuros Police Community Precinct,Barangay 657,14.5873532,120.9788247,https://www.openstreetmap.org/node/7022731494
+Manila,J. Bocobo Police Community Precinct 3,Barangay 667,14.5796997,120.981381,https://www.openstreetmap.org/node/11861378908
+Manila,Juan Luna Police Community Precinct,"Juan Luna Street, Barangay 287",14.6030764,120.9718083,https://www.openstreetmap.org/way/1085127682
+Manila,Lico Community Police Assistance Center,"Lico Street, Barangay 209",14.6244764,120.9828387,https://www.openstreetmap.org/node/8751784375
+Manila,Malate Police Station,"A. Mabini Street, Barangay 720",14.5632803,120.987916,https://www.openstreetmap.org/way/222612841
+Manila,Manila Police District Headquarters,"United Nations Avenue, Barangay 660-A",14.5836563,120.9862793,https://www.openstreetmap.org/way/128969885
+Manila,Manila Police Station 2,"Morga Street, Barangay 5",14.6086698,120.9668754,https://www.openstreetmap.org/way/161306371
+Manila,Palanca Community Police Precinct,"Carlos Palanca Street, Barangay 647",14.5951364,120.9842348,https://www.openstreetmap.org/node/9958193933
+Manila,Pandacan Police Station,Barangay 833,14.5931654,121.0035632,https://www.openstreetmap.org/node/255053941
+Manila,Pandacan Police Station 10,Barangay 865,14.5907143,121.0093085,https://www.openstreetmap.org/node/11049327939
+Manila,Parola Police Community Precinct,Barangay 275,14.5984244,120.9604651,https://www.openstreetmap.org/node/9800560473
+Manila,Police Station 2,"Abad Santos Avenue, Barangay 259",14.6073656,120.9754241,https://www.openstreetmap.org/way/354488610
+Manila,Police station,Barangay 659-A,14.5941953,120.9788065,https://www.openstreetmap.org/node/1037921414
+Manila,Punta Police Community Precinct,"J. Posadas Street, Barangay 902",14.5856653,121.0106141,https://www.openstreetmap.org/way/697247929
+Manila,Raxabago Police Station 1,"Raxabago Street, Barangay 150",14.6210654,120.9679762,https://www.openstreetmap.org/node/4707124891
+Manila,Remedios Police Community Precinct,"Remedios Circle, Barangay 702",14.5701369,120.9868338,https://www.openstreetmap.org/node/6048268364
+Manila,Sampaloc Police Station,"G. Tuazon Street, Barangay 422",14.6063038,121.0023689,https://www.openstreetmap.org/way/313324049
+Manila,San Nicolas Police Community Precinct 2,"Muelle de la Industria, Barangay 284",14.5965453,120.9702304,https://www.openstreetmap.org/way/1081081233
+Manila,Santa Ana Police Station,"Pedro Gil Street, Barangay 879",14.5824367,121.0120096,https://www.openstreetmap.org/way/303264393
+Manila,Santa Cruz Police Station,"A. H. Lacson Avenue, Barangay 344",14.6173016,120.9854627,https://www.openstreetmap.org/way/935860280
+Manila,Santa Mesa Police Station,"Magsaysay Boulevard, Barangay 587",14.6021729,121.0121772,https://www.openstreetmap.org/way/255987873
+Manila,Sibama Police Community Precinct 3,"Simoun Street, Barangay 498",14.6210066,120.9921011,https://www.openstreetmap.org/node/4104993895
+Manila,Soler Police Precinct MPD PS11,"Soler Street, Barangay 293",14.6058735,120.9709705,https://www.openstreetmap.org/node/4707069893
+Manila,Tayuman Police Community Precinct,"Tayuman Street, Barangay 232",14.6173655,120.9745017,https://www.openstreetmap.org/way/360693831
+Manila,Tourist Police,Barangay 666,14.5821433,120.9792645,https://www.openstreetmap.org/way/179576218
+Manila,Victorino Mapa Police Community Precinct,"Victorino Mapa Street, Barangay 599",14.5993705,121.0171641,https://www.openstreetmap.org/way/601219977
+Marikina City,Central Police Station,Santa Elena,14.6330419,121.100654,https://www.openstreetmap.org/node/255067324
+Marikina City,Malanday Police Sub-station,Malanday,14.652513,121.0938946,https://www.openstreetmap.org/node/10787049501
+Marikina City,Marikina Community Police Precinct 8,"Lilac Street, Concepcion Dos",14.6396494,121.1216995,https://www.openstreetmap.org/node/3578952587
+Marikina City,Nangka Police Headquarters,"Old J. P. Rizal Street, Nangka",14.6733496,121.1087721,https://www.openstreetmap.org/node/3650427156
+Marikina City,Parang Police Community Precinct,"2 Lakandula, Parang",14.660658,121.1144484,https://www.openstreetmap.org/way/734721280
+Marikina City,Police Community Precinct,San Roque,14.6291528,121.0983621,https://www.openstreetmap.org/node/255058703
+Marikina City,Police Community Precinct,"Champaca 1, Fortune",14.6632601,121.1275081,https://www.openstreetmap.org/node/672667263
+Marikina City,Police Community Precinct,Calumpang,14.621708,121.0932898,https://www.openstreetmap.org/way/310467476
+Muntinlupa City,Muntinlupa City Police,"Centennial Avenue, Tunasan",14.3877021,121.0458045,https://www.openstreetmap.org/way/600478559
+Muntinlupa City,Muntinlupa City Police Department,"Market Drive, Alabang",14.4189435,121.0436796,https://www.openstreetmap.org/way/64624698
+Muntinlupa City,Muntinlupa Police Sub-station 1,"National Road, Tunasan",14.3769152,121.0470696,https://www.openstreetmap.org/node/8578323450
+Muntinlupa City,Police Community Precinct 1,Putatan,14.3947148,121.0445599,https://www.openstreetmap.org/node/255069800
+Muntinlupa City,Police Community Precinct 10,"Daang Reyna, Poblacion",14.3746878,121.0127109,https://www.openstreetmap.org/way/414348746
+Muntinlupa City,Police Community Precinct 4,"Meralco Road, Sucat",14.4537846,121.0461773,https://www.openstreetmap.org/way/865708325
+Muntinlupa City,Police station,"Don Jesus Boulevard, Cupang",14.4344877,121.044623,https://www.openstreetmap.org/node/2102353934
+Muntinlupa City,Southville 3 Phase 2 Police Station,Poblacion,14.3689911,121.0180796,https://www.openstreetmap.org/way/1088726575
+Muntinlupa City,Southville 3A Police Community Precinct,Poblacion,14.371839,121.0243558,https://www.openstreetmap.org/node/4392853489
+Navotas City,Navotas City Police Station,"M. Naval Street, Sipac-Almacen",14.6574354,120.9479835,https://www.openstreetmap.org/way/288588372
+Navotas City,North Bay Boulevard Police Sub-station,"North Bay Boulevard, North Bay Boulevard North",14.6483716,120.9511396,https://www.openstreetmap.org/node/12054109131
+Navotas City,Police Community Precinct 3,"M. Naval Street, Navotas East",14.6547554,120.9486825,https://www.openstreetmap.org/node/10226667726
+Navotas City,Police Community Precinct 4,NBBS Kaunlaran,14.6467701,120.9548519,https://www.openstreetmap.org/node/255058912
+Navotas City,Tanza Police Sub-station,"E. Rodriguez Street, Tanza 2",14.6765029,120.936464,https://www.openstreetmap.org/node/3197999887
+Parañaque City,Parañaque Central Police Station,"Quirino Avenue, La Huerta",14.5007998,120.9910888,https://www.openstreetmap.org/node/255071178
+Parañaque City,Parañaque City Police Community Precinct 2,"President Diosdado Macapagal Boulevard, Tambo",14.5167719,120.99042,https://www.openstreetmap.org/node/7237897451
+Parañaque City,Parañaque City Police Station,Tambo,14.512886,120.9828234,https://www.openstreetmap.org/way/916334116
+Parañaque City,Parañaque Police Community Precinct 4,"Dr. A. Santos Avenue, San Isidro",14.4655456,121.017635,https://www.openstreetmap.org/way/772046515
+Parañaque City,Parañaque Police General Headquarters,"Dr. A. Santos Avenue, San Dionisio",14.4866263,120.9917878,https://www.openstreetmap.org/way/433235637
+Parañaque City,Police Community Precinct,"Sun Valley Drive, Sun Valley",14.493714,121.0414446,https://www.openstreetmap.org/way/773155465
+Parañaque City,Police Community Precinct 1,Baclaran,14.5274292,120.9942343,https://www.openstreetmap.org/node/1188819081
+Parañaque City,Police Community Precinct 2,La Huerta,14.50036,120.9897,https://www.openstreetmap.org/node/255052977
+Parañaque City,"Police Community Precinct 2, Solaire",Tambo,14.5234781,120.9828155,https://www.openstreetmap.org/way/369984385
+Parañaque City,Police Community Precinct 3,San Martin de Porres,14.4869974,121.0464199,https://www.openstreetmap.org/node/255069799
+Parañaque City,Police Community Precinct 4,Tambo,14.5220542,120.9968369,https://www.openstreetmap.org/node/8934965399
+Parañaque City,Police Community Precinct 6,"Dr. A. Santos Avenue, B. F. Homes",14.453914,121.0441788,https://www.openstreetmap.org/node/1277182553
+Parañaque City,Police Community Precinct 6,"Doña Soledad Avenue, Don Bosco",14.4874933,121.0247022,https://www.openstreetmap.org/way/774622897
+Parañaque City,Santo Niño Police Sub-station,"Ninoy Aquino Avenue, Santo Niño",14.5002577,120.9975814,https://www.openstreetmap.org/way/1119525542
+Pasay City,Airport Police Sub-station 8,Barangay 198,14.5101077,121.0035514,https://www.openstreetmap.org/node/11933426774
+Pasay City,Arnaiz Sub-station,Barangay 37,14.5542858,120.9971102,https://www.openstreetmap.org/node/13481893710
+Pasay City,Baclaran Police Sub-station 5,Barangay 145,14.5352653,120.9992994,https://www.openstreetmap.org/way/1431176170
+Pasay City,Central Park Police Sub-station 4,"D. Jorge Street, Barangay 130",14.5476186,121.0091118,https://www.openstreetmap.org/way/762333244
+Pasay City,Libertad Police Sub-station,"Taft Avenue, Barangay 92",14.5466521,120.9987342,https://www.openstreetmap.org/way/937801023
+Pasay City,Pasay City Central Police Station,"F. B. Harrison Street, Barangay 70",14.5442654,120.9951765,https://www.openstreetmap.org/way/290138004
+Pasay City,Pasay City Police Station,"Derham Street, Barangay 76",14.5454154,120.9935058,https://www.openstreetmap.org/node/3500218093
+Pasay City,Pasay City Police Station 1,Barangay 76,14.5579626,120.9849132,https://www.openstreetmap.org/node/255060171
+Pasay City,Pasay Police Community Precinct 11,"Seaside Boulevard, Barangay 76",14.5360346,120.9794859,https://www.openstreetmap.org/node/320864273
+Pasay City,Pasay Police Community Precinct 3,Barangay 40,14.5485253,120.9982694,https://www.openstreetmap.org/way/184851253
+Pasay City,Police Community Precinct 10,Barangay 201,14.5083513,121.0287462,https://www.openstreetmap.org/node/255069882
+Pasay City,Police Community Precinct 5,Barangay 130,14.5474907,121.0084187,https://www.openstreetmap.org/node/255055167
+Pasay City,Police Community Precinct 6,"F. Cruz Street, Barangay 161",14.5370798,121.0082732,https://www.openstreetmap.org/node/255069851
+Pasay City,Police Community Precinct 7,"Apelo Cruz Loop, Barangay 167",14.5337118,121.0097537,https://www.openstreetmap.org/node/255070474
+Pasay City,Police Community Precinct 8,Barangay 179,14.5308747,121.0085514,https://www.openstreetmap.org/way/312714531
+Pasay City,Villamor Police Sub-station,Barangay 183,14.5252391,121.0118636,https://www.openstreetmap.org/way/265382092
+Pasig City,Bambang Police Precinct,"Pio Alvarez Street, Bambang",14.5548234,121.0820831,https://www.openstreetmap.org/node/8597344780
+Pasig City,Bambang Police Sub-station,"E. Jacinto Street, Bambang",14.556191,121.0769407,https://www.openstreetmap.org/node/12735604439
+Pasig City,Caniogan Police Sub-station,"Dr. Sixto Antonio Avenue, Caniogan",14.5669021,121.0760745,https://www.openstreetmap.org/relation/18890371
+Pasig City,"Manggahan, Police Sub-station 8","Kaayusan Street, Manggahan",14.5992517,121.1000801,https://www.openstreetmap.org/node/11957600291
+Pasig City,Pasig City Police Station,Caniogan,14.5699225,121.0815962,https://www.openstreetmap.org/node/11912109088
+Pasig City,Pasig Sub-station 3,"Ramon Jabson Street, Malinao",14.558016,121.0760394,https://www.openstreetmap.org/node/8496839835
+Pasig City,Police Community Precinct,"F. Concepcion Street, San Jose",14.5612779,121.0742311,https://www.openstreetmap.org/node/6501983997
+Pasig City,Police Community Precinct 1,"Santa Isabela Street, Kapitolyo",14.571531,121.059608,https://www.openstreetmap.org/node/255066642
+Pasig City,Police Community Precinct 1,"Meralco Avenue, San Antonio",14.5794756,121.0635281,https://www.openstreetmap.org/way/929470185
+Pasig City,Police Community Precinct 10,"V. Pozon Street, Bambang",14.5547676,121.078497,https://www.openstreetmap.org/node/8920806228
+Pasig City,Police Community Precinct 2,"Elisco Road, San Joaquin",14.5510546,121.0763884,https://www.openstreetmap.org/node/1292507696
+Pasig City,Police Community Precinct 2,Ugong,14.5780621,121.0783786,https://www.openstreetmap.org/node/255067595
+Pasig City,Police Community Precinct 3,Manggahan,14.603378,121.0987299,https://www.openstreetmap.org/node/255062399
+Pasig City,Police Community Precinct 6,Sagad,14.5665337,121.0794801,https://www.openstreetmap.org/node/255070426
+Pasig City,Police Community Precinct 7,San Nicolas,14.5587257,121.0818435,https://www.openstreetmap.org/node/255067580
+Pasig City,Police Station 21,Santa Lucia,14.5812757,121.0981709,https://www.openstreetmap.org/way/588994156
+Pasig City,San Miguel Police Sub-station,"M. Eusebio Avenue, Maybunga",14.5711915,121.0964095,https://www.openstreetmap.org/way/749677646
+Pasig City,Ugong Police Station,Ugong,14.5791143,121.0785051,https://www.openstreetmap.org/node/11927188049
+Pateros,Kanluran Police Sub-station,Santo Rosario-Kanluran,14.5515413,121.068436,https://www.openstreetmap.org/way/163063664
+Pateros,Pateros Central Police Station,"E. Ragas Street, Santa Ana",14.5435417,121.0701046,https://www.openstreetmap.org/way/289827005
+Pateros,Police Community Precinct,"P. Rosales Street, Santa Ana",14.5470939,121.0760729,https://www.openstreetmap.org/node/1319873625
+Quezon City,Bagong Silangan Police Community Precinct,"A. Bonifacio Street, Bagong Silangan",14.6977403,121.1106057,https://www.openstreetmap.org/way/1107227005
+Quezon City,Bahay Toro Police Community Precinct,"Road 15, Bahay Toro",14.6646084,121.0211809,https://www.openstreetmap.org/node/5585712312
+Quezon City,Balingasa Police Community Precinct,Balingasa,14.6547654,120.9994268,https://www.openstreetmap.org/node/12067204615
+Quezon City,Cubao Police Station,"P. Tuazon Boulevard, Bagong Lipunan Ng Crame",14.6162719,121.0517015,https://www.openstreetmap.org/relation/12235445
+Quezon City,Dapitan Police Community Precinct,"Dapitan Street, Santa Teresita",14.6223947,121.0001488,https://www.openstreetmap.org/way/805184278
+Quezon City,Escopa Police Community Precinct,"Pud Site, Escopa III",14.6278321,121.0721435,https://www.openstreetmap.org/node/10164182723
+Quezon City,Galas Police Station II,Doña Imelda,14.6189133,121.0155285,https://www.openstreetmap.org/node/8826429716
+Quezon City,Greater Lagro Police Station,"Ascencion Avenue, Greater Lagro",14.7258779,121.0664371,https://www.openstreetmap.org/way/551674418
+Quezon City,Gulod Police Community Precinct 2,"Quirino Highway, Gulod",14.7168231,121.0404034,https://www.openstreetmap.org/node/4333492989
+Quezon City,Masambong Police Station,"Del Monte Avenue, Masambong",14.6400374,121.0121914,https://www.openstreetmap.org/way/1061596104
+Quezon City,Pasong Putik Proper Police Station,Pasong Putik Proper,14.7386938,121.0599698,https://www.openstreetmap.org/way/795213732
+Quezon City,Payatas-Bagong Silangan Police Station,"Payatas Road, Bagong Silangan",14.7268451,121.115514,https://www.openstreetmap.org/way/1452392140
+Quezon City,Police Community Precinct 1,"Luzon Avenue, Matandang Balara",14.6720666,121.0688786,https://www.openstreetmap.org/node/10088106946
+Quezon City,Police Community Precinct 1,"Mabuhay Rotonda, Don Manuel",14.6174997,121.00176,https://www.openstreetmap.org/node/4580455490
+Quezon City,Police Community Precinct 3,"Quezon Avenue, Santa Cruz",14.6340302,121.0204618,https://www.openstreetmap.org/way/1086820642
+Quezon City,Police Station 16,"Quirino Highway, Greater Lagro",14.7354736,121.0694244,https://www.openstreetmap.org/node/10125158740
+Quezon City,Police Station 2,Paltok,14.6477905,121.0280928,https://www.openstreetmap.org/node/255070470
+Quezon City,Police Station 3,Talipapa,14.68709,121.025001,https://www.openstreetmap.org/node/255064648
+Quezon City,Police Station 5,"Santa Lucia Street, Santa Lucia",14.7073436,121.0531646,https://www.openstreetmap.org/way/277749986
+Quezon City,Police station,Laging Handa,14.63459,121.0267746,https://www.openstreetmap.org/node/7410607886
+Quezon City,Police station,Holy Spirit,14.6900241,121.0848021,https://www.openstreetmap.org/way/1091547344
+Quezon City,Project 4 Police Station 8,"P. Tuazon Boulevard, Marilag",14.6227209,121.0678593,https://www.openstreetmap.org/way/46647931
+Quezon City,Project 6 Police Station,Project 6,14.6614681,121.0433656,https://www.openstreetmap.org/way/524846851
+Quezon City,QCPD Station 1,N.S. Amoranto,14.6318513,120.9949851,https://www.openstreetmap.org/node/255068202
+Quezon City,Quezon City Hall Police Precinct,Central,14.6477277,121.051298,https://www.openstreetmap.org/way/794322099
+Quezon City,Quezon City Police District Police Station 9,"Anonas Street, Quirino 2-A",14.6329006,121.0593205,https://www.openstreetmap.org/way/523227101
+Quezon City,Quezon City Police District Station 5,"Pearl, Fairview",14.7065591,121.0731788,https://www.openstreetmap.org/way/342868522
+Quezon City,Quezon City Police Station 10,"EDSA, Kamuning",14.6298366,121.0458334,https://www.openstreetmap.org/relation/12243295
+Quezon City,Quezon City Police Station 11,San Isidro,14.6121374,121.0087896,https://www.openstreetmap.org/way/310625383
+Quezon City,Quezon City Police Station 12,"E. Rodriguez Jr. Avenue, Bagumbayan",14.6098069,121.076878,https://www.openstreetmap.org/way/282789966
+Quezon City,Quezon City Police Station 14,"Corregidor Street, Matandang Balara",14.6779693,121.0730089,https://www.openstreetmap.org/way/797780930
+Quezon City,Quezon City Police Station 4,"Quirino Highway, Novaliches Proper",14.7209256,121.0393107,https://www.openstreetmap.org/way/799210872
+Quezon City,Quezon City Police Station 6,"IBP Road, Batasan Hills",14.6903845,121.0958045,https://www.openstreetmap.org/relation/14751878
+Quezon City,Talipapa Police Station,"Quirino Highway, Baesa",14.6681018,121.0087086,https://www.openstreetmap.org/node/9458409094
+Quezon City,University Avenue Police Community Precinct,U.P. Campus,14.6545098,121.056708,https://www.openstreetmap.org/way/1111918339
+Quezon City,University Police and Fire Department,U.P. Campus,14.6521063,121.0657646,https://www.openstreetmap.org/way/117164675
+San Juan City,Greenhills Sub-station 1,Greenhills,14.6030759,121.0503979,https://www.openstreetmap.org/way/312688392
+San Juan City,Police Community Precinct,Kabayanan,14.5980399,121.0299052,https://www.openstreetmap.org/node/3911978514
+San Juan City,Police Community Precinct 4,"M. J. Paterno Street, Pasadeña",14.6089355,121.0310238,https://www.openstreetmap.org/way/486691718
+San Juan City,Police Community Precinct 8,Onse,14.6016987,121.0314293,https://www.openstreetmap.org/node/4912234581
+San Juan City,San Juan City Police Community Precinct 5,"Aurora Boulevard, Balong-Bato",14.6089463,121.0222262,https://www.openstreetmap.org/way/635483554
+San Juan City,San Juan City Police Office,"Pinaglabanan Road, Corazon de Jesus",14.604971,121.0327281,https://www.openstreetmap.org/way/243039641
+San Juan City,San Juan City Police Station,"Santolan Road, Corazon de Jesus",14.6054864,121.0323486,https://www.openstreetmap.org/node/11462331163
+San Juan City,Santa Lucia Police Sub-station,"V. P. Ibañez Street, Santa Lucia",14.5993087,121.0367776,https://www.openstreetmap.org/node/12455553882
+Taguig City,Fort Bonifacio Sub-station 1,"40th Street, Post Proper Northside",14.5607541,121.0550782,https://www.openstreetmap.org/node/11882889024
+Taguig City,Hagonoy Police Sub-station 9,New Lower Bicutan,14.5085185,121.0663058,https://www.openstreetmap.org/way/442163661
+Taguig City,Ibayo-Tipas Police Station,"Doctor A. Natividad Street, Ibayo-Tipas",14.5406209,121.0884688,https://www.openstreetmap.org/node/7187287099
+Taguig City,Makati Police Community Precinct 10,Rizal,14.5339744,121.0603833,https://www.openstreetmap.org/way/1476334008
+Taguig City,Makati Police Precinct 8,"Anahaw Street, Comembo",14.5490107,121.0652569,https://www.openstreetmap.org/node/255049917
+Taguig City,Makati Police Sub-station,"J. P. Rizal Extension, Comembo",14.549058,121.0635672,https://www.openstreetmap.org/node/7194651840
+Taguig City,Pinagsama Police Precinct,"Pampanga Street, Pinagsama",14.5230383,121.0555662,https://www.openstreetmap.org/way/627415045
+Taguig City,Pinagsama Police Sub-station 3,Pinagsama,14.5330714,121.0573499,https://www.openstreetmap.org/way/292823342
+Taguig City,Police Community Precinct 7,"7th Avenue, Post Proper Northside",14.5488374,121.0486547,https://www.openstreetmap.org/way/38715205
+Taguig City,"Police Community Precinct 7, Global City","Chino Roces Avenue Extension, Fort Bonifacio",14.5268725,121.0265924,https://www.openstreetmap.org/way/740010589
+Taguig City,Police Sub-station 9,Wawa,14.5218326,121.0750893,https://www.openstreetmap.org/node/12013020174
+Taguig City,SPD Police Precinct 1 (SS10),West Rembo,14.5628034,121.0603958,https://www.openstreetmap.org/node/255054475
+Taguig City,Signal Village Police Sub-station 6,Central Signal Village,14.5109219,121.0571086,https://www.openstreetmap.org/way/903873792
+Taguig City,Taguig Central Police Station,Tuktukan,14.52864,121.070686,https://www.openstreetmap.org/node/255060037
+Taguig City,Taguig City Police Community Precinct 2,"Maharlika Road, Upper Bicutan",14.5015476,121.0497216,https://www.openstreetmap.org/way/437703256
+Taguig City,Taguig Police Community Precinct 3,North Daang Hari,14.4823326,121.048286,https://www.openstreetmap.org/way/439861900
+Taguig City,Western Bicutan Police Sub-station 2,Western Bicutan,14.5026883,121.0430858,https://www.openstreetmap.org/node/11950533033
+Valenzuela City,Malinta Police Community Precinct,Malinta,14.6921868,120.9644655,https://www.openstreetmap.org/node/2738956830
+Valenzuela City,Marulas Police Station,"India Maria Street, Marulas",14.6776262,120.9844723,https://www.openstreetmap.org/way/775162267
+Valenzuela City,Maysan Police Station,"Tongco Street, Maysan",14.698314,120.9798824,https://www.openstreetmap.org/node/9952551810
+Valenzuela City,Parada Police Community Precinct,Parada,14.6958623,120.9891788,https://www.openstreetmap.org/node/11519656411
+Valenzuela City,Police Community Precinct 1,Paso de Blas,14.7093207,120.9943097,https://www.openstreetmap.org/way/312543779
+Valenzuela City,Police Community Precinct 5,"M. H. del Pilar Road, Poblacion",14.7081371,120.946227,https://www.openstreetmap.org/node/255064572
+Valenzuela City,Valenzuela City Police Community Precinct 6,"MacArthur Highway, Dalandanan",14.704229,120.9612704,https://www.openstreetmap.org/node/8685244152
+Valenzuela City,Valenzuela City Police Station,Karuhatan,14.6922777,120.9686115,https://www.openstreetmap.org/way/288278916
+Valenzuela City,Wawang Pulo Police Community Precinct,Wawang Pulo,14.7335832,120.9276865,https://www.openstreetmap.org/node/11519249221

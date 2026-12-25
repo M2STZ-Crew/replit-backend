@@ -99,7 +99,7 @@ export default function OverlapReview({ overlap, onDone, onBack }) {
       <PageHeader
         eyebrow={t('Overlap')}
         title={t('Are these the same fire?')}
-        description={t('{nameA} and {nameB} are {round} m apart. Merge them if they are one fire, or keep them separate.', { nameA, nameB, round: Math.round(overlap.distance_m) })}
+        description={t('{nameA} and {nameB} are {round} m apart. Merge them or keep them separate.', { nameA, nameB, round: Math.round(overlap.distance_m) })}
       />
 
       {error && <p className="rpl-inline-error" role="alert">{error}</p>}
@@ -119,7 +119,7 @@ export default function OverlapReview({ overlap, onDone, onBack }) {
       </div>
 
       <div className="rpl-overlap-foot">
-        <p className="rpl-decision-body">{t('Merging moves {nameB}’s reports into {nameA} and can’t be undone. Keeping them separate leaves both Areas as they are.', { nameA, nameB })}{' '}
+        <p className="rpl-decision-body">{t('Merging moves {nameB}’s reports into {nameA} and can’t be undone.', { nameA, nameB })}{' '}
           <strong className={expired ? 'rpl-expired' : undefined}>
             {expired
               ? t('The time to decide has passed; they stay separate.')

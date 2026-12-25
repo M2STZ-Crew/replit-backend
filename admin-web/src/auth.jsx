@@ -21,7 +21,7 @@ export function isConsoleRole(role) {
 /// Why someone was turned away, in terms of where they should go instead.
 function refusalFor(me) {
   if (me?.role === 'sub_admin') {
-    return t('Coordinators work from the RepLiT mobile app. This console is for Admins.');
+    return t('This console is for Admins. Coordinators use the mobile app.');
   }
   return t('This console is for Admins. Response Teams and citizens use the mobile app.');
 }
@@ -93,7 +93,8 @@ export function AuthProvider({ children }) {
       else setToken(null);
     } catch (e) {
       if (e?.status === 401 || e?.status === 403) setToken(null);
-      else setStartupError(e?.message || t('Could not reach the server.'));
+      // The page's title already says the server was not reached.
+      else setStartupError(e?.code === 'offline' ? t('Check your connection, then try again.') : e.message);
     } finally {
       setLoading(false);
     }

@@ -27,13 +27,46 @@
   box-sizing: border-box;
 }
 .rpl-marker-disc.is-selected { left: 4px; top: 4px; width: 40px; height: 40px; border-width: 2px; border-radius: 10px; }
-.rpl-marker-disc--incident { background: #b56648; }
-.rpl-marker-disc--water { background: #4168ae; }
-.rpl-marker-disc--shelter { background: #188c43; }
-.rpl-marker-disc--risk { background: #b53c37; }
-.rpl-marker-disc--unit { background: #626262; }
-/* A hydrant nobody has checked on the ground in 6 months (v1.12.46). */
-.rpl-marker-disc--muted { background: #6b7280; }
+.rpl-marker-disc,
+.rpl-legend-mark { background: var(--tone); }
+/* From a distance, a place is a dot in the same colour (PlaceMarker.jsx). */
+.rpl-dot { fill: var(--tone); stroke: #fff; stroke-width: 1.5; }
+.rpl-tone--incident { --tone: #b56648; }
+.rpl-tone--water { --tone: #4168ae; }
+.rpl-tone--shelter { --tone: #188c43; }
+.rpl-tone--risk { --tone: #b53c37; }
+.rpl-tone--unit { --tone: #626262; }
+/* A hydrant or cistern nobody has checked in 6 months (v1.12.46). */
+.rpl-tone--muted { --tone: #6b7280; }
+.rpl-tone--police { --tone: #6341af; }
+.rpl-tone--medical { --tone: #0e8376; }
+.rpl-tone--station { --tone: #7a2320; }
+/* What a check on site found (v1.12.60): a check, or a slash in a ring, at the
+   marker's corner; alone, it is the place's dot in Map settings. */
+.rpl-marker-sign {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #4168ae;
+  box-shadow: 0 0 0 1.5px #131313;
+}
+.rpl-marker-sign::before {
+  content: '';
+  width: 100%;
+  height: 100%;
+  background: currentColor;
+  -webkit-mask: url(/icons/check-circle.svg) center / contain no-repeat;
+  mask: url(/icons/check-circle.svg) center / contain no-repeat;
+}
+.rpl-marker-sign--slash { color: #b53c37; }
+.rpl-marker-sign--slash::before { -webkit-mask-image: url(/icons/block.svg); mask-image: url(/icons/block.svg); }
+.rpl-marker-sign.is-dot { inset: 0; width: 20px; height: 20px; }
 /* A live fire's pulse (map/FirePulse.jsx, v1.12.48): the 100 m ring grows
    from the fire and fades, and a halo leaves the marker. Standing still under
    reduced motion, where both still show. */
@@ -97,9 +130,12 @@
 .rpl-unit.is-stale { opacity: 0.6; }
 .rpl-unit-tip { display: block; }
 .rpl-map-legend-note { margin: 10px 0 0; color: var(--text-3); font-size: 12px; max-width: 24ch; }
-/* Pasay's High fire-risk zones on the barangay layer (v1.12.45). */
+/* The barangays at high fire risk (v1.12.45): Pasay's from research, and the
+   estimate for the rest of Metro Manila lighter, with a dashed edge
+   (v1.12.60). */
 .rpl-legend-swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; border-radius: 3px; }
 .rpl-legend-swatch--risk { background: rgba(255, 90, 78, 0.16); border: 1.5px solid #ff5a4e; }
+.rpl-legend-swatch--estimate { background: rgba(255, 90, 78, 0.08); border: 1px dashed #ff5a4e; }
 
 /* ── Map frame ────────────────────────────────────────────────────────── */
 .rpl-map { position: relative; height: 100%; min-height: 0; background: var(--map-ground); }
@@ -183,6 +219,7 @@
 .rpl-map-legend ul { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
 .rpl-map-legend li { display: flex; align-items: center; gap: 10px; color: var(--text-2); font-size: 13px; }
 .rpl-legend-mark {
+  position: relative;
   width: 20px;
   height: 20px;
   flex: none;
@@ -191,6 +228,7 @@
   border: 1px solid #fff;
   border-radius: 5px;
 }
+.rpl-legend-mark .rpl-marker-sign { right: -5px; bottom: -5px; width: 11px; height: 11px; box-shadow: 0 0 0 1px #131313; }
 
 .rpl-map-panel {
   position: absolute;

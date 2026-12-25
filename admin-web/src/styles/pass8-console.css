@@ -1125,6 +1125,7 @@
 :root[data-theme='light'] .rpl-map-chip--info.is-on { background: color-mix(in srgb, var(--info) 16%, #fff); }
 :root[data-theme='light'] .rpl-map-chip--ok.is-on { background: color-mix(in srgb, var(--ok) 16%, #fff); }
 :root[data-theme='light'] .rpl-map-chip--danger.is-on { background: color-mix(in srgb, var(--danger) 16%, #fff); }
+:root[data-theme='light'] .rpl-map-chip--facility.is-on { background: color-mix(in srgb, var(--facility) 16%, #fff); }
 
 /* ── Sizes ── */
 /* Leaflet's stylesheet arrives with the first map, after this one: these

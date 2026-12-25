@@ -22,7 +22,7 @@ export function StartupLoading() {
       <p className="rpl-startup-title" role="status">{t('Opening the Admin console…')}</p>
       <Skeleton shape="table" rows={3} />
       {slow && (
-        <p className="rpl-startup-body">{t('The server is taking a while to answer. After a quiet spell it can need up to a minute to wake.')}</p>
+        <p className="rpl-startup-body">{t('The server is taking a while to answer. It can need up to a minute.')}</p>
       )}
     </main>
   );

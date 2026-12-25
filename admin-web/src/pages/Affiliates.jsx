@@ -81,7 +81,7 @@ function AcceptOutcome({ result, request }) {
         <span className="rpl-alert-mark" aria-hidden="true"><Mark name="check" /></span>
         <div className="rpl-alert-text">
           <p className="rpl-alert-title">{t('Accepted — password link sent')}</p>
-          {result.admin_link_sent && <p className="rpl-alert-body">{t('A second email lets them set up the organization’s Admin for the web console.')}</p>}
+          {result.admin_link_sent && <p className="rpl-alert-body">{t('A second email lets them set up the organization’s Admin.')}</p>}
           <p className="rpl-alert-body">{result.sign_in_address
             ? t('Sent to {email} at {time}. The Coordinator signs in with {address}.', { email, address: result.sign_in_address, time: CLOCK.format(new Date(request.reviewed_at ?? Date.now())) })
             : t('Sent to {email} at {time}. They sign in as the organization’s Coordinator.', { email, time: CLOCK.format(new Date(request.reviewed_at ?? Date.now())) })}</p>
@@ -176,20 +176,20 @@ function RequestDetail({ request: r, result, orgs, onAccept, onDecline, onOpenOr
           {single && !sameName(single.name, r.organization_name) && (
             <div className="rpl-alert rpl-alert--warn">
               <span className="rpl-alert-mark" aria-hidden="true">!</span>
-              <p className="rpl-alert-body">{t('{org} is already on the network as {agency}, and there is meant to be only one. Accept a second only if you mean to.', { org: single.name, agency: agencyLabel(r.agency_type) })}</p>
+              <p className="rpl-alert-body">{t('{org} is already on the network as {agency}. There is meant to be only one.', { org: single.name, agency: agencyLabel(r.agency_type) })}</p>
             </div>
           )}
           {twin && (
             <div className="rpl-alert rpl-alert--warn">
               <span className="rpl-alert-mark" aria-hidden="true">!</span>
-              <p className="rpl-alert-body">{t('{org} is already on the network. Check that this is not the same organization applying again.', { org: twin.name })}</p>
+              <p className="rpl-alert-body">{t('{org} is already on the network. Check that it isn’t applying twice.', { org: twin.name })}</p>
             </div>
           )}
           <div className="rpl-alert rpl-alert--info">
             <span className="rpl-alert-mark" aria-hidden="true">i</span>
             <p className="rpl-alert-body">
               {r.contact_email
-                ? t('Accepting creates the organization and a new Coordinator account, and emails {contact_email} its sign-in and a link to set the password.', { contact_email: r.contact_email })
+                ? t('Accepting creates the organization and its Coordinator account, and emails the sign-in to {contact_email}.', { contact_email: r.contact_email })
                 : t('No email was given, so accepting creates the organization without a Coordinator account.')}
             </p>
           </div>
@@ -355,7 +355,7 @@ export default function Affiliates() {
       <PageHeader
         eyebrow={t('{org} · Central hub', { org: org?.name ?? t('Central hub') })}
         title={t('Affiliate requests')}
-        description={t('Organizations asking to join. Accepting creates the organization and its Coordinator account, and emails the contact a link to set their password.')}
+        description={t('Organizations asking to join.')}
       />
 
       <div className="rpl-toolbar">
@@ -389,8 +389,8 @@ export default function Affiliates() {
       ) : list.length === 0 ? (
         <EmptyState icon="affiliates" title={{ pending: t('Nothing waiting'), approved: t('None accepted yet'), rejected: t('None declined') }[tab]}>
           {tab === 'pending'
-            ? t('A request appears here when an organization sends the public affiliate form.')
-            : t('Decided requests stay here for reference.')}
+            ? t('Organizations that apply appear here.')
+            : t('Decided requests stay here.')}
         </EmptyState>
       ) : (
         <div className="rpl-aff-grid">
@@ -438,7 +438,7 @@ export default function Affiliates() {
         eyebrow={t('Affiliate request · {agency}', { agency: confirm ? agencyLabel(confirm.request.agency_type) : '' })}
         title={t('Accept {org}?', { org: confirm?.request.organization_name ?? '' })}
         description={confirm?.request.contact_email
-          ? t('We create the organization and a new Coordinator account, and email {contact_email} its sign-in and a link to set the password. Any account already using that email is left as it is.', { contact_email: confirm.request.contact_email })
+          ? t('We create the organization and its Coordinator account, and email the sign-in to {contact_email}. An account already using that email is left as it is.', { contact_email: confirm.request.contact_email })
           : t('We create the organization. No email was given, so no Coordinator account is created.')}
         confirmLabel={confirm?.request.contact_email ? t('Accept and send link') : t('Accept')}
         onClose={() => setConfirm(null)}
@@ -463,7 +463,7 @@ export default function Affiliates() {
         destructive
         eyebrow={t('Affiliate request · {agency}', { agency: confirm ? agencyLabel(confirm.request.agency_type) : '' })}
         title={t('Decline {org}?', { org: confirm?.request.organization_name ?? '' })}
-        description={t('No organization or account is created. We email {contactOf} that the application wasn’t approved, without your reason.', { contactOf: contactOf(confirm?.request ?? {}) })}
+        description={t('We email {contactOf} that the application wasn’t approved, without your reason.', { contactOf: contactOf(confirm?.request ?? {}) })}
         confirmLabel={t('Decline request')}
         onClose={() => setConfirm(null)}
         onConfirm={decline}

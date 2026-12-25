@@ -107,8 +107,8 @@ export default function CreateCoordinatorDialog({ open, organization, organizati
       busy={busy}
       error={error}
       note={responder
-        ? t('They join {orgName} as a Responder, and its Coordinators dispatch them. We email their personal address a link to confirm it and set their password.', { orgName })
-        : t('They can acknowledge Areas and create Responder accounts for {orgName}. We email their personal address a link to confirm it and set their password.', { orgName })}
+        ? t('They join {orgName} as a Responder. We email them a link to set their password.', { orgName })
+        : t('They acknowledge incidents and create Responder accounts for {orgName}. We email them a link to set their password.', { orgName })}
       submitLabel={t('Create account')}
       busyLabel={t('Creating…')}
     >
@@ -137,14 +137,14 @@ export default function CreateCoordinatorDialog({ open, organization, organizati
       <div className="rpl-field" aria-live="polite">
         <span className="rpl-field-label">{t('Sign-in address')}</span>
         <span className="rpl-coordinator-address">{address ?? '—'}</span>
-        <span className="rpl-field-help">{t('Made from their name. They sign in to the mobile app with it.')}</span>
+        <span className="rpl-field-help">{t('Made from their name. They sign in to the app with it.')}</span>
       </div>
       <label className="rpl-field">
         <span className="rpl-field-label">{t('Personal email')}</span>
         <input type="email" value={personalEmail} onChange={(e) => setPersonalEmail(e.target.value)} aria-invalid={!!emailError} disabled={busy} autoComplete="off" placeholder="name@gmail.com" />
         {emailError
           ? <span className="rpl-field-error">{emailError}</span>
-          : <span className="rpl-field-help">{t('Their own email. The link to set their password goes here, and so do password resets.')}</span>}
+          : <span className="rpl-field-help">{t('The link to set their password goes here, and so do password resets.')}</span>}
       </label>
       <label className="rpl-field">
         <span className="rpl-field-label">{t('Title (optional)')}</span>

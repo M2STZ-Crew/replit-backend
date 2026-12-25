@@ -50,14 +50,14 @@ export class ApiError extends Error {
 /// (v1.12.23) is refused on the Create Coordinator dialog and the public
 /// affiliation form alike.
 const OWN_WORDS = new Map([
-  ['disposable_email', () => tr('Temporary email addresses can’t be used. Use an email that will last, such as Gmail or Yahoo.')],
-  ['signed_in_elsewhere', () => tr('Your account was opened on another device, so it has been signed out here.')],
+  ['disposable_email', () => tr('Temporary email addresses can’t be used. Use your own, like Gmail.')],
+  ['signed_in_elsewhere', () => tr('Your account was opened on another device and signed out here.')],
   // Five wrong passwords and the account waits (v1.12.36); or Supabase is
   // busy with everyone signing in at once.
-  ['too_many_attempts', (data) => tr('Too many wrong passwords for this account. Wait {minutes} min, then try again, or use Forgot password?.', {
+  ['too_many_attempts', (data) => tr('Too many wrong passwords. Wait {minutes} min, or use Forgot password?.', {
     minutes: Math.max(1, Math.ceil((data?.details?.retry_after_seconds ?? 900) / 60)),
   })],
-  ['too_many_requests', () => tr('Too many people are signing in right now. Wait a few minutes, then try again.')],
+  ['too_many_requests', () => tr('Too many sign-ins right now. Try again in a few minutes.')],
 ]);
 
 /// One device per account (v1.12.27): the newest sign-in wins. When the API
@@ -94,12 +94,10 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
     });
     text = await resp.text();
   } catch (e) {
-    throw new ApiError(
-      e?.name === 'AbortError'
-        ? tr('The server did not answer in time. It may be starting up; try again in a minute.')
-        : tr('Cannot reach the server. Check your connection and try again.'),
-      0,
-    );
+    if (e?.name === 'AbortError') {
+      throw new ApiError(tr('The server did not answer. Try again in a minute.'), 0, 'no_answer');
+    }
+    throw new ApiError(tr('Cannot reach the server. Check your connection and try again.'), 0, 'offline');
   } finally {
     clearTimeout(timer);
   }
@@ -129,7 +127,7 @@ async function download(path, filename) {
       headers: { Authorization: `Bearer ${getToken() ?? ''}` },
     });
   } catch {
-    throw new Error(tr('Cannot reach the server. Is the API running?'));
+    throw new Error(tr('Cannot reach the server. Check your connection and try again.'));
   }
   if (!resp.ok) {
     const data = await resp.json().catch(() => ({}));

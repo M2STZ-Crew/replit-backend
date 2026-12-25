@@ -45,7 +45,7 @@ const ACTIONS = {
   confirm: {
     get label() { return t('Confirm'); },
     title: (s) => t('Confirm {name}’s strike?', { name: nameOf(s) }),
-    description: (s) => t('{step}. It takes effect now, and they are told at once.', { step: stepText(s.step) }),
+    description: (s) => t('{step}. It takes effect now.', { step: stepText(s.step) }),
     get noteLabel() { return t('Note for the record (optional)'); },
     noteRequired: false,
     destructive: true,
@@ -55,7 +55,7 @@ const ACTIONS = {
   decline: {
     get label() { return t('Decline'); },
     title: (s) => t('Decline {name}’s strike?', { name: nameOf(s) }),
-    description: () => t('The strike is removed and its 24-hour pause ends. The citizen is told it was removed.'),
+    description: () => t('The strike is removed and its 24-hour pause ends.'),
     get noteLabel() { return t('Why (for the record)'); },
     noteRequired: true,
     destructive: false,
@@ -141,9 +141,9 @@ export default function PrankReports() {
   }
 
   const empty = {
-    to_check: t('A 3rd or 4th strike waits here for a second staff member, who is never the one who gave it.'),
-    appeals: t('A citizen’s appeal of a strike waits here. Whoever gave the strike can’t decide it.'),
-    all: t('Strikes appear here once a report is marked a prank. Each is deleted 12 months after it took effect.'),
+    to_check: t('3rd and 4th strikes wait here for a second staff member, not the one who gave them.'),
+    appeals: t('Appeals wait here. Whoever gave the strike can’t decide it.'),
+    all: t('Strikes appear here for 12 months, then they are deleted.'),
   }[view];
 
   const action = acting ? ACTIONS[acting.kind] : null;
@@ -153,7 +153,7 @@ export default function PrankReports() {
       <PageHeader
         eyebrow={t('Central hub · False and prank reports')}
         title={t('Prank reports')}
-        description={t('Only a report marked “Prank or malicious” gives a strike, never an honest mistake. Strikes count over 12 months: 24 hours, then 7 days, then 30 days, then no reporting until an appeal. Calling 911 and fire alerts are never blocked.')}
+        description={t('Only “Prank or malicious” gives a strike, never an honest mistake. Within 12 months: 24 hours, 7 days, 30 days, then no reporting until an appeal.')}
         actions={(
           <>
             {view === 'all' && items.length > 0 && (

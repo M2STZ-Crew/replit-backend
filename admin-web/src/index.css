@@ -82,6 +82,10 @@
   --plate-medical: #0d4a43;
   --plate-barangay: #6b4a0d;
 
+  /* Stations and hospitals on the maps (v1.12.60). */
+  --facility: #35b5a6;
+  --facility-tint: rgba(53, 181, 166, 0.14);
+
   /* Interaction overlays. */
   --hover: rgba(255, 255, 255, 0.06); /* color/action/hover */
   --pressed: rgba(255, 255, 255, 0.12);
@@ -184,6 +188,8 @@
   --plate-police: #6d28d9;
   --plate-medical: #0f766e;
   --plate-barangay: #8a5308;
+  --facility: #0f766e;
+  --facility-tint: rgba(15, 118, 110, 0.12);
   --hover: rgba(0, 0, 0, 0.06);
   --pressed: rgba(0, 0, 0, 0.12);
   --focus: #a63a0a;

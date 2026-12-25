@@ -103,10 +103,10 @@ def _two() -> tuple[UUID, UUID, dict[UUID, str]]:
 def test_the_english_is_what_staff_already_read() -> None:
     assert staff_copy.new_fire("en", "Near F. Victor Street") == (
         "Fire reported: Near F. Victor Street",
-        "A citizen reported a fire. Tap to open it, verify it and respond.",
+        "Open it to verify and respond.",
     )
     assert staff_copy.reminder("en", None)[1] == (
-        "Still waiting for you. Tap to open it and acknowledge."
+        "Still waiting for you. Open it to acknowledge."
     )
     assert staff_copy.dispatched("en", "Near F. Victor Street", "Driver", "Truck 1") == (
         "You've been dispatched",
@@ -278,7 +278,7 @@ async def test_a_coordinators_reminder_in_tagalog() -> None:
     )
     (push_sent,) = push.sent
     assert push_sent["title"] == "May ini-report na sunog: Malapit sa F. Victor Street"
-    assert push_sent["body"] == "Hinihintay ka pa. I-tap para buksan at i-acknowledge ito."
+    assert push_sent["body"] == "Hinihintay ka pa. Buksan ito para i-acknowledge."
 
 
 async def test_a_lookup_that_fails_still_alerts_in_english(sent: Any) -> None:

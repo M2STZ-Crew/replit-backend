@@ -58,8 +58,7 @@ def _report(**over: Any) -> dict[str, Any]:
             {
                 "source_type": "hydrant",
                 "name": "H-074 \u00b7 Taft Avenue hydrant",
-                "before_pct": 80,
-                "after_pct": 20,
+                "worked": True,
             }
         ],
         "backup_arrived": [{"name": "BFP Pasay", "units": 2}],
@@ -322,7 +321,7 @@ def test_part_five_is_who_came_with_what() -> None:
     part = _parts(_facts())["resources"]
     assert _rows(part) == {
         "On scene": "Pasay Fire Volunteers (2 units), BFP Pasay (2 units)",
-        "Water used": "H-074 \u00b7 Taft Avenue hydrant, 80% \u2192 20%",
+        "Water used": "H-074 \u00b7 Taft Avenue hydrant, worked",
         "Backup that arrived": "BFP Pasay (2 units)",
         "Water requested": (
             "9:55:00 PM \u00b7 2,000 L, asked by Pasay Fire Volunteers, high urgency "
@@ -348,11 +347,25 @@ def test_part_five_is_who_came_with_what() -> None:
 def test_the_water_is_the_readings_when_no_report_has_any() -> None:
     facts = _facts(post_incident_reports=[_report(water_used=[])])
     facts["records"]["water"] = [
-        {"source_type": "cistern", "name": "C-2", "before_pct": None, "after_pct": 40}
+        {"source_type": "cistern", "name": "C-2", "worked": False}
     ]
     part = _parts(facts)["resources"]
-    assert _rows(part)["Water used"] == "C-2, 40% left"
+    assert _rows(part)["Water used"] == "C-2, did not work"
     assert part["summary"] == "1 cistern \u00b7 2 agencies on scene"
+
+
+def test_the_last_team_to_say_has_whether_a_source_worked() -> None:
+    """Of one source in two reports; one filed before v1.12.60 had percentages."""
+    hydrant = {"source_type": "hydrant", "name": "H-074"}
+    for reports, said in (
+        ([{**hydrant, "worked": True}, {**hydrant, "worked": False}], "H-074, did not work"),
+        ([{**hydrant, "worked": False}, {**hydrant, "worked": None}], "H-074, did not work"),
+        ([{**hydrant, "before_pct": 80, "after_pct": 0}], "H-074, worked"),
+        ([{**hydrant, "before_pct": None, "after_pct": 0}], "H-074, did not work"),
+        ([hydrant], "H-074"),
+    ):
+        facts = _facts(post_incident_reports=[_report(water_used=[used]) for used in reports])
+        assert _rows(_parts(facts)["resources"])["Water used"] == said
 
 
 def test_an_incident_from_before_any_of_this_still_has_its_parts() -> None:
@@ -390,8 +403,11 @@ def test_an_incident_from_before_any_of_this_still_has_its_parts() -> None:
          "Backup from medical, of Pasay Medical"),
         ("field_request.answer", {}, {}, {"kind": "water", "after": "declined", "note": "Empty"},
          "Water: declined (Empty)"),
-        ("water_reading.create", {}, {}, {"level_pct": 20, "source_type": "hydrant"},
-         "20% left in a hydrant"),
+        ("water_reading.create", {}, {}, {"worked": False, "source_type": "hydrant"},
+         "Hydrant, did not work"),
+        # An entry from before v1.12.60.
+        ("water_reading.create", {}, {}, {"level_pct": 20, "source_type": "cistern"},
+         "Cistern, worked"),
         ("incident.resolve", {}, {"status": "fire_out"}, {}, None),
     ],
 )
@@ -945,8 +961,7 @@ def test_the_pdf_is_the_locked_ciar_with_its_corrections() -> None:
     assert "IR-2026-00142" in text and "Area 3.2" not in text
     assert "Locked 28 Nov 2026, 10:24 PM, read only" in text
     assert "The CIAR below is unchanged." in text and "The ground floor is a shop." in text
-    # The built-in fonts have no arrow.
-    assert "80% to 20%" in text
+    assert "Taft Avenue hydrant, worked" in text
 
 
 def test_the_pdf_says_when_there_is_no_ciar_yet() -> None:
