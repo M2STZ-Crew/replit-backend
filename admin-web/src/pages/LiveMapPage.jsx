@@ -84,8 +84,10 @@ const LAYERS = [
   { key: 'barangays', get label() { return t('Barangays'); }, tone: 'info' },
 ];
 
-// Off until switched on: 1,712 outlines are a lot of lines over a busy map.
-const OFF_AT_FIRST = ['barangays'];
+// Off until switched on: 1,712 outlines are a lot of lines over a busy map,
+// and Risk zones colours all of it (v1.12.64: "make the risk zone aren't open
+// in default").
+const OFF_AT_FIRST = ['barangays', 'risk'];
 
 const SOURCES = [
   { key: 'hydrant', path: 'hydrants', layer: 'water', lat: 'latitude', lng: 'longitude' },
