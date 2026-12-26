@@ -7,6 +7,15 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.64 — 26 December 2026 — Risk zones wait until they are turned on
+
+Admin console only. No migration, and nothing else changes on the server. Goes
+with app v2.0.11, where it is the same.
+
+- **The live map opens without Risk zones**, which colours every barangay. Its
+  switch turns it on, as it does Barangays. 26 December 2026: "make the risk zone
+  aren't open in default".
+
 ## v1.12.63 — 26 December 2026 — A new fire comes up on the live map with its photo, and the console moves
 
 Server and Admin console. No migration. Goes with app v2.0.9; older apps keep
