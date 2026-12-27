@@ -699,6 +699,8 @@ no code path reads it.
 
 - Row-level security is enabled on every table. The API connects as
   `service_role` and enforces authority in application code (§2.6).
+  Supabase's own API roles (`anon`, `authenticated`) reach none of it:
+  everything goes through the server (v1.12.68).
 - `users.badge` and `areas.confidence_band` are **generated columns** — a
   client cannot set them.
 - `public.org_roster` exists in the schema but **no application code reads

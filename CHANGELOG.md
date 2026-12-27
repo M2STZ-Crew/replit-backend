@@ -7,6 +7,20 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.68 — 27 December 2026 — Everything goes through the server
+
+Server only; the console carries the same number. **Migration
+`20261227180000_everything_through_the_server.sql` first.** Nothing changes for the
+app, the console or the citizens' site, and older servers work on it too.
+
+- **The database answers to the server alone.** The app, the Admin console and the
+  citizens' site ask the server for everything, and the server decides who may see and
+  do what. The roles of Supabase's own API (`anon` and `authenticated`) have no part in
+  that, so they have no rights to tables, files, functions or live changes, and nothing
+  made later gives them any. Row security stays on for every table.
+- **It stays that way.** A test reads the migrations and fails when a later one gives
+  those roles something, or makes a table without row security.
+
 ## v1.12.66 — 27 December 2026 — Testing accounts for every role, apart from the real ones
 
 Server and Admin console. **Migration `20261227090000_testing_organizations.sql` first.**
