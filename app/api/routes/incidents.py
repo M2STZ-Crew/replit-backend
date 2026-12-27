@@ -71,6 +71,7 @@ from app.schemas.statistics import IncidentStatistics, StatisticsScope
 from app.services import alarm_status, fire_broadcast, report_strikes
 from app.services.access import ACKNOWLEDGE, acting_agency, admin_access
 from app.services.acknowledge import insert_acceptance
+from app.services.alert_reach import seen_by
 from app.services.audit import record_audit
 from app.services.exif import validate_image
 from app.services.fire_type import (
@@ -316,8 +317,11 @@ async def _assert_responder_or_coordinator(
     )
 
 
-async def build_incident_detail(db: Database, incident_id: UUID) -> IncidentDetail:
-    """Build the full IncidentDetail for an incident (assumes existence already checked)."""
+async def build_incident_detail(
+    db: Database, incident_id: UUID, reader: AuthenticatedUser | None = None
+) -> IncidentDetail:
+    """Build the full IncidentDetail for an incident (assumes existence already
+    checked). With ``reader`` it says whether the fire alerted their station."""
     row = await db.fetchrow(
         f"""
         select {_SUMMARY_COLS},
@@ -441,6 +445,8 @@ async def build_incident_detail(db: Database, incident_id: UUID) -> IncidentDeta
     if verifier is not None:
         data["verified_by_organization"] = verifier.organization
         data["verified_by_agency"] = verifier.agency
+    for seen in (await seen_by(db, reader, [incident_id])).values():
+        data.update(vars(seen))
     return IncidentDetail.model_validate(data)
 
 
@@ -489,7 +495,9 @@ async def list_incidents(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> list[IncidentSummary]:
-    """List incidents filtered to the caller's agency visibility (BFP<->Fire-Vol two-way)."""
+    """List incidents filtered to the caller's agency visibility (BFP<->Fire-Vol
+    two-way), wherever in Metro Manila: ``alerted`` says which are for their
+    station (v1.12.69)."""
     agencies = visible_agencies(user)
     if agencies is not None and not agencies:
         return []
@@ -528,7 +536,14 @@ async def list_incidents(
         """,
         *params,
     )
-    return [IncidentSummary.model_validate(dict(r)) for r in rows]
+    seen = await seen_by(db, user, [r["id"] for r in rows])
+    items: list[IncidentSummary] = []
+    for r in rows:
+        data = dict(r)
+        if r["id"] in seen:
+            data.update(vars(seen[r["id"]]))
+        items.append(IncidentSummary.model_validate(data))
+    return items
 
 
 @router.get("/stats", response_model=IncidentStats, summary="Responder dashboard counters")
@@ -707,7 +722,7 @@ async def get_incident(
     """Return one incident (lifecycle + confidence + member reports), visibility-checked."""
     await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
-    return await build_incident_detail(db, incident_id)
+    return await build_incident_detail(db, incident_id, user)
 
 
 @router.get(
@@ -1497,7 +1512,7 @@ async def mark_arrived(
         async with db.acquire() as conn:
             if await _stamp_arrival(conn, incident_id, user.id):
                 log.info("unit_arrived", incident_id=str(incident_id), user_id=str(user.id))
-                return await build_incident_detail(db, incident_id)
+                return await build_incident_detail(db, incident_id, user)
     assert_transition(current, "arrived")
     async with db.acquire() as conn, conn.transaction():
         current = await _lock_status(conn, incident_id)

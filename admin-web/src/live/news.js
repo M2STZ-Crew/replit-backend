@@ -1,4 +1,4 @@
-import { acknowledgedByUs, actsOn, governsAll } from '../lib/access.js';
+import { acknowledgedByUs, concerns, governsAll } from '../lib/access.js';
 
 /* What a live message is about, and when a new fire has been answered
  * (v1.12.65). Kept apart from the connection (live/socket.js) and the feed
@@ -20,8 +20,27 @@ export function tellsOf(message, id) {
 
 /// Whether a new incident still waits for this Admin. Its sound says "new
 /// incident", so it ends once their organization has acknowledged it, on any
-/// computer or phone; for who acts for every organization, once anyone has.
+/// computer or phone; for who acts for every organization, once anyone has. One
+/// of another city waits for them from when it alerts their station (v1.12.69).
 export function waitsForUs(access, incident) {
-  if (!actsOn(access, incident) || acknowledgedByUs(access, incident)) return false;
+  if (!concerns(access, incident) || acknowledgedByUs(access, incident)) return false;
   return !(governsAll(access) && incident.status !== 'reported');
+}
+
+/// Those of [list] that are new here since the last look: not [known] yet, or
+/// [quiet] until now, a fire of another city that has called this station.
+export function newIn(list, known, quiet) {
+  return list.filter((inc) => !known.has(inc.id) || (quiet.has(inc.id) && inc.alerted !== false));
+}
+
+/// [list] with each [quiet] fire still quiet where the server couldn't tell this
+/// time (null): not knowing is no call.
+export function keptQuiet(list, quiet) {
+  return list.map((inc) => (inc.alerted == null && quiet.has(inc.id) ? { ...inc, alerted: false } : inc));
+}
+
+/// When a fire called this station: with its report, or later if it was
+/// another city's.
+export function calledAt(incident) {
+  return new Date(incident.alerted_at ?? incident.reported_at).getTime();
 }

@@ -12,7 +12,7 @@ import {
   EmptyState, Icon, Mark, PageHeader, Pager, SearchBox, Select, StatePanel, StatusChip, Tabs, usePager,
 } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
-import { PERM, actsOn, can, mayWithdraw } from '../lib/access.js';
+import { PERM, can, concerns, mayWithdraw } from '../lib/access.js';
 import { fireAt, fireName } from '../lib/place.js';
 import {
   askable, asksOthers, dayOrClock, decidesAlarms, fromTo, itemIcon, itemTitle, requestItems,
@@ -123,7 +123,7 @@ export default function Requests({
   // Where help can be asked for: live incidents routed to this Admin that
   // someone has acknowledged.
   const live = useMemo(
-    () => incidents.filter((i) => ['verified', 'en_route', 'arrived'].includes(i.status) && actsOn(access, i)),
+    () => incidents.filter((i) => ['verified', 'en_route', 'arrived'].includes(i.status) && concerns(access, i)),
     [incidents, access],
   );
   const others = useMemo(() => askable(organizations, access), [organizations, access]);

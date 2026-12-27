@@ -45,6 +45,10 @@ from app.workers.neighborhood import (
     shutdown_neighborhood_scheduler,
     start_neighborhood_scheduler,
 )
+from app.workers.station_alerts import (
+    shutdown_station_alerts_scheduler,
+    start_station_alerts_scheduler,
+)
 
 log = get_logger(__name__)
 
@@ -64,6 +68,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     start_neighborhood_scheduler()
     start_account_deletion_scheduler()
     start_coordinator_pings_scheduler()
+    start_station_alerts_scheduler()
     start_keep_awake_scheduler()
     start_app_updates_scheduler()
     start_ciar_scheduler()
@@ -80,6 +85,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     shutdown_ciar_scheduler()
     shutdown_app_updates_scheduler()
     shutdown_keep_awake_scheduler()
+    shutdown_station_alerts_scheduler()
     shutdown_coordinator_pings_scheduler()
     shutdown_neighborhood_scheduler()
     shutdown_account_deletion_scheduler()

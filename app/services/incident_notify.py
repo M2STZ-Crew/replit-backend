@@ -18,11 +18,15 @@ v1.12.65: a recording plays only for what it was made for
 (``fcm.recordings_for``): a new fire, a report's stages, a request to BFP and
 its yes. A call for help on scene, a request for water, equipment or backup and
 BFP's no have none, so they only vibrate.
+
+v1.12.69: a new fire alerts its own city's stations first, and others when help
+is needed (:func:`alert_more_stations`). Which ones, and when, is
+app/services/alert_reach.py's to say.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 from uuid import UUID
 
@@ -38,6 +42,18 @@ from app.integrations.fcm import (
 )
 from app.schemas.alarm import AlarmRequestResponse, alarm_label
 from app.services import staff_copy
+from app.services.alert_reach import (
+    EVERYONE,
+    OWN_CITY,
+    Person,
+    alerted_by,
+    city_sql,
+    consoles_of,
+    place_of,
+    record,
+    step_cities,
+    who_hears,
+)
 from app.services.citizen_copy import (
     DEFAULT_LANGUAGE,
     REPORTER_MESSAGES,
@@ -47,7 +63,11 @@ from app.services.citizen_copy import (
     languages_of,
     verified_by,
 )
-from app.services.incident import COORDINATING_AGENCIES, OBSERVER_AGENCIES
+from app.services.incident import (
+    COORDINATING_AGENCIES,
+    OBSERVER_AGENCIES,
+    active_area_sql,
+)
 from app.services.notification_inbox import record_inbox
 from app.services.org_standing import not_frozen_sql
 from app.services.practice import (
@@ -77,15 +97,138 @@ def staff_agencies_for(asked: list[str]) -> list[str]:
     ]
 
 
+# Who is on the fire already: whoever reported or acknowledged it, or is going.
+_ON_IT_SQL = """
+select aa.user_id from public.area_acceptances aa where aa.area_id = $1
+union
+select d.responder_id from public.dispatch_logs d
+ where d.area_id = $1 and d.status <> 'withdrawn'
+union
+select r.reporter_id
+  from public.area_reports ar join public.reports r on r.id = ar.report_id
+ where ar.area_id = $1 and r.reporter_id is not null
+"""
+
+
+async def _stations(db: Database, agencies: list[str], practice: bool) -> list[Person]:
+    """Every active coordinator and responder of these agencies, of one kind
+    (practice or real), with their station's city."""
+    rows = await db.fetch(
+        f"""
+        select u.id, u.role::text as role, u.agency_type::text as agency_type,
+               {city_sql()} as city
+        from public.users u
+        left join public.organizations o on o.id = u.primary_org_id
+        where u.role in ('sub_admin', 'response_team')
+          and u.is_active
+          and {not_frozen_sql()}
+          and u.agency_type = any($1::public.agency_type[])
+          -- Practice fires reach practice staff only (v1.12.54).
+          and {recipients_sql(practice, "u")}
+        """,
+        agencies,
+    )
+    return [Person.of(r) for r in rows]
+
+
+def _in_step(cities: Mapping[str, frozenset[str] | None], person: Person) -> bool:
+    """Whether a step that alerts these cities alerts this person's station."""
+    names = cities.get(person.agency)
+    return person.city is None or names is None or person.city in names
+
+
+async def _first_alerted(
+    db: Database, area_id: UUID, agencies: list[str], people: list[Person], practice: bool
+) -> list[Person]:
+    """Whom of these people a new fire alerts, and write down which cities: its
+    own and those close to it. Outside Metro Manila, or if this cannot be worked
+    out, everyone: better one station too many than none."""
+    try:
+        place = await place_of(db, area_id)
+        cities = step_cities(
+            OWN_CITY, agencies, people, await consoles_of(db, practice) if place else (), place
+        )
+        if place:
+            await record(db, area_id, OWN_CITY, "new", cities)
+        else:
+            await record(db, area_id, EVERYONE, "no_place", cities)
+    except Exception:
+        log.error("first_alert_reach_failed", area_id=str(area_id), exc_info=True)
+        return people
+    return [p for p in people if _in_step(cities, p)]
+
+
+async def _alert_stations(
+    db: Database,
+    area_id: UUID,
+    people: list[Person],
+    words: Callable[[Language], tuple[str, str]],
+    *,
+    reach: int = OWN_CITY,
+) -> int:
+    """Inbox and push, with their agency's alarm, a fire that is new to these
+    people; its coordinators are then reminded until they open it. Returns the
+    devices sent to."""
+    staff_ids = [p.id for p in people]
+    data = {"area_id": str(area_id), "event": "incident_new"}
+    # In each one's language (staff_copy); the sound is still their agency's.
+    languages = await languages_of(db, staff_ids)
+    for language, ids in by_language(languages).items():
+        title, body = words(language)
+        await record_inbox(db, ids, "incident_new", title, body, data)
+
+    sound_of = {p.id: sound_for_agency(p.agency) for p in people}
+    token_rows = await db.fetch(
+        "select user_id, fcm_token, app_version from public.device_tokens "
+        "where user_id = any($1::uuid[]) and is_active",
+        staff_ids,
+    )
+    versions = token_versions(token_rows)
+    groups: dict[tuple[Language, SoundCategory], list[str]] = {}
+    for t in token_rows:
+        key = (
+            languages.get(t["user_id"], DEFAULT_LANGUAGE),
+            sound_of.get(t["user_id"], "fire"),
+        )
+        groups.setdefault(key, []).append(t["fcm_token"])
+    push = PushService()
+    for (language, sound), tokens in groups.items():
+        title, body = words(language)
+        result = await push.send_to_tokens(
+            tokens=tokens,
+            title=title,
+            body=body,
+            data={"type": "incident_new", **data},
+            sound=sound,
+            tag=f"incident-{area_id}",
+            versions=versions,
+        )
+        if result.invalid_tokens:
+            await db.execute(
+                "update public.device_tokens set is_active = false "
+                "where fcm_token = any($1::text[])",
+                result.invalid_tokens,
+            )
+
+    coordinators = [p.id for p in people if p.role == "sub_admin"]
+    if coordinators:
+        try:
+            await start_pings(db, area_id, coordinators, reach)
+        except Exception:
+            log.error("coordinator_pings_start_failed", area_id=str(area_id), exc_info=True)
+    return len(token_rows)
+
+
 async def notify_staff_new_incident(
     db: Database, area_id: UUID, *, reported_by: UUID | None = None
 ) -> int:
-    """Inbox + push, with their agency's alarm, every staff member who can see a new fire.
+    """Inbox + push, with their agency's alarm, the staff of a new fire's city.
 
     Responders and coordinators (sub-admins) of each agency that can see it,
-    active accounts only; coordinators are then reminded until they open it.
-    Not ``reported_by``: it is no news to whoever reported it (v1.12.65).
-    Best-effort. Returns the number of staff notified.
+    active accounts only, at the stations its first alert reaches (v1.12.69);
+    coordinators are then reminded until they open it. Not ``reported_by``: it
+    is no news to whoever reported it (v1.12.65). Best-effort. Returns the
+    number of staff notified.
     """
     area = await db.fetchrow(
         """
@@ -104,77 +247,116 @@ async def notify_staff_new_incident(
     agencies = staff_agencies_for(list(area["asked"] or []))
     if not agencies:
         return 0
-    staff_rows = await db.fetch(
-        f"""
-        select u.id, u.role::text as role, u.agency_type::text as agency_type
-        from public.users u
-        where u.role in ('sub_admin', 'response_team')
-          and u.is_active
-          and {not_frozen_sql()}
-          and u.agency_type = any($1::public.agency_type[])
-          -- Practice fires reach practice staff only (v1.12.54).
-          and {recipients_sql(is_practice(area), "u")}
-        """,
-        agencies,
-    )
-    staff_rows = [r for r in staff_rows if r["id"] != reported_by]
-    staff_ids = [r["id"] for r in staff_rows]
-    if not staff_ids:
+    practice = is_practice(area)
+    people = await _stations(db, agencies, practice)
+    first = [
+        p
+        for p in await _first_alerted(db, area_id, agencies, people, practice)
+        if p.id != reported_by
+    ]
+    if not first:
         return 0
-
-    data = {"area_id": str(area_id), "event": "incident_new"}
-    # In each one's language (staff_copy); the sound is still their agency's.
-    languages = await languages_of(db, staff_ids)
-    for language, ids in by_language(languages).items():
-        title, body = staff_copy.new_fire(language, area["designation"])
-        await record_inbox(db, ids, "incident_new", title, body, data)
-
-    sound_of = {r["id"]: sound_for_agency(r["agency_type"]) for r in staff_rows}
-    token_rows = await db.fetch(
-        "select user_id, fcm_token, app_version from public.device_tokens "
-        "where user_id = any($1::uuid[]) and is_active",
-        staff_ids,
+    devices = await _alert_stations(
+        db, area_id, first, lambda language: staff_copy.new_fire(language, area["designation"])
     )
-    versions = token_versions(token_rows)
-    groups: dict[tuple[Language, SoundCategory], list[str]] = {}
-    for t in token_rows:
-        key = (
-            languages.get(t["user_id"], DEFAULT_LANGUAGE),
-            sound_of.get(t["user_id"], "fire"),
-        )
-        groups.setdefault(key, []).append(t["fcm_token"])
-    push = PushService()
-    for (language, sound), tokens in groups.items():
-        title, body = staff_copy.new_fire(language, area["designation"])
-        result = await push.send_to_tokens(
-            tokens=tokens,
-            title=title,
-            body=body,
-            data={"type": "incident_new", **data},
-            sound=sound,
-            tag=f"incident-{area_id}",
-            versions=versions,
-        )
-        if result.invalid_tokens:
-            await db.execute(
-                "update public.device_tokens set is_active = false "
-                "where fcm_token = any($1::text[])",
-                result.invalid_tokens,
-            )
-
-    coordinators = [r["id"] for r in staff_rows if r["role"] == "sub_admin"]
-    if coordinators:
-        try:
-            await start_pings(db, area_id, coordinators)
-        except Exception:
-            log.error("coordinator_pings_start_failed", area_id=str(area_id), exc_info=True)
     log.info(
         "staff_new_incident_notified",
         area_id=str(area_id),
-        staff=len(staff_ids),
-        devices=len(token_rows),
+        staff=len(first),
+        elsewhere=len(people) - len(first),
+        devices=devices,
     )
-    return len(staff_ids)
+    return len(first)
+
+
+async def alert_more_stations(
+    db: Database,
+    area_id: UUID,
+    reach: int,
+    reason: str,
+    *,
+    agencies: Collection[str] | None = None,
+    leave_out: Collection[str] = (),
+) -> int:
+    """Alert the next stations to a fire that needs help (v1.12.69): the
+    neighbouring cities', or all of Metro Manila's.
+
+    To them it is a new incident, so it rings as one and says why they are
+    asked, and their coordinators are reminded like the first ones. A step goes
+    out once, whoever asks for it first (public.area_alerts). Nobody the fire
+    alerted before, or who is on it already, hears it again. ``agencies`` keeps
+    it to some of the fire's, ``leave_out`` spares some. Returns how many people
+    were alerted.
+    """
+    alerted = (await alerted_by(db, [area_id])).get(area_id)
+    if alerted is None:
+        return 0  # Everyone was alerted when it was reported.
+    wanted = [
+        agency
+        for agency in alerted.agencies
+        if (agencies is None or agency in agencies)
+        and agency not in leave_out
+        and alerted.reach_of(agency) < reach
+    ]
+    area = await db.fetchrow(
+        f"""
+        select a.designation, a.is_practice, a.alarm_level::text as alarm_level
+        from public.areas a
+        where a.id = $1 and {active_area_sql("a")}
+        """,
+        area_id,
+    )
+    if not wanted or area is None:
+        return 0
+    practice = is_practice(area)
+    people = await _stations(db, wanted, practice)
+    cities = step_cities(
+        reach, wanted, people, await consoles_of(db, practice), await place_of(db, area_id), alerted
+    )
+    ours = await record(db, area_id, reach, reason, cities)
+    on_it = {r["user_id"] for r in await db.fetch(_ON_IT_SQL, area_id)}
+    fresh = [
+        p
+        for p in people
+        if p.agency in ours
+        and p.id not in on_it
+        and not alerted.includes(p.agency, p.city)
+        and _in_step(cities, p)
+    ]
+    devices = 0
+    if fresh:
+        level = alarm_label(area["alarm_level"])
+        devices = await _alert_stations(
+            db,
+            area_id,
+            fresh,
+            lambda language: staff_copy.help_needed(language, area["designation"], reason, level),
+            reach=reach,
+        )
+    if any(cities[agency] is None or cities[agency] for agency in ours):
+        await _show_alerted(db, area_id)
+    log.info(
+        "more_stations_alerted",
+        area_id=str(area_id),
+        reach=reach,
+        reason=reason,
+        agencies=sorted(ours),
+        staff=len(fresh),
+        devices=devices,
+    )
+    return len(fresh)
+
+
+async def _show_alerted(db: Database, area_id: UUID) -> None:
+    """Every open screen reads the fire again: the consoles of the stations just
+    alerted ring from it."""
+    # Imported here: the incident routes import this module.
+    from app.api.routes.incidents import finish_incident_change
+
+    try:
+        await finish_incident_change(db, area_id, "stations_alerted")
+    except Exception:
+        log.error("stations_alerted_broadcast_failed", area_id=str(area_id), exc_info=True)
 
 
 async def notify_help_requested(db: Database, area_id: UUID) -> int:
@@ -245,6 +427,9 @@ async def notify_help_requested(db: Database, area_id: UUID) -> int:
             """,
             fire_agencies,
         )
+        # Of the stations the fire alerted (v1.12.69).
+        hears = await who_hears(db, area_id, [r["id"] for r in staff_rows])
+        staff_rows = [r for r in staff_rows if r["id"] in hears]
     staff_ids = [r["id"] for r in staff_rows]
     if not staff_ids:
         return 0
@@ -411,6 +596,8 @@ async def notify_bfp_alarm_request(
 ) -> int:
     """Inbox + push the BFP sub-admins when an alarm escalation is requested.
 
+    Those of the stations the fire alerted; if BFP has none there, of the
+    nearest that has one (v1.12.69). Any BFP coordinator may answer it.
     Best-effort. Returns the number of BFP sub-admins notified. The push names
     the request, so a tap opens it; its tag is the Area's, so a newer request
     for the same Area replaces the older one in the shade rather than stacking.
@@ -429,7 +616,8 @@ async def notify_bfp_alarm_request(
         f"and u.is_active and {not_frozen_sql()} and {same_kind_as_user_sql(1)}",
         requested_by,
     )
-    bfp_ids = [r["id"] for r in bfp_rows]
+    hears = await who_hears(db, area_id, [r["id"] for r in bfp_rows])
+    bfp_ids = [r["id"] for r in bfp_rows if r["id"] in hears]
     if not bfp_ids:
         return 0
 

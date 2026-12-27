@@ -4,6 +4,7 @@ import { CircleMarker, Marker } from 'react-leaflet';
 import { markerIcon } from '../components/map/markers.js';
 import { still } from '../lib/motion.js';
 import { fireName } from '../lib/place.js';
+import { t } from '../i18n/i18n.jsx';
 import { statusOf } from '../lib/status.js';
 import { AREA_RING, AREA_RING_RADIUS_PX } from './areaRing.js';
 import FirePulse from './FirePulse.jsx';
@@ -37,7 +38,12 @@ export default function FireMarker({ fire, theme, selected, fallsIn, onSelect })
         position={at}
         icon={markerIcon('incident', selected, null, wait)}
         eventHandlers={{ click: onSelect }}
-        title={`${fireName(fire.designation)}, ${statusOf(fire.status).label}`}
+        title={[
+          fireName(fire.designation),
+          statusOf(fire.status).label,
+          // Another city's, which hasn't alerted this station (v1.12.69).
+          fire.alerted === false && fire.city ? t('In {city}', { city: fire.city }) : null,
+        ].filter(Boolean).join(', ')}
       />
     </>
   );

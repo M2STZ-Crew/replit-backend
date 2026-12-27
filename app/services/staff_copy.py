@@ -58,6 +58,43 @@ def new_fire(language: Language, designation: str | None) -> tuple[str, str]:
     )
 
 
+# Why stations of another city are alerted (area_alerts.reason, v1.12.69).
+_WHY: dict[str, dict[Language, str]] = {
+    "unacknowledged": {
+        "en": "No fire station has acknowledged this fire yet.",
+        "tl": "Wala pang fire station na nag-acknowledge sa sunog na ito.",
+    },
+    "nobody_going": {
+        "en": "Nobody is on the way to this fire yet.",
+        "tl": "Wala pang papunta sa sunog na ito.",
+    },
+    "alarm": {
+        "en": "This fire is at {level}.",
+        "tl": "Nasa {level} na ang sunog na ito.",
+    },
+    "more_units": {
+        "en": "More units are needed at this fire.",
+        "tl": "Kailangan pa ng mga unit sa sunog na ito.",
+    },
+}
+
+
+def help_needed(
+    language: Language, designation: str | None, reason: str, level: str
+) -> tuple[str, str]:
+    """A fire that needs more help, to the stations of the next cities, for whom
+    it is a new incident (v1.12.69, app/services/alert_reach.py). [level] is
+    BFP's own label ("2nd alarm")."""
+    name = in_language(designation, language)
+    why = _WHY.get(reason, _WHY["more_units"])[language].format(level=level)
+    if language == "tl":
+        return (
+            f"Kailangan ng tulong: {name or 'bagong insidente'}",
+            f"{why} Buksan ito para tumugon.",
+        )
+    return f"Help needed: {name or 'new incident'}", f"{why} Open it to respond."
+
+
 def help_requested(
     language: Language, designation: str | None, *, going: bool
 ) -> tuple[str, str]:

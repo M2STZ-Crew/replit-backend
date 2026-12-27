@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { api } from '../api/client.js';
 import { agencyAuthority, agencyLabel } from '../auth.jsx';
+import CityDialog from './CityDialog.jsx';
 import OrgStanding, { standingLabel } from './OrgStanding.jsx';
 import Skeleton from './ui/Skeleton.jsx';
 import StatusChip from './ui/StatusChip.jsx';
@@ -82,7 +83,9 @@ function Fact({ k, children }) {
  * It behaves as a dialog: focus moves in, Tab stays inside, Escape or the
  * backdrop closes it, and focus returns to the row that opened it. It renders
  * into <body> so the console's bottom bar cannot sit on top of it. */
-export default function OrgDialog({ org, application, glyph, color, onClose, canManage = false, onStandingChanged }) {
+export default function OrgDialog({
+  org, application, glyph, color, onClose, canManage = false, onStandingChanged, onCityChanged,
+}) {
   const panel = useRef(null);
   // Read through a ref so a parent that passes a fresh function each render
   // does not re-run the focus effect below and steal focus back to Close.
@@ -90,6 +93,7 @@ export default function OrgDialog({ org, application, glyph, color, onClose, can
   close.current = onClose;
   const [personnel, setPersonnel] = useState(null);
   const [equipment, setEquipment] = useState(null);
+  const [moving, setMoving] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -108,6 +112,8 @@ export default function OrgDialog({ org, application, glyph, color, onClose, can
     document.body.style.overflow = 'hidden';
 
     function onKey(e) {
+      // A window on top of this one has its own keys.
+      if (document.querySelector('dialog[open]')) return;
       if (e.key === 'Escape') {
         close.current();
         return;
@@ -210,6 +216,19 @@ export default function OrgDialog({ org, application, glyph, color, onClose, can
                 {contactPhone && <a href={`tel:${contactPhone.replace(/\s+/g, '')}`}>{contactPhone}</a>}
               </Fact>
               <Fact k={t('Address')}>{address}</Fact>
+              {org.city !== undefined && (
+                <Fact k={t('City')}>
+                  {org.is_central_hub ? t('All of Metro Manila') : org.city ?? t('Not chosen yet')}
+                  {canManage && (
+                    <>
+                      {' · '}
+                      <button type="button" className="rpl-text-button rpl-text-button--inline" onClick={() => setMoving(true)}>
+                        {org.city ? t('Change city') : t('Choose a city')}
+                      </button>
+                    </>
+                  )}
+                </Fact>
+              )}
             </dl>
           </section>
 
@@ -331,6 +350,12 @@ export default function OrgDialog({ org, application, glyph, color, onClose, can
           <OrgStanding org={org} canManage={canManage} onChanged={onStandingChanged} />
         </div>
       </div>
+      <CityDialog
+        open={moving}
+        org={org}
+        onSaved={(city) => { setMoving(false); onCityChanged?.(city); }}
+        onClose={() => setMoving(false)}
+      />
     </div>,
     document.body,
   );

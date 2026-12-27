@@ -44,6 +44,8 @@ class _PeopleDb:
         return self.agencies_asked
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, UUID]]:
+        if "from public.area_alerts" in query:
+            return []  # It alerted everyone, as before v1.12.69.
         if "is_central_hub" in query:
             return [{"id": HUB}]
         if "dispatch_logs" in query:

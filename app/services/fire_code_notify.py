@@ -12,6 +12,10 @@ broadcast) and alerts, in each reader's language:
 - FC-1 to FC-5 (on scene, under control, fire out, overhauling, returning):
   the incident's crews and the coordinators of its agencies, without a sound.
 
+Coordinators hear it at the stations the fire alerted or that are on it; medical
+ones that no report asked for, at the nearest (v1.12.69). FC-7 then alerts the
+neighbouring cities too (app/api/routes/fire_codes.py).
+
 Never the person who pressed it. Codes that ask for help say "Fire code" in the
 reader's language (v1.12.62; the fire alarm on an app before v2.0.6); the rest
 only vibrate. The incident's status never changes.
@@ -27,6 +31,7 @@ from app.db.session import Database
 from app.integrations.fcm import PushService, staff_voice, token_versions
 from app.services import staff_copy
 from app.services.access import FIRE_AGENCIES
+from app.services.alert_reach import who_hears
 from app.services.citizen_copy import by_language, languages_of
 from app.services.notification_inbox import record_inbox
 from app.services.org_standing import not_frozen_sql
@@ -81,18 +86,17 @@ async def _agencies_on(db: Database, area_id: UUID) -> list[str]:
 
 async def recipients(db: Database, area_id: UUID, code_number: str, pressed_by: UUID) -> list[UUID]:
     """Whoever this code is for, never the presser."""
-    ids: set[UUID] = set()
     if code_number == WATER:
-        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, list(FIRE_AGENCIES), area_id)}
-    elif code_number == MORE_UNITS:
-        agencies = await _agencies_on(db, area_id)
-        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, agencies, area_id)}
+        agencies = list(FIRE_AGENCIES)
     elif code_number == CASUALTY:
-        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, ["medical"], area_id)}
-        ids |= {r["id"] for r in await db.fetch(_HUB_SQL, area_id)}
+        agencies = ["medical"]
     else:
         agencies = await _agencies_on(db, area_id)
-        ids |= {r["id"] for r in await db.fetch(_COORDINATORS_SQL, agencies, area_id)}
+    coordinators = [r["id"] for r in await db.fetch(_COORDINATORS_SQL, agencies, area_id)]
+    ids = await who_hears(db, area_id, coordinators)
+    if code_number == CASUALTY:
+        ids |= {r["id"] for r in await db.fetch(_HUB_SQL, area_id)}
+    elif code_number not in ASKS:
         ids |= {r["responder_id"] for r in await db.fetch(_CREWS_SQL, area_id)}
     ids.discard(pressed_by)
     return sorted(ids, key=str)

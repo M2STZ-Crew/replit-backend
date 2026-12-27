@@ -12,6 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
 
+from app.schemas.common import City
 from app.schemas.team import AdminCoordinator
 
 
@@ -42,6 +43,22 @@ class OrganizationSummary(BaseModel):
     admin_count: int = 0
     # Since when its Admin is away from the console; null while available.
     away_since: datetime | None = None
+    # The city it stands in (v1.12.69): alerted first to that city's fires. Null:
+    # to every fire.
+    city: str | None = None
+
+
+class CityUpdate(BaseModel):
+    """The city an organization stands in."""
+
+    city: City
+
+
+class OrganizationCity(BaseModel):
+    """Where an organization stands."""
+
+    organization_id: UUID
+    city: str
 
 
 class AvailabilityUpdate(BaseModel):

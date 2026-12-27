@@ -7,6 +7,49 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.69 — 27 December 2026 — A fire alerts its own city's stations first
+
+Server and Admin console. **Migration `20261229090000_own_city_first.sql` first.** Goes
+with app v2.0.13; older apps keep working and show every fire as they did. RepLiT will
+soon have stations in more than one city, and a new fire alerted every one of them,
+wherever in Metro Manila it was. Asked on 27 December 2026, the user chose who is
+alerted first, when the others are, and what they see until then.
+
+**Whom a fire alerts** (`app/services/alert_reach.py`)
+
+- **First its own city, and any city less than 1 km away** ("increase the expansion from
+  200m to 1km"). Where the asked service has no station on RepLiT there, its nearest one
+  is alerted at once.
+- **The neighbouring cities when help is needed:** nobody has acknowledged the fire after
+  3 minutes, nobody is on the way after 8, the alarm is 2nd or higher, or someone asks for
+  more units (FC-7, or a request for backup). **All of Metro Manila** if there is still
+  nobody 3 minutes later, or at the 4th alarm.
+- They hear it as a new fire, with the reason: "Help needed: Near F. Victor Street. No fire
+  station has acknowledged this fire yet." Nobody it alerted before, or who is on it
+  already, hears it again.
+- **Until then they see it without a sound,** in their list and on their map, and can go
+  and help all the same.
+- **A station without a city, and the central hub, hear every fire,** as before. So does
+  everyone when a fire is outside Metro Manila or its city cannot be worked out.
+- What follows goes the same way: fire codes, a raised alarm, a call for help and BFP's
+  alarm requests are heard at the stations the fire alerted. A request for backup goes to
+  that agency's organizations around the fire, not to all of them.
+- Testing accounts follow the same rules among themselves.
+
+**What the console shows**
+
+- A fire of another city says "In Makati" where it would say "To acknowledge". It is under
+  All active, not under Routed to you, and it isn't counted. It rings and counts from the
+  moment it alerts this organization.
+- An incident's timeline says which cities it alerted, when and why.
+- **An organization has a city.** The form to join asks for it, and the console asks an
+  Admin whose organization has none. Its Admin can change it under Organization, the
+  central hub for any organization.
+- The hub is told of a second BFP or police organization only within one city.
+
+The migration fills in the city of the organizations whose name or address names one; the
+others keep hearing every fire until their Admin chooses.
+
 ## v1.12.68 — 27 December 2026 — Everything goes through the server
 
 Server only; the console carries the same number. **Migration

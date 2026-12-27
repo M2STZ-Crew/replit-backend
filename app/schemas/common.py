@@ -2,9 +2,32 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+# The 17 cities of Metro Manila (Pateros is a municipality), by the names
+# public.barangays has for them. An organization stands in one (v1.12.69,
+# app/services/alert_reach.py).
+City = Literal[
+    "Caloocan",
+    "Las Piñas",
+    "Makati",
+    "Malabon",
+    "Mandaluyong",
+    "Manila",
+    "Marikina",
+    "Muntinlupa",
+    "Navotas",
+    "Parañaque",
+    "Pasay",
+    "Pasig",
+    "Pateros",
+    "Quezon City",
+    "San Juan",
+    "Taguig",
+    "Valenzuela",
+]
 
 
 class ErrorResponse(BaseModel):

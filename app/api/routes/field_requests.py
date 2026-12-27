@@ -9,7 +9,11 @@ Requests page and answers Seen, Done or Declined; the asker hears the answer.
 An Admin may ask another organisation's Admins for the same (ADM-41 to 44), on
 its own or to pass an on-scene request on. They accept, decline or acknowledge
 it, and both the Admin and the unit that needed it hear. Declining a request
-never declines the incident.
+never declines the incident. Backup is asked of the agency's organizations in
+the fire's city and the ones around it (v1.12.69).
+
+Asking for backup, either way, alerts the neighbouring cities' stations of that
+agency, if the fire asked for it (app/services/alert_reach.py).
 
 A water reading says whether a source worked when a unit drew from it (Figma
 RES-11, "Used a hydrant?"; percentages before v1.12.60). The CIAR's water record
@@ -47,7 +51,9 @@ from app.schemas.field_request import (
     WaterReadingCreate,
     WaterReadingItem,
 )
+from app.services import fire_broadcast
 from app.services.access import FIRE_AGENCIES, AdminAccess, admin_access
+from app.services.alert_reach import NEIGHBOURS, city_sql, near_enough
 from app.services.audit import record_audit
 from app.services.fire_type import ON_SCENE_STATUSES
 from app.services.incident import (
@@ -57,6 +63,7 @@ from app.services.incident import (
     org_is_going,
 )
 from app.services.incident_notify import (
+    alert_more_stations,
     notify_field_request,
     notify_field_request_answered,
     notify_field_request_passed_on,
@@ -159,6 +166,21 @@ async def _best_effort(alert: Awaitable[Any], request_id: UUID) -> None:
         await alert
     except Exception:
         log.error("field_request_notify_failed", request_id=str(request_id), exc_info=True)
+
+
+def _backup_agencies(agency: str | None) -> list[str]:
+    """Whom a request for backup from ``agency`` means: both fire services for
+    "Firefighter"."""
+    return list(FIRE_AGENCIES) if agency in FIRE_AGENCIES else [str(agency)]
+
+
+def _alert_backup(db: Database, area_id: UUID, agency: str | None) -> None:
+    """The neighbouring cities' stations of that agency join in, after the answer."""
+    fire_broadcast.spawn(
+        alert_more_stations(
+            db, area_id, NEIGHBOURS, "backup", agencies=_backup_agencies(agency)
+        )
+    )
 
 
 async def _show(item: dict[str, Any], event: str) -> FieldRequestItem:
@@ -318,6 +340,8 @@ async def create_field_request(
         raise NotFoundError("Request not found.")
     log.info("field_request_sent", request_id=str(request_id), kind=payload.kind)
     await _best_effort(notify_field_request(db, item), request_id)
+    if payload.kind == "backup":
+        _alert_backup(db, incident_id, payload.backup_agency)
     return await _show(item, "sent")
 
 
@@ -414,19 +438,18 @@ def _can_answer_sql(practice: bool) -> str:
 async def _organizations_to_ask(
     db: Database, payload: OrganizationRequestCreate, access: AdminAccess, practice: bool
 ) -> list[dict[str, Any]]:
-    """Who a request goes to: the one picked, or for backup every other
-    organisation of the agency — both fire services for "Firefighter"."""
+    """Who a request goes to: the one picked, or for backup the other
+    organisations of the agency — both fire services for "Firefighter" — in the
+    fire's city and around it (v1.12.69), or the nearest."""
     if payload.kind == "backup":
-        agency = str(payload.backup_agency)
-        agencies = list(FIRE_AGENCIES) if agency in FIRE_AGENCIES else [agency]
         rows = await db.fetch(
             f"""
-            select o.id, o.name from public.organizations o
+            select o.id, o.name, {city_sql()} as city from public.organizations o
              where o.agency_type = any($1::public.agency_type[]) and o.id <> $2
                and {_can_answer_sql(practice)}
              order by o.name
             """,
-            agencies,
+            _backup_agencies(payload.backup_agency),
             access.organization_id,
         )
         if not rows:
@@ -434,7 +457,8 @@ async def _organizations_to_ask(
                 "No other organization of that agency has an Admin on RepLiT yet.",
                 error_code="nobody_to_ask",
             )
-        return [dict(r) for r in rows]
+        cities = await near_enough(db, payload.area_id, {r["city"] for r in rows if r["city"]})
+        return [dict(r) for r in rows if r["city"] is None or r["city"] in cities]
     if payload.to_organization_id == access.organization_id:
         raise BadRequestError(
             "Choose another organization: this one is yours.", error_code="own_organization"
@@ -616,6 +640,8 @@ async def ask_organizations(
             continue
         await _best_effort(notify_field_request(db, item), request_id)
         items.append(await _show(item, "sent"))
+    if payload.kind == "backup":
+        _alert_backup(db, area_id, payload.backup_agency)
     if payload.passes_on is not None:
         await _passed_on_changed(db, payload.passes_on, tell=[o["name"] for o in asked])
     return items

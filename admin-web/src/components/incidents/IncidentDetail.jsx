@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { api } from '../../api/client.js';
 import { PERM, acknowledgedByUs, actsOn, can, routedWord } from '../../lib/access.js';
+import { cityWords } from '../../lib/cities.js';
 import { AGENCY_LABEL, OFF_FEED, alarmLabel, fireTypeText, statusLabel } from '../../lib/status.js';
 import { nextStep, stepText } from '../../lib/strikes.js';
 import AwayNotice from '../AwayNotice.jsx';
@@ -48,11 +49,39 @@ const clockS = (iso) => (iso ? CLOCK_S.format(new Date(iso)) : '—');
 
 const ON_SCENE = ['en_route', 'arrived'];
 
+/* Why stations were alerted, each time after the first
+ * (app/services/alert_reach.py). */
+const CALLED_FOR = {
+  get no_place() { return t('Its city isn’t known'); },
+  get unacknowledged() { return t('Nobody had acknowledged it'); },
+  get nobody_going() { return t('Nobody was on the way yet'); },
+  get alarm() { return t('The alarm was raised'); },
+  get more_units() { return t('More units were asked for'); },
+  get backup() { return t('Backup was asked for'); },
+};
+
+/* A step in which it alerted stations (v1.12.69): its own city and those close
+ * to it, then the ones around it, then all of Metro Manila. */
+function alertedWords(step, own) {
+  const cities = cityWords(step.cities);
+  if (step.everyone) return { title: t('Alerted all of Metro Manila'), sub: CALLED_FOR[step.reason] };
+  if (step.reason !== 'new') return { title: t('Alerted {cities} too', { cities }), sub: CALLED_FOR[step.reason] };
+  const close = step.cities.length > 1 ? t('Its own city and those close to it') : t('Its own city');
+  return {
+    title: t('Alerted {cities}', { cities }),
+    sub: step.cities[0] === own ? close : t('The nearest with stations on RepLiT'),
+  };
+}
+
 /* What happened, newest first, from the timestamps the Area carries. */
 function timelineOf(d, evidence, rollCall) {
   const items = [];
   const push = (at, title, sub, tone) => at && items.push({ at, title, sub, tone });
   push(d.reported_at, t('Incident created'), <>{t('First report,')}{' '}<Place lat={d.centroid_lat} lng={d.centroid_lng} /></>, 'live');
+  (d.alerts ?? []).forEach((step) => {
+    const { title, sub } = alertedWords(step, d.city);
+    push(step.alerted_at, title, sub, 'neutral');
+  });
   const later = (evidence ?? []).slice(1);
   if (later.length) {
     const last = later.reduce((a, r) => (new Date(r.created_at) > new Date(a.created_at) ? r : a), later[0]);
@@ -165,9 +194,15 @@ function ViewOnly({ d, access, orgName }) {
   );
 }
 
-/* The decision card (A23 / A24b): what this Admin may do with the Area now. */
-function Decision({ d, access, orgName, onAcknowledge, busy, acknowledgedNow }) {
+/* The decision card (A23 / A24b): what this Admin may do with the Area now. A
+ * fire of another city didn't ring here, and they may go all the same; one that
+ * calls this station while its page is open rings until it is answered
+ * (v1.12.69). */
+function Decision({ d, ringing, access, orgName, onAcknowledge, busy, acknowledgedNow }) {
   const status = d.status;
+  const elsewhere = d.alerted === false
+    ? <p className="rpl-decision-note">{t('Stations nearer to it were alerted first. You can still go and help.')}</p>
+    : null;
   const ours = acknowledgedByUs(access, d);
   if (!ours && status === 'reported') {
     return (
@@ -181,7 +216,9 @@ function Decision({ d, access, orgName, onAcknowledge, busy, acknowledgedNow }) 
         <button type="button" className="rpl-button rpl-button--primary rpl-button--run" onClick={onAcknowledge} disabled={busy}>
           {busy ? t('Acknowledging…') : t('Acknowledge')}
         </button>
-        <p className="rpl-decision-note">{t('Opening this page stopped the sound. It didn’t acknowledge the incident.')}</p>
+        {elsewhere ?? (!ringing && (
+          <p className="rpl-decision-note">{t('Opening this page stopped the sound. It didn’t acknowledge the incident.')}</p>
+        ))}
       </section>
     );
   }
@@ -200,6 +237,7 @@ function Decision({ d, access, orgName, onAcknowledge, busy, acknowledgedNow }) 
         <button type="button" className="rpl-button rpl-button--primary" onClick={onAcknowledge} disabled={busy}>
           {busy ? t('Acknowledging…') : t('Acknowledge for {orgName}', { orgName })}
         </button>
+        {elsewhere}
       </section>
     );
   }
@@ -359,7 +397,7 @@ function recordSays(d, reports) {
 }
 
 export default function IncidentDetail({
-  detail: d, evidence, dispatches, requests, rollCall = null, reports, onOpenRequest, onOpenReport = null,
+  detail: d, ringing = false, evidence, dispatches, requests, rollCall = null, reports, onOpenRequest, onOpenReport = null,
   access, orgName = 'your organization',
   busy, gettingPdf = false, error, confirming, acknowledgedNow,
   onAskAcknowledge, onCancelAcknowledge, onConfirmAcknowledge, onBack, onPdf, onAskAlarm,
@@ -471,6 +509,7 @@ export default function IncidentDetail({
               {live && (!onScene || !ours) && (
                 <Decision
                   d={d}
+                  ringing={ringing}
                   access={access}
                   orgName={orgName}
                   busy={busy}

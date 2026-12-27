@@ -466,6 +466,21 @@ async def test_a_unit_on_scene_asks_its_admin_for_water(requesting: dict[str, An
     assert requesting["broadcasts"] == [("sent", "sent")]
 
 
+async def test_asking_for_backup_calls_the_next_stations(
+    requesting: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """v1.12.69: "someone asks for more units" (app/services/alert_reach.py)."""
+    called: list[tuple[UUID, str]] = []
+    monkeypatch.setattr(
+        field_requests, "_alert_backup", lambda _db, area, agency: called.append((area, agency))
+    )
+    for payload in (FieldRequestCreate(kind="backup", backup_agency="bfp"), None):
+        item = _item()
+        db = _Db(status="arrived", fire_type="structural", new_id=item["id"], rows=[item])
+        await _ask(db, _responder(), payload)
+    assert called == [(AREA, "bfp")], "not for water"
+
+
 async def test_requests_wait_for_the_scene_and_the_fire_type(
     requesting: dict[str, Any],
 ) -> None:

@@ -338,6 +338,8 @@ class _AlertDb:
             return [{"id": i} for i in (NEIGHBOUR, REPORTER)]
         if "select id, language" in query:
             return [{"id": i, "language": "tl" if i == NEIGHBOUR else "en"} for i in args[0]]
+        if "from public.area_alerts" in query:
+            return []  # It alerted everyone, as before v1.12.69.
         assert "device_tokens" in query
         return [
             {"user_id": i, "fcm_token": str(i), "app_version": "1.12.60"} for i in args[0]

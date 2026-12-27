@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, EmailStr, Field
 
+from app.schemas.common import City
 from app.services.names import one_line
 
 AgencyType = Literal["fire_volunteer", "bfp", "barangay", "medical", "police"]
@@ -59,6 +60,9 @@ class AffiliatePublicRegister(BaseModel):
     contact_last_name: OptionalLine = Field(default=None, max_length=60)
     contact_phone: OptionalLine = Field(default=None, max_length=40)
     address: OptionalLine = Field(default=None, max_length=500)
+    # Where it stands (v1.12.69), kept in ``details`` until the hub accepts. An
+    # older page sends none: the console then asks the organization's Admin.
+    city: City | None = None
     roster: list[RosterMember] = Field(default_factory=list, max_length=MAX_ROSTER)
     equipment: list[EquipmentUnit] = Field(default_factory=list, max_length=MAX_EQUIPMENT)
     sec_certificate_name: OptionalLine = Field(default=None, max_length=300)

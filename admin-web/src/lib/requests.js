@@ -108,6 +108,13 @@ export function decidesAlarms(access) {
   return can(access, PERM.DECIDE_ALARM) || access?.variant === 'system';
 }
 
+/// Whether an alarm escalation is for this Admin's station to answer: its fire
+/// alerted it (server v1.12.69). BFP of another city sees it without a sound or
+/// a count, and may still answer.
+export function isForUs(r) {
+  return r.alerted !== false;
+}
+
 /// Whether this Admin's organization can ask others for help.
 export function asksOthers(access) {
   return Boolean(ourId(access)) && acts(access);
@@ -117,7 +124,7 @@ export function asksOthers(access) {
 /// Dashboard's "Requests to answer".
 export function countWaiting(access, { alarms = [], fields = [] }) {
   const toAnswer = fields.filter((r) => r.status === 'sent' && isOpen(r) && mayAnswer(access, r));
-  const toDecide = decidesAlarms(access) ? alarms.filter(isOpen) : [];
+  const toDecide = decidesAlarms(access) ? alarms.filter((r) => isOpen(r) && isForUs(r)) : [];
   return toAnswer.length + toDecide.length;
 }
 
@@ -143,7 +150,7 @@ export function requestItems(access, me, { alarms = [], fields = [] }) {
         kind: 'alarm',
         r,
         open,
-        waiting: open && decides,
+        waiting: open && decides && isForUs(r),
         sent: Boolean(ours) && !decides,
         recent: r.status !== 'pending' && recent(r.reviewed_at),
       };

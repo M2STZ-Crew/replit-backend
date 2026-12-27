@@ -10,7 +10,8 @@ import Select from '../ui/Select.jsx';
 
 /* Ask other organizations for help on a fire (REPLIT (MAIN) 10 · A43 873:6098
  * water, A44 874:6104 backup; PRD v13 §4.6.3): water or equipment from one of
- * them, or backup from every Admin of an agency (server v1.12.57).
+ * them, or backup from an agency's Admins in the cities around the fire (server
+ * v1.12.57; all of Metro Manila's until v1.12.69).
  *
  *   start         { kind?, amount?, equipment?, backupAgency?, urgency?,
  *                 passesOn? }: what is known already. Without a kind the
@@ -42,7 +43,7 @@ const FORM = {
 const KINDS = [
   { key: 'water', icon: FIELD_ICON.water, get label() { return t('Water'); }, get help() { return t('From one organization'); } },
   { key: 'equipment', icon: FIELD_ICON.equipment, get label() { return t('Equipment'); }, get help() { return t('From one organization'); } },
-  { key: 'backup', icon: FIELD_ICON.backup, get label() { return t('Backup'); }, get help() { return t('From every Admin of an agency'); } },
+  { key: 'backup', icon: FIELD_ICON.backup, get label() { return t('Backup'); }, get help() { return t('From an agency’s Admins near the fire'); } },
 ];
 
 function Choice({ icon, label, help, children, ...props }) {
@@ -176,7 +177,7 @@ export default function NewRequestDialog({
       busy={busy}
       error={error}
       note={kind === 'backup'
-        ? t('Goes to every Admin of the agency you pick.')
+        ? t('Goes to that agency’s Admins in the cities around the fire.')
         : t('{toName} can accept, decline or acknowledge it.', { toName: asked?.name ?? t('They') })}
       submitLabel={t('Send request')}
       busyLabel={t('Sending…')}

@@ -267,8 +267,16 @@ async def test_passing_a_request_on_marks_it_seen_and_tells_its_asker(
     assert world["shown"][-1] == ("passed_on", "acknowledged", None)
 
 
-async def test_backup_goes_to_every_admin_of_the_agency(world: dict[str, Any]) -> None:
-    asked = [{"id": uuid4(), "name": n} for n in ("BFP Pasay", "Malibay Volunteers")]
+async def test_backup_goes_to_every_admin_of_the_agency(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    called: list[tuple[UUID, str]] = []
+    monkeypatch.setattr(
+        field_requests, "_alert_backup", lambda _db, area, agency: called.append((area, agency))
+    )
+    asked = [
+        {"id": uuid4(), "name": n, "city": "Pasay"} for n in ("BFP Pasay", "Malibay Volunteers")
+    ]
     db = _Db(
         lists=[asked, []],
         items=[_between(kind="backup", amount=None, backup_agency="bfp") for _ in asked],
@@ -283,6 +291,8 @@ async def test_backup_goes_to_every_admin_of_the_agency(world: dict[str, Any]) -
     assert [a[8] for _, a in db.ran("insert into public.field_requests")] == [
         o["id"] for o in asked
     ]
+    # And their stations are alerted to the fire (v1.12.69).
+    assert called == [(AREA, "bfp")]
 
 
 async def test_nobody_who_could_answer_is_a_refusal(world: dict[str, Any]) -> None:

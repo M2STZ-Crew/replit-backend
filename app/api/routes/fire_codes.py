@@ -25,12 +25,14 @@ from app.schemas.fire_code import (
     FireCodePressRequest,
     FireCodeResponse,
 )
-from app.services import under_control
+from app.services import fire_broadcast, under_control
 from app.services.access import PRESS_CODES, admin_access
 from app.services.alarm_status import UNDER_CONTROL_CODE
-from app.services.fire_code_notify import notify_fire_code
+from app.services.alert_reach import NEIGHBOURS
+from app.services.fire_code_notify import MORE_UNITS, notify_fire_code
 from app.services.fire_code_rules import assert_responder_may_press
 from app.services.incident import assert_org_going, is_coordinator
+from app.services.incident_notify import alert_more_stations
 from app.services.practice import same_world_sql
 
 log = get_logger(__name__)
@@ -193,6 +195,11 @@ async def press_fire_code(
             )
         except Exception:
             log.error("fire_code_notify_failed", area_id=str(payload.area_id), exc_info=True)
+        if code["code_number"] == MORE_UNITS:
+            # The neighbouring cities' stations join in (v1.12.69).
+            fire_broadcast.spawn(
+                alert_more_stations(db, payload.area_id, NEIGHBOURS, "more_units")
+            )
     log.info(
         "fire_code_pressed",
         code_id=str(code_id),

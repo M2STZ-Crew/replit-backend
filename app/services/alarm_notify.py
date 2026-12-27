@@ -3,9 +3,10 @@
 22 Nov 2026: the app said "Everyone on this fire sees it now" and only whoever
 had asked was told. Answered "Staff loud, residents quiet":
 
-- the crews on the fire and the coordinators of its agencies: aloud, "Fire
-  escalated" in their language since v1.12.62 (an app before v2.0.6 has no such
-  recording and vibrates);
+- the crews on the fire and the coordinators of its agencies, at the stations it
+  alerted or that are on it (v1.12.69): aloud, "Fire escalated" in their
+  language since v1.12.62 (an app before v2.0.6 has no such recording and
+  vibrates);
 - the residents who reported it, or were alerted to it: without a sound;
 - Admins hear it in the console, which watches the live feed
   (admin-web/src/live/LiveFeed.jsx); they have no phone to push to.
@@ -29,6 +30,7 @@ from app.integrations.fcm import PushService, staff_voice, token_versions
 from app.schemas.alarm import alarm_label
 from app.services import citizen_copy, staff_copy
 from app.services.access import FIRE_AGENCIES
+from app.services.alert_reach import who_hears
 from app.services.citizen_copy import Language, by_language, languages_of
 from app.services.notification_inbox import record_inbox
 from app.services.org_standing import not_frozen_sql
@@ -90,9 +92,10 @@ select u.id
 
 
 async def staff_on(db: Database, area_id: UUID) -> set[UUID]:
-    """The crews on the fire and the coordinators of its agencies."""
+    """The crews on the fire and the coordinators of its agencies, of the
+    stations it alerted."""
     rows = await db.fetch(_STAFF_SQL, area_id, list(FIRE_AGENCIES))
-    return {row["id"] for row in rows}
+    return await who_hears(db, area_id, [row["id"] for row in rows])
 
 
 async def residents_told(db: Database, area_id: UUID) -> set[UUID]:
