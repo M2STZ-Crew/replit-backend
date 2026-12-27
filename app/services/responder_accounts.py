@@ -13,6 +13,9 @@ responder. Until then responders' addresses put the role first
 (jdelacruz.resfir), and coordinators signed in with their own email; those
 accounts keep what they have.
 
+A testing account's starts with "testing.": testing.jdelacruz.firres@replit.com
+(v1.12.66).
+
 @replit.com has no mailboxes, so what a password needs goes to the person's own
 email instead (users.personal_email, app/services/staff_links.py).
 
@@ -85,6 +88,7 @@ def staff_email(
     taken: Iterable[str],
     *,
     domain: str = DOMAIN,
+    lead: str = "",
 ) -> str:
     """The next free address for this person, given the addresses ``taken``.
 
@@ -93,7 +97,7 @@ def staff_email(
     counting as 0), so the numbers run on in order and a removed account's
     number is not handed to someone else.
     """
-    base = local_base(first_name, last_name)
+    base = f"{lead}{local_base(first_name, last_name)}"
     suffix = staff_suffix(agency, role)
     pattern = re.compile(
         rf"^{re.escape(base)}(\d*)\.{re.escape(suffix)}@{re.escape(domain)}$"
@@ -114,9 +118,10 @@ def staff_like_pattern(
     role: StaffRole,
     *,
     domain: str = DOMAIN,
+    lead: str = "",
 ) -> str:
     """A SQL LIKE pattern for every address this person's could collide with."""
-    base = local_base(first_name, last_name)
+    base = f"{lead}{local_base(first_name, last_name)}"
     return f"{base}%.{staff_suffix(agency, role)}@{domain}"
 
 

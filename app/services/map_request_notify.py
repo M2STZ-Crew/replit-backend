@@ -17,6 +17,7 @@ from app.core.logging import get_logger
 from app.db.session import Database
 from app.services.citizen_copy import language_of
 from app.services.notification_inbox import record_inbox
+from app.services.practice import is_practice
 from app.services.staff_copy import map_request_decided
 
 log = get_logger(__name__)
@@ -28,7 +29,9 @@ async def tell_requester(db: Database, request: Mapping[str, Any], *, approved: 
     if requester is None:
         return
     try:
-        row = await db.fetchrow("select language from public.users where id = $1", requester)
+        row = await db.fetchrow(
+            "select language, is_practice from public.users where id = $1", requester
+        )
         language = language_of(row["language"] if row else None)
         operation = str(request.get("operation") or "")
         # The app's "Switch off" is a change that only sets is_active false:
@@ -41,6 +44,7 @@ async def tell_requester(db: Database, request: Mapping[str, Any], *, approved: 
             layer=str(request.get("layer_type") or ""),
             operation=operation,
             notes=request.get("review_notes"),
+            practice=is_practice(row),
         )
         data = {
             "request_id": str(request.get("id")),

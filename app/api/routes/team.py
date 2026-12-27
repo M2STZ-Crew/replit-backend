@@ -46,6 +46,7 @@ from app.schemas.team import (
 from app.services import responder_lifecycle as lifecycle
 from app.services.audit import record_audit
 from app.services.phone_verification import normalize_ph_mobile
+from app.services.practice import recipients_sql
 from app.services.responder_accounts import AGENCY_CODES, temporary_password
 
 log = get_logger(__name__)
@@ -76,12 +77,16 @@ _RESPONDER_COLS = """
     ) as responding
 """
 
-# Responders of the caller's agency, on the caller's team — or, for a
-# coordinator with no team, the agency's responders with none.
-_IN_SCOPE = (
-    "u.role = 'response_team' and u.agency_type = $1::public.agency_type "
-    "and u.primary_org_id is not distinct from $2"
-)
+
+def _in_scope(user: AuthenticatedUser) -> str:
+    """Responders of the caller's agency, on the caller's team — or, for a
+    coordinator with no team, the agency's responders with none. A testing
+    coordinator's are testing accounts, and nobody else's are."""
+    return (
+        "u.role = 'response_team' and u.agency_type = $1::public.agency_type "
+        "and u.primary_org_id is not distinct from $2 "
+        f"and {recipients_sql(user.is_practice)}"
+    )
 
 
 def _agency(user: AuthenticatedUser) -> str:
@@ -95,7 +100,7 @@ def _agency(user: AuthenticatedUser) -> str:
 async def _responder(db: Database, user: AuthenticatedUser, responder_id: UUID) -> TeamResponder:
     """One responder on the caller's roster, or 404 — another team's is not found."""
     row = await db.fetchrow(
-        f"select {_RESPONDER_COLS} from public.users u where u.id = $3 and {_IN_SCOPE}",
+        f"select {_RESPONDER_COLS} from public.users u where u.id = $3 and {_in_scope(user)}",
         _agency(user),
         user.primary_org_id,
         responder_id,
@@ -116,7 +121,7 @@ async def _responder(db: Database, user: AuthenticatedUser, responder_id: UUID) 
 async def list_responders(user: SubAdminUser, db: DatabaseDep) -> list[TeamResponder]:
     """The caller's responders: active first, then by name."""
     rows = await db.fetch(
-        f"select {_RESPONDER_COLS} from public.users u where {_IN_SCOPE} "
+        f"select {_RESPONDER_COLS} from public.users u where {_in_scope(user)} "
         "order by u.is_active desc, u.full_name nulls last, u.email",
         _agency(user),
         user.primary_org_id,
@@ -136,7 +141,9 @@ async def preview_email(
     last_name: str = Query(min_length=1, max_length=60),
 ) -> ResponderEmailPreview:
     """Shown on the form as the name is typed; the create takes the next free one."""
-    email = await lifecycle.next_address(db, first_name, last_name, _agency(user))
+    email = await lifecycle.next_address(
+        db, first_name, last_name, _agency(user), practice=user.is_practice
+    )
     return ResponderEmailPreview(email=email)
 
 
@@ -180,7 +187,13 @@ async def create_responder(
     password = temporary_password()
 
     new_id, email = await lifecycle.make_sign_in(
-        db, auth, first=first, last=last, agency=agency, password=password
+        db,
+        auth,
+        first=first,
+        last=last,
+        agency=agency,
+        password=password,
+        practice=user.is_practice,
     )
 
     try:
@@ -202,6 +215,7 @@ async def create_responder(
                        personal_email = $7,
                        personal_email_verified_at = null,
                        is_active = true,
+                       is_practice = $8,
                        updated_at = now()
                  where u.id = $1
                  returning {_RESPONDER_COLS}
@@ -213,6 +227,7 @@ async def create_responder(
                 mobile,
                 user.id,
                 personal,
+                user.is_practice,
             )
             if row is None:
                 raise ExternalServiceError("Account created but its profile was not found.")

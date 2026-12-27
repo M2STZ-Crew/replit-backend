@@ -21,7 +21,7 @@ from app.core.exceptions import ForbiddenError
 from app.schemas.audit import AuditLogResponse
 from app.services.access import ALL_RECORDS, admin_access
 from app.services.incident import requested_sql, visible_agencies
-from app.services.practice import same_world_sql
+from app.services.practice import asked_by_kind_sql, same_world_sql
 
 router = APIRouter(prefix="/audit-logs", tags=["audit"])
 
@@ -104,7 +104,11 @@ async def list_audit_logs(
             f"and r.selected_agencies && ${len(params)}::public.agency_type[])"
         )
     # What was done on fires of the reader's kind, practice or real (v1.12.54).
-    conditions.append(f"(l.area_id is null or {same_world_sql(user.is_practice, 'a')})")
+    # What was done anywhere else goes by who did it (v1.12.66).
+    conditions.append(
+        f"(case when l.area_id is not null then {same_world_sql(user.is_practice, 'a')} "
+        f"else {asked_by_kind_sql(user.is_practice, 'l.actor_user_id')} end)"
+    )
     if action is not None:
         params.append(action)
         conditions.append(f"l.action = ${len(params)}")

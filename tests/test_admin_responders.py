@@ -28,6 +28,7 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_auth_client, get_current_user, get_database, get_email_client
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
+from app.services.practice import org_kind_sql, recipients_sql
 from app.services.responder_accounts import ROLE_CODES
 from app.services.responder_lifecycle import COORDINATOR, RESPONDER, StaffKind
 
@@ -124,13 +125,16 @@ class _Db:
             self.users[args[0]]["responding"] = False
             return [{"area_id": uuid4()}] if was else []
         assert f"u.role = '{self.kind.role}'" in query
+        assert recipients_sql(False) in query
         return [self._row(u) for u in self.users.values() if self._in_scope(u, args[0])]
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
-        if "from public.organizations where id = $1" in query:
+        if "from public.organizations o where o.id = $1" in query:
+            assert org_kind_sql(False) in query
             org = ORGS.get(args[0])
             return {"id": args[0], **org} if org else None
         assert f"u.role = '{self.kind.role}'" in query
+        assert recipients_sql(False) in query
         uid, scope = (args[0], args[1]) if "for update of u" in query else (args[1], args[0])
         user = self.users.get(uid)
         return self._row(user) if user and self._in_scope(user, scope) else None
@@ -158,6 +162,7 @@ class _Db:
                 full_name=args[3],
                 mobile=args[4],
                 personal_email=args[6],
+                is_practice=args[7],
             )
         elif q.startswith("update public.users set full_name"):
             self.users[args[0]].update(full_name=args[1], mobile=args[2], primary_org_id=args[3])

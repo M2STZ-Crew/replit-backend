@@ -21,6 +21,8 @@ export const PERM = {
   // Prank-report strikes (v1.12.41): the central hub's, like ID reviews.
   REVIEW_STRIKES: 'strikes.review',
   MANAGE_MAP: 'map.manage',
+  // Answer what Coordinators propose for the map (v1.12.66).
+  MAP_REQUESTS: 'map.requests',
   // Press fire codes from the incident page (v1.12.46).
   PRESS_CODES: 'codes.press',
   DELETE_WATER: 'water.delete',
@@ -52,6 +54,13 @@ export function consoleOf(user) {
 
 export function can(access, permission) {
   return Boolean(access?.permissions?.includes(permission));
+}
+
+/// Whether this Admin answers Coordinators' map changes. A testing Admin does,
+/// for testing Coordinators, though it can't change the map itself (v1.12.66). A
+/// server from before that says only who may do both.
+export function answersMapRequests(access) {
+  return can(access, PERM.MAP_REQUESTS) || can(access, PERM.MANAGE_MAP);
 }
 
 /// Whether this Admin acts for every organisation: the system Admin, and the

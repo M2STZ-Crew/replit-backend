@@ -3,8 +3,11 @@ A07–A12; 26 Nov 2026: answered "One-time Admin link").
 
 Accepting an application emails the contact a link to the console's
 /admin-registration page (app/api/routes/affiliates.py). There they choose the
-first part of the Admin's sign-in, ``<prefix>.admin@replit.com``. The account
-is made like every staff account: a made address with no mailbox, and a link
+first part of the Admin's sign-in: the organization and its city, as in
+``bfp-makati.admin1@replit.com``. Every address ends in a number since v1.12.66
+(27 Dec 2026: "we need a consistent formatting of emails here"; answered "Name,
+city, station" and "Always"), and a testing organization's starts with
+"testing.". The account is made like every staff account: a made address with no mailbox, and a link
 to the contact's own email that confirms it and sets the password. The link
 works for 48 hours, and is used up once the organization has an Admin.
 
@@ -39,17 +42,18 @@ from app.schemas.auth import AuthenticatedUser
 from app.services import responder_lifecycle as lifecycle
 from app.services.affiliate_links import AffiliateLinkError, read_token
 from app.services.audit import record_audit
+from app.services.practice import ADDRESS_LEAD, is_practice, org_kind_sql
 from app.services.staff_links import WELCOME_FOR, password_link, welcome_email
 
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/affiliates/admin-registration", tags=["affiliates"])
 
-ADMIN_SUFFIX = ".admin@replit.com"
+ADMIN_SUFFIX = ".admin1@replit.com"
 
-# Letters and digits, hyphens inside: "hercules", "brgy-183".
+# Letters and digits, hyphens inside: "hercules-pasay", "barangay76-pasay".
 _PREFIX = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$")
-PREFIX_HELP = "3 to 30 letters or numbers; a hyphen may join them."
+PREFIX_HELP = "Your organization and its city, such as bfp-makati. Letters, numbers and hyphens."
 _RESERVED = frozenset(
     {"admin", "system", "root", "support", "replit", "hub", "central", "bfp", "pnp", "police"}
 )
@@ -59,6 +63,11 @@ def prefix_allowed(prefix: str) -> bool:
     return bool(_PREFIX.fullmatch(prefix)) and prefix not in _RESERVED
 
 
+def _address(org: Any, prefix: str) -> str:
+    """The Admin's sign-in for the part they chose."""
+    return f"{ADDRESS_LEAD if is_practice(org) else ''}{prefix}{ADMIN_SUFFIX}"
+
+
 async def _link(db: Database, token: str) -> tuple[Any, Any, bool]:
     """The link, its organization, and whether it already has an Admin."""
     try:
@@ -66,7 +75,9 @@ async def _link(db: Database, token: str) -> tuple[Any, Any, bool]:
     except AffiliateLinkError as exc:
         raise NotFoundError("This link is not valid.") from exc
     org = await db.fetchrow(
-        "select id, name, is_active from public.organizations where id = $1", link.subject
+        f"select o.id, o.name, o.is_active, ({org_kind_sql(True)}) as is_practice "
+        "from public.organizations o where o.id = $1",
+        link.subject,
     )
     if org is None:
         raise NotFoundError("This link is not valid.")
@@ -94,6 +105,7 @@ async def link_state(db: DatabaseDep, token: str = Query(max_length=1000)) -> Ad
         state=state,
         organization=str(org["name"]),
         expires_at=datetime.fromtimestamp(link.expires_at, UTC),
+        lead=ADDRESS_LEAD if is_practice(org) else "",
         suffix=ADMIN_SUFFIX,
         prefix_help=PREFIX_HELP,
     )
@@ -107,13 +119,13 @@ async def check_prefix(
     token: str = Query(max_length=1000),
     prefix: str = Query(max_length=60),
 ) -> AdminPrefixStatus:
-    link, _, used = await _link(db, token)
+    link, org, used = await _link(db, token)
     if used or link.expired:
         raise ConflictError("This link can no longer be used.", error_code="link_ended")
     wanted = prefix.strip().lower()
     if not prefix_allowed(wanted):
         return AdminPrefixStatus(status="not_allowed")
-    taken = await _taken(db, f"{wanted}{ADMIN_SUFFIX}")
+    taken = await _taken(db, _address(org, wanted))
     return AdminPrefixStatus(status="taken" if taken else "available")
 
 
@@ -142,7 +154,7 @@ async def create_admin(
     wanted = payload.prefix.strip().lower()
     if not prefix_allowed(wanted):
         raise BadRequestError(PREFIX_HELP, error_code="not_allowed", details={"field": "prefix"})
-    address = f"{wanted}{ADMIN_SUFFIX}"
+    address = _address(org, wanted)
     if await _taken(db, address):
         raise ConflictError("That sign-in is taken. Try another.", error_code="taken")
     personal = link.email
@@ -186,18 +198,24 @@ async def create_admin(
                    set role = 'admin', agency_type = null, primary_org_id = $2,
                        full_name = $3, personal_email = $4,
                        personal_email_verified_at = null, is_active = true,
-                       updated_at = now()
+                       is_practice = $5, updated_at = now()
                  where id = $1
                 """,
                 new_id,
                 link.subject,
                 name,
                 personal,
+                is_practice(org),
             )
             await record_audit(
                 conn,
                 request,
-                AuthenticatedUser(id=new_id, role="admin", primary_org_id=link.subject),
+                AuthenticatedUser(
+                    id=new_id,
+                    role="admin",
+                    primary_org_id=link.subject,
+                    is_practice=is_practice(org),
+                ),
                 action="user.admin_registered",
                 entity_type="user",
                 entity_id=new_id,

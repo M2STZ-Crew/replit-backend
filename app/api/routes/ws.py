@@ -26,6 +26,7 @@ from pydantic import ValidationError
 
 from app.api.deps import email_gate_applies, phone_gate_applies
 from app.api.routes.incidents import after_responder_fix
+from app.core.exceptions import NotFoundError
 from app.core.logging import get_logger
 from app.core.security import decode_access_token
 from app.db.session import Database, database
@@ -40,7 +41,11 @@ from app.services.incident import (
 )
 from app.services.map_feed import MAP_CHANNEL
 from app.services.org_standing import FROZEN
-from app.services.practice import is_same_kind, world_channel
+from app.services.practice import (
+    assert_same_kind_organization,
+    is_same_kind,
+    world_channel,
+)
 from app.services.tracking import can_track
 
 log = get_logger(__name__)
@@ -140,6 +145,14 @@ async def authorize_channel(user: AuthenticatedUser, channel: str, db: Database)
         except ValueError:
             return False
         return await is_same_kind(db, area_id, user)
+    if kind == "org":
+        # An organization's own channel carries its requests: a testing Admin
+        # hears testing organizations', every other Admin the real ones'
+        # (v1.12.66).
+        try:
+            await assert_same_kind_organization(db, UUID(ident), user)
+        except (ValueError, NotFoundError):
+            return False
     return True
 
 

@@ -73,9 +73,7 @@ function AvailabilityPanel() {
         ? { tone: 'info', text: t('You’re AFK. Other Admins see {organization} as away.', { organization: org.name }) }
         : { tone: 'ok', text: t('You’re back.') });
     } catch (e) {
-      setError(e.code === 'practice_account'
-        ? t('A practice account can’t change what other organizations see.')
-        : t('That wasn’t saved. {message}', { message: e.message }));
+      setError(t('That wasn’t saved. {message}', { message: e.message }));
     } finally {
       setBusy(false);
     }

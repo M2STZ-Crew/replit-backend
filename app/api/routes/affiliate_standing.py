@@ -17,7 +17,8 @@ Admin and the central hub — may:
 Each needs a reason (misconduct, inactive, duplicate, fraudulent application,
 the organisation's own request, or other, which needs a note) and goes to the
 audit log. The central hub, and the reviewer's own organisation, are not
-offered: either would lock its reviewers out.
+offered: either would lock its reviewers out. A testing hub reaches testing
+organisations only, and the real one never those (v1.12.66).
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ from app.schemas.organization import (
     StandingRestore,
 )
 from app.services.audit import record_audit
+from app.services.practice import org_kind_sql
 
 log = get_logger(__name__)
 
@@ -66,16 +68,17 @@ REASON_LABELS = {
 }
 
 
-async def _locked(conn: Any, org_id: UUID) -> dict[str, Any]:
-    """The organisation, locked for the change; 404 when there is none."""
+async def _locked(conn: Any, org_id: UUID, user: AuthenticatedUser) -> dict[str, Any]:
+    """The organisation, locked for the change; 404 when there is none of the
+    reviewer's kind, testing or real."""
     row = await conn.fetchrow(
-        """
+        f"""
         select o.id, o.name,
                coalesce(to_jsonb(o) ->> 'standing', 'active') as standing,
                (to_jsonb(o) ->> 'standing_changed_at')::timestamptz as standing_changed_at,
                coalesce((to_jsonb(o) ->> 'is_central_hub')::boolean, false) as is_central_hub
           from public.organizations o
-         where o.id = $1
+         where o.id = $1 and {org_kind_sql(user.is_practice)}
          for update
         """,
         org_id,
@@ -132,7 +135,7 @@ async def _set_standing(
     allowed_from: tuple[str, ...],
 ) -> OrganizationSummary:
     async with db.acquire() as conn, conn.transaction():
-        org = await _locked(conn, org_id)
+        org = await _locked(conn, org_id, user)
         _guard(user, org)
         current = org["standing"]
         if current == to:
@@ -328,7 +331,7 @@ async def delete_organization(
     """
     note = _note(payload.reason, payload.note)
     async with db.acquire() as conn, conn.transaction():
-        org = await _locked(conn, org_id)
+        org = await _locked(conn, org_id, user)
         _guard(user, org)
     if payload.confirm_name.strip().casefold() != str(org["name"]).strip().casefold():
         raise BadRequestError(

@@ -94,9 +94,9 @@ def _admin(
         ("barangay", False, "barangay", ("barangay",), set(), {A.REVIEW_AFFILIATES}),
         # The fire agencies press fire codes from the console too (v1.12.46).
         ("fire_volunteer", False, "fire_volunteer", A.FIRE_AGENCIES,
-         {A.REQUEST_ALARM, A.MANAGE_MAP, A.PRESS_CODES}, {A.DECIDE_ALARM}),
+         {A.REQUEST_ALARM, A.MANAGE_MAP, A.MAP_REQUESTS, A.PRESS_CODES}, {A.DECIDE_ALARM}),
         ("bfp", False, "bfp", A.FIRE_AGENCIES,
-         {A.DECIDE_ALARM, A.MANAGE_MAP, A.PRESS_CODES}, {A.REQUEST_ALARM}),
+         {A.DECIDE_ALARM, A.MANAGE_MAP, A.MAP_REQUESTS, A.PRESS_CODES}, {A.REQUEST_ALARM}),
     ],
 )
 def test_the_four_variants(
@@ -569,7 +569,7 @@ class _AccountsDb:
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
         q = " ".join(query.split())
-        if "from public.organizations where id = $1" in q:
+        if "from public.organizations o where o.id = $1" in q:
             return {"id": args[0], "name": "PNP Pasay", "agency_type": self.org_agency,
                     "is_active": True}
         if "u.role = 'sub_admin'" in q and "and u.id = $2" in q:

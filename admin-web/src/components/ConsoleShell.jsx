@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { api } from '../api/client.js';
 import { useAuth } from '../auth.jsx';
-import { PERM, can, consoleOf, roleLine, scopeLine } from '../lib/access.js';
+import { PERM, answersMapRequests, can, consoleOf, roleLine, scopeLine } from '../lib/access.js';
 import { useScrollbarWidth } from '../lib/scrollbar.js';
 import { countWaiting, decidesAlarms } from '../lib/requests.js';
 import { PHONE_BELOW, RAIL_BELOW, useMedia } from '../lib/useMedia.js';
@@ -107,7 +107,7 @@ export default function ConsoleShell({ active, onNavigate, children }) {
   const reviewsAffiliates = can(consoleInfo, PERM.REVIEW_AFFILIATES);
   const reviewsIds = can(consoleInfo, PERM.REVIEW_IDS);
   const reviewsStrikes = can(consoleInfo, PERM.REVIEW_STRIKES);
-  const managesMap = can(consoleInfo, PERM.MANAGE_MAP);
+  const answersMap = answersMapRequests(consoleInfo);
   const answersAlarms = decidesAlarms(consoleInfo);
 
   // Pending queues, refreshed whenever the operator moves between screens or
@@ -126,7 +126,7 @@ export default function ConsoleShell({ active, onNavigate, children }) {
         reviewsStrikes ? api.reportStrikes('to_check').catch(() => []) : none,
         reviewsStrikes ? api.reportStrikes('appeals').catch(() => []) : none,
         // Coordinators' water changes awaiting approval (v1.12.43).
-        managesMap ? api.mapLayerRequests('pending').catch(() => []) : none,
+        answersMap ? api.mapLayerRequests('pending').catch(() => []) : none,
       ]);
       if (!cancelled) {
         setQueues({
@@ -141,7 +141,7 @@ export default function ConsoleShell({ active, onNavigate, children }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [active, queueTick, consoleInfo, reviewsAffiliates, reviewsIds, reviewsStrikes, managesMap, answersAlarms]);
+  }, [active, queueTick, consoleInfo, reviewsAffiliates, reviewsIds, reviewsStrikes, answersMap, answersAlarms]);
 
   // Read again on each screen too, for whatever was said while the live
   // channel was down.

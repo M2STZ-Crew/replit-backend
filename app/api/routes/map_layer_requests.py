@@ -3,6 +3,10 @@
 Sub-admins propose create/update/delete changes to map layers or equipment; admins
 approve (which applies the change) or reject. proposed_data is jsonb (no codec, so
 dumped/loaded explicitly).
+
+What a testing Coordinator proposes is a testing Admin's to answer, and nobody
+else sees it (v1.12.66). Approving it changes nothing on the map: that is one
+for everybody.
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
-from app.api.deps import CurrentUser, DatabaseDep, MapManager, StaffUser
+from app.api.deps import CurrentUser, DatabaseDep, MapRequestReviewer, StaffUser
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.core.logging import get_logger
 from app.schemas.map_layer_request import (
@@ -24,6 +28,7 @@ from app.schemas.map_layer_request import (
 from app.services.access import FIRE_AGENCIES
 from app.services.map_layer_apply import apply_map_layer_request
 from app.services.map_request_notify import tell_requester
+from app.services.practice import asked_by_kind_sql
 
 log = get_logger(__name__)
 
@@ -121,20 +126,22 @@ async def my_requests(
     summary="List map-layer update requests (admin)",
 )
 async def list_requests(
-    admin: MapManager,
+    admin: MapRequestReviewer,
     db: DatabaseDep,
     status_filter: Annotated[str | None, Query(alias="status")] = None,
 ) -> list[MapLayerRequestResponse]:
     """List map-layer update requests, optionally filtered by status (admin)."""
+    kind = asked_by_kind_sql(admin.is_practice, "requested_by")
     if status_filter is not None:
         rows = await db.fetch(
             f"select {_COLS} from public.map_layer_update_requests "
-            "where status = $1::public.request_status order by created_at desc",
+            f"where status = $1::public.request_status and {kind} order by created_at desc",
             status_filter,
         )
     else:
         rows = await db.fetch(
-            f"select {_COLS} from public.map_layer_update_requests order by created_at desc"
+            f"select {_COLS} from public.map_layer_update_requests where {kind} "
+            "order by created_at desc"
         )
     return [MapLayerRequestResponse.model_validate(_row_to_dict(r)) for r in rows]
 
@@ -145,15 +152,18 @@ async def list_requests(
     summary="Approve a request (admin) — applies the change",
 )
 async def approve_request(
-    request_id: UUID, payload: MapLayerReviewRequest, admin: MapManager, db: DatabaseDep
+    request_id: UUID, payload: MapLayerReviewRequest, admin: MapRequestReviewer, db: DatabaseDep
 ) -> MapLayerRequestResponse:
-    """Approve a pending request and apply the proposed change to the target layer."""
+    """Approve a pending request and apply the proposed change to the target layer.
+
+    A testing Admin's yes is only an answer: the Coordinator reads it, and the
+    map stays as it is."""
     req = await db.fetchrow(
-        """
+        f"""
         select layer_type::text as layer_type, operation::text as operation,
                target_id, proposed_data, status::text as status
         from public.map_layer_update_requests
-        where id = $1
+        where id = $1 and {asked_by_kind_sql(admin.is_practice, "requested_by")}
         """,
         request_id,
     )
@@ -162,17 +172,19 @@ async def approve_request(
     if req["status"] != "pending":
         raise ConflictError("This request has already been reviewed.")
 
-    pd = req["proposed_data"]
-    proposed = json.loads(pd) if isinstance(pd, str) else (pd or {})
-    affected = await apply_map_layer_request(
-        db, req["layer_type"], req["operation"], req["target_id"], proposed
-    )
+    affected = None
+    if not admin.is_practice:
+        pd = req["proposed_data"]
+        proposed = json.loads(pd) if isinstance(pd, str) else (pd or {})
+        affected = await apply_map_layer_request(
+            db, req["layer_type"], req["operation"], req["target_id"], proposed
+        )
 
     row = await db.fetchrow(
         f"""
         update public.map_layer_update_requests
-           set status = 'approved', applied_at = now(), reviewed_by = $2,
-               reviewed_at = now(), review_notes = $3
+           set status = 'approved', applied_at = {"null" if admin.is_practice else "now()"},
+               reviewed_by = $2, reviewed_at = now(), review_notes = $3
          where id = $1
         returning {_COLS}
         """,
@@ -198,7 +210,7 @@ async def approve_request(
     summary="Reject a request (admin)",
 )
 async def reject_request(
-    request_id: UUID, payload: MapLayerReviewRequest, admin: MapManager, db: DatabaseDep
+    request_id: UUID, payload: MapLayerReviewRequest, admin: MapRequestReviewer, db: DatabaseDep
 ) -> MapLayerRequestResponse:
     """Reject a pending map-layer update request (admin)."""
     row = await db.fetchrow(
@@ -207,6 +219,7 @@ async def reject_request(
            set status = 'rejected', reviewed_by = $2, reviewed_at = now(),
                review_notes = $3
          where id = $1 and status = 'pending'
+           and {asked_by_kind_sql(admin.is_practice, "requested_by")}
         returning {_COLS}
         """,
         request_id,

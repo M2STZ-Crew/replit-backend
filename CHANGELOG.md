@@ -7,6 +7,40 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.66 — 27 December 2026 — Testing accounts for every role, apart from the real ones
+
+Server and Admin console. **Migration `20261227090000_testing_organizations.sql` first.**
+Nothing changes for the app. From 27 December 2026: "now we need a testing accounts in
+production ... it is only for testing accounts only not including the real users" and
+"we need a consistent formatting of emails here".
+
+**Testing accounts**
+
+- **Every role can have them, Admins too.** Fires, alerts and sounds of testing
+  citizens, coordinators and responders reach testing accounts only since v1.12.54.
+  So does what an Admin looks after now: applications, organizations and their
+  standing, accounts, National IDs, strikes, equipment, requests between
+  organizations, the action record and the live channels. A testing Admin finds what
+  belongs to testing accounts, every other Admin finds the rest.
+- **The map is one for everybody**, so a testing Admin looks at it and changes nothing.
+  It answers what testing Coordinators propose for it: the Coordinator reads the
+  answer, and the map stays as it is.
+- **Two central hubs, a real one and one for testing.** Organizations carry the mark
+  their accounts have had since v1.12.54 (`organizations.is_practice`).
+- **Whoever a testing account makes is a testing account**, and its sign-in starts with
+  "testing.": testing.jdelacruz.firres@replit.com. So is an organization that the
+  testing hub accepts.
+- To try the public form, give the organization a name that starts with "Testing". The
+  application then goes to the testing hub, not to the real one.
+- A testing organization's Admin can say Away, and testing Admins see it.
+
+**Sign-in addresses**
+
+- **The form for an organization's Admin asks for its city and adds a number**:
+  bfp-makati.admin1@replit.com, where it made .admin. The city tells two organizations
+  of one name apart (three cities have a Barangay 76), and when a second person joins,
+  nobody's address has to change. Addresses in use stay as they are.
+
 ## v1.12.65 — 27 December 2026 — Every stage of a fire is heard in its own voice, and the console follows it to the end
 
 Server and Admin console. No migration. Goes with app v2.0.12; older apps keep

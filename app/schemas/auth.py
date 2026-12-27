@@ -43,8 +43,9 @@ class AuthenticatedUser(BaseModel):
     is_practice: bool = Field(
         default=False,
         description=(
-            "A practice account (v1.12.54), for Google Play's review: it sees and is "
-            "alerted only for practice fires, and real accounts never see those."
+            "A practice account (v1.12.54), for Google Play's review and our own "
+            "testing: it sees and is alerted only for practice fires, and real "
+            "accounts never see those."
         ),
     )
     language: Literal["en", "tl"] = Field(
