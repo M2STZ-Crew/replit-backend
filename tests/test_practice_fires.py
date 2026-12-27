@@ -400,13 +400,6 @@ async def test_bfp_asked_for_an_alarm_is_of_the_askers_kind() -> None:
     assert practice.same_kind_as_user_sql(1) in query and args == (asker,)
 
 
-async def test_captains_routed_a_fire_are_of_its_kind() -> None:
-    db = _Recorder()
-    await incident_notify.notify_route_recipients(db, AREA, [("bfp", None)])  # type: ignore[arg-type]
-    query, args = db.queries[0]
-    assert practice.same_kind_as_area_sql(4) in query and args[-1] == AREA
-
-
 async def test_a_raised_alarm_reaches_staff_of_the_fires_kind() -> None:
     db = _Recorder()
     await alarm_notify.staff_on(db, AREA)  # type: ignore[arg-type]

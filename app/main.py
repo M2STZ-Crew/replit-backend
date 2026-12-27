@@ -22,7 +22,7 @@ from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
 from app.db.session import database
-from app.integrations.fcm import init_fcm, shutdown_fcm
+from app.integrations.fcm import init_fcm, send_waiting_alerts, shutdown_fcm
 from app.services.audit import maybe_record_request_audit
 from app.workers.account_deletion import (
     shutdown_account_deletion_scheduler,
@@ -83,6 +83,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     shutdown_coordinator_pings_scheduler()
     shutdown_neighborhood_scheduler()
     shutdown_account_deletion_scheduler()
+    await send_waiting_alerts()
     shutdown_fcm()
     await database.disconnect()
     await app.state.http_client.aclose()

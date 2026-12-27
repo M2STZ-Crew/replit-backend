@@ -125,18 +125,25 @@ async def test_each_phone_is_told_on_a_channel_it_has(
         tokens=list(PHONES),
         title="FC-6: water needed",
         body="Near F. Victor Street",
+        data={"type": sound.rpartition("_")[0]},
         sound=sound,
         versions=PHONES,
     )
     assert result.success_count == len(PHONES)
     heard = {
-        m.android.notification.channel_id: (m.tokens, m.data["sound_category"]) for m in messages
+        token: (m.android.notification.channel_id, m.data.get("sound_category"))
+        for m in messages
+        for token in m.tokens
     }
+    # A phone without the recording vibrates (v1.12.65).
     assert heard == {
-        f"{sound}_v2": (["rhythm", "rhythm2"], sound),
-        f"{sound}_v1": (["voice", "voice2"], sound),
-        "alert_fire_v2": (["old"], "fire"),
-        "alert_fire": (["older", "unknown"], "fire"),
+        "rhythm": (f"{sound}_v2", sound),
+        "rhythm2": (f"{sound}_v2", sound),
+        "voice": (f"{sound}_v1", sound),
+        "voice2": (f"{sound}_v1", sound),
+        "old": ("silent_ping", None),
+        "older": ("silent_ping", None),
+        "unknown": ("silent_ping", None),
     }
 
 
@@ -148,6 +155,7 @@ async def test_a_new_fire_is_one_push_to_all_phones_with_the_same_channels(
         tokens=list(PHONES),
         title="New fire",
         body="Near Boni Avenue",
+        data={"type": "incident_new"},
         sound="fire",
         versions=PHONES,
     )

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import get_current_user, get_database
 from app.core.config import get_settings
+from app.integrations import fcm
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
 from app.services import account_deletion, fire_broadcast
@@ -218,7 +219,9 @@ async def test_a_verified_fire_alerts_every_resident_in_their_language(
     # The fire's street (v1.12.42); it said "on Area 3" before.
     assert "verified a fire near Taft Avenue." in by_title["Fire verified"]["body"]
     assert "ang sunog malapit sa Taft Avenue." in by_title["Kumpirmadong sunog"]["body"]
-    assert {s["sound"] for s in push.sent} == {"citizen"}, "an app before 1.12.53"
+    assert {s["title"]: s["sound"] for s in push.sent} == {
+        "Fire verified": "far_en", "Kumpirmadong sunog": "far_tl",
+    }
     for sent in push.sent:
         assert sent["data"]["type"] == "fire_verified"
         assert sent["data"]["designation"] == "Near Taft Avenue"
@@ -235,29 +238,39 @@ async def test_a_far_fire_has_its_own_voice_on_new_phones(
     """v1.12.42: "create a placeholder for voice for far incidents (outside
     100m). and remain the sound of near incident". A phone on app v1.12.53 or
     later hears the far-fire voice in its reader's language; an older one has
-    no channel for it and hears the citizen recording, as before."""
+    neither the recording nor its channel, so it vibrates (v1.12.65: "Nearby
+    incident" is for a fire nearby)."""
 
     async def record(*args: Any, **kw: Any) -> None:
         return None
 
+    sent: list[Any] = []
+
+    def multicast(message: Any, app: Any = None) -> Any:
+        sent.append(message)
+        return SimpleNamespace(success_count=1, failure_count=0, responses=[])
+
     monkeypatch.setattr(fire_broadcast, "record_inbox", record)
-    push = _Push()
+    monkeypatch.setattr(fcm, "_fcm_app", object())
+    monkeypatch.setattr(fcm.messaging, "send_each_for_multicast", multicast)
     residents = [
         {"user_id": uuid4(), "language": "tl"},
         {"user_id": uuid4(), "language": "en"},
     ]
     await fire_broadcast.notify_residents_of_verified_fire(
-        _fire_db(residents, versions=("1.12.53 (80)", "1.12.52")), uuid4(), push
+        _fire_db(residents, versions=("1.12.53 (80)", "1.12.52")), uuid4(), fcm.PushService()
     )
-    sounds = {(s["title"], s["sound"]): s["tokens"] for s in push.sent}
-    assert set(sounds) == {
-        ("Kumpirmadong sunog", "far_tl"),
-        ("Kumpirmadong sunog", "citizen"),
-        ("Fire verified", "far_en"),
-        ("Fire verified", "citizen"),
+    heard = {
+        (m.notification.title, token.endswith("1.12.52")): m.data.get("sound_category")
+        for m in sent
+        for token in m.tokens
     }
-    for (_, sound), tokens in sounds.items():
-        assert all(t.endswith("1.12.52") == (sound == "citizen") for t in tokens)
+    assert heard == {
+        ("Kumpirmadong sunog", False): "far_tl",
+        ("Kumpirmadong sunog", True): None,
+        ("Fire verified", False): "far_en",
+        ("Fire verified", True): None,
+    }
 
 
 async def test_a_city_of_phones_goes_in_batches_of_500(monkeypatch: pytest.MonkeyPatch) -> None:

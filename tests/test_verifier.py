@@ -39,15 +39,16 @@ def inbox(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     return sent
 
 
-async def test_the_verified_push_names_the_team(inbox: list[tuple[str, str]]) -> None:
+async def test_the_acknowledged_push_names_the_team(inbox: list[tuple[str, str]]) -> None:
     db = _Db({
         "name": "Ramon Dizon", "role": "sub_admin", "verified_at": None,
         "agency": "fire_volunteer", "organization": "Hercules Fire Brigade",
     })
     await incident_notify.notify_incident_reporters(db, _AREA, "incident_verified")  # type: ignore[arg-type]
     title, body = inbox[0]
-    assert title == "Report verified"
-    assert body == "Hercules Fire Brigade verified it. Responders are being assigned."
+    # What its recording says (v1.12.65); it read "Report verified".
+    assert title == "Report acknowledged"
+    assert body == "Hercules Fire Brigade acknowledged it. Responders are being assigned."
     assert "Ramon" not in body
 
 

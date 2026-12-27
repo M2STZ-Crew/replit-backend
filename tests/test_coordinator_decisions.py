@@ -44,7 +44,7 @@ class _UnitDb(_Db):
 
 @pytest.fixture(autouse=True)
 def _quiet(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _finish(_db: Any, _id: UUID, event_type: str) -> str:
+    async def _finish(_db: Any, _id: UUID, event_type: str, **_: Any) -> str:
         return event_type
 
     monkeypatch.setattr(incidents, "finish_incident_change", _finish)

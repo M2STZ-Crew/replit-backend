@@ -12,8 +12,12 @@ agency can see the incident gets one, with the fire alarm, the moment the first
 report makes it.
 
 v1.12.9: each hears their own agency's recording, and a coordinator who does
-not open it is reminded (app/workers/coordinator_pings.py). Residents' pushes
-play the citizen recording.
+not open it is reminded (app/workers/coordinator_pings.py).
+
+v1.12.65: a recording plays only for what it was made for
+(``fcm.recordings_for``): a new fire, a report's stages, a request to BFP and
+its yes. A call for help on scene, a request for water, equipment or backup and
+BFP's no have none, so they only vibrate.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from uuid import UUID
 from app.core.logging import get_logger
 from app.db.session import Database
 from app.integrations.fcm import (
+    STAGE_SOUNDS,
     PushService,
     SoundCategory,
     sound_for_agency,
@@ -48,7 +53,6 @@ from app.services.org_standing import not_frozen_sql
 from app.services.practice import (
     is_practice,
     recipients_sql,
-    same_kind_as_area_sql,
     same_kind_as_user_sql,
 )
 from app.services.verifier import fetch_verifier
@@ -73,11 +77,14 @@ def staff_agencies_for(asked: list[str]) -> list[str]:
     ]
 
 
-async def notify_staff_new_incident(db: Database, area_id: UUID) -> int:
+async def notify_staff_new_incident(
+    db: Database, area_id: UUID, *, reported_by: UUID | None = None
+) -> int:
     """Inbox + push, with their agency's alarm, every staff member who can see a new fire.
 
     Responders and coordinators (sub-admins) of each agency that can see it,
     active accounts only; coordinators are then reminded until they open it.
+    Not ``reported_by``: it is no news to whoever reported it (v1.12.65).
     Best-effort. Returns the number of staff notified.
     """
     area = await db.fetchrow(
@@ -110,6 +117,7 @@ async def notify_staff_new_incident(db: Database, area_id: UUID) -> int:
         """,
         agencies,
     )
+    staff_rows = [r for r in staff_rows if r["id"] != reported_by]
     staff_ids = [r["id"] for r in staff_rows]
     if not staff_ids:
         return 0
@@ -168,6 +176,7 @@ async def notify_staff_new_incident(db: Database, area_id: UUID) -> int:
     )
     return len(staff_ids)
 
+
 async def notify_help_requested(db: Database, area_id: UUID) -> int:
     """Inbox + push the team going to a fire that a resident near it said
     "I need help" (the alert's roll call, v1.12.55; answered "Coordinator and
@@ -177,8 +186,9 @@ async def notify_help_requested(db: Database, area_id: UUID) -> int:
     fire agencies' coordinators of their organizations: they see who asked,
     where and their number on the incident. Before anybody is going, the fire
     agencies' coordinators who can see the fire hear that someone asked, and
-    see who once their team taps I am going. Each hears their agency's
-    recording. Best-effort; returns the number of staff told.
+    see who once their team taps I am going. It vibrates: it is not a new
+    incident, whose recording it played (v1.12.65). Best-effort; returns the
+    number of staff told.
     """
     area = await db.fetchrow(
         """
@@ -196,7 +206,7 @@ async def notify_help_requested(db: Database, area_id: UUID) -> int:
         return 0
     staff_rows = await db.fetch(
         f"""
-        select u.id, u.agency_type::text as agency_type
+        select u.id
         from public.users u
         where u.is_active
           and {not_frozen_sql()}
@@ -225,7 +235,7 @@ async def notify_help_requested(db: Database, area_id: UUID) -> int:
             return 0
         staff_rows = await db.fetch(
             f"""
-            select u.id, u.agency_type::text as agency_type
+            select u.id
             from public.users u
             where u.role = 'sub_admin'
               and u.is_active
@@ -245,30 +255,21 @@ async def notify_help_requested(db: Database, area_id: UUID) -> int:
         title, body = staff_copy.help_requested(language, area["designation"], going=going)
         await record_inbox(db, ids, "help_requested", title, body, data)
 
-    sound_of = {r["id"]: sound_for_agency(r["agency_type"]) for r in staff_rows}
     token_rows = await db.fetch(
         "select user_id, fcm_token, app_version from public.device_tokens "
         "where user_id = any($1::uuid[]) and is_active",
         staff_ids,
     )
-    versions = token_versions(token_rows)
-    groups: dict[tuple[Language, SoundCategory], list[str]] = {}
-    for t in token_rows:
-        key = (
-            languages.get(t["user_id"], DEFAULT_LANGUAGE),
-            sound_of.get(t["user_id"], "fire"),
-        )
-        groups.setdefault(key, []).append(t["fcm_token"])
     push = PushService()
-    for (language, sound), tokens in groups.items():
+    for language, tokens in _tokens_by_language(token_rows, languages).items():
         title, body = staff_copy.help_requested(language, area["designation"], going=going)
         result = await push.send_to_tokens(
             tokens=tokens,
             title=title,
             body=body,
             data={"type": "help_requested", **data},
-            sound=sound,
-            versions=versions,
+            silent=True,
+            versions=token_versions(token_rows),
         )
         if result.invalid_tokens:
             await db.execute(
@@ -292,30 +293,17 @@ _REPORTER_MESSAGES: dict[str, tuple[str, str]] = {
     event: texts["en"] for event, texts in REPORTER_MESSAGES.items()
 }
 
-# Keep existing lifecycle triggers; only select a distinct sound for each event.
-# 9 November: a rejected report has its own recording, where it played the
-# general "Report updates" one.
-_REPORTER_SOUNDS: dict[str, SoundCategory] = {
-    "incident_verified": "verified",
-    "incident_en_route": "on_route",
-    "incident_arrived": "on_scene",
-    "incident_resolved": "fire_out",
-    "incident_rejected": "rejected",
-    # v1.12.56: for the resident a declined report ends like a rejected one,
-    # with the same recording.
-    "incident_declined": "rejected",
-}
-
 
 async def notify_incident_reporters(
     db: Database, area_id: UUID, event_type: str, *, skip: UUID | None = None
 ) -> int:
-    """Push a lifecycle update to the citizens who reported ``area_id``.
+    """Push a stage of their report to the citizens who reported ``area_id``.
 
-    No-op for events not in [_REPORTER_MESSAGES]. Deactivates dead tokens.
-    Returns the number of device tokens targeted. ``skip`` is a reporter who
-    made the change themself (a coordinator whose own report acknowledged it,
-    v1.12.44): nobody is told what they just did.
+    No-op for what is not a stage: another unit on its way is not (v1.12.65),
+    the tracker shows it. Each stage has its own recording (STAGE_SOUNDS).
+    Deactivates dead tokens. Returns the number of device tokens targeted.
+    ``skip`` is a reporter who made the change themself (a coordinator who
+    reported the fire they answer, v1.12.44): nobody is told what they just did.
     """
     texts = REPORTER_MESSAGES.get(event_type)
     if texts is None:
@@ -381,7 +369,7 @@ async def notify_incident_reporters(
             title=title,
             body=body,
             data={"type": "incident_update", **data},
-            sound=_REPORTER_SOUNDS.get(event_type, "citizen"),
+            sound=STAGE_SOUNDS[event_type],
             # One per incident in the shade: the latest news replaces the last.
             tag=f"report-{area_id}",
             versions=token_versions(rows),
@@ -399,151 +387,6 @@ async def notify_incident_reporters(
         devices=len(tokens),
     )
     return len(tokens)
-
-
-async def notify_responder_dispatched(
-    db: Database,
-    responder_id: UUID,
-    area_id: UUID,
-    vehicle_name: str | None = None,
-    crew_role: str | None = None,
-) -> int:
-    """Push the manually-dispatched responder that they've been assigned.
-
-    Best-effort. Deactivates dead tokens. Returns the number of devices targeted.
-    """
-    designation = await db.fetchval(
-        "select designation from public.areas where id = $1", area_id
-    )
-    language = (await languages_of(db, [responder_id])).get(responder_id, DEFAULT_LANGUAGE)
-    title, body = staff_copy.dispatched(language, designation, crew_role, vehicle_name)
-
-    await record_inbox(
-        db, [responder_id], "responder_dispatch", title, body, {"area_id": str(area_id)}
-    )
-
-    rows = await db.fetch(
-        "select fcm_token, app_version from public.device_tokens "
-        "where user_id = $1 and is_active",
-        responder_id,
-    )
-    tokens = [r["fcm_token"] for r in rows]
-    if not tokens:
-        return 0
-    # Their own agency's recording, as for a new fire (v1.12.33: "No phone
-    # tone anywhere"; it had the phone's tone).
-    agency = await db.fetchval(
-        "select agency_type::text from public.users where id = $1", responder_id
-    )
-
-    push = PushService()
-    result = await push.send_to_tokens(
-        tokens=tokens,
-        title=title,
-        body=body,
-        data={"type": "responder_dispatch", "area_id": str(area_id)},
-        sound=sound_for_agency(agency),
-        versions=token_versions(rows),
-    )
-    if result.invalid_tokens:
-        await db.execute(
-            "update public.device_tokens set is_active = false "
-            "where fcm_token = any($1::text[])",
-            result.invalid_tokens,
-        )
-    log.info(
-        "responder_dispatch_notified",
-        area_id=str(area_id),
-        responder_id=str(responder_id),
-        devices=len(tokens),
-    )
-    return len(tokens)
-
-
-async def notify_route_recipients(
-    db: Database, area_id: UUID, routes: list[tuple[str, UUID | None]]
-) -> int:
-    """Inbox + push the team captains Admin just routed an incident to (v10 §2.6.2).
-
-    ``routes`` holds (agency, organization_id) pairs; a null organization means
-    the agency as a whole. Reaches the sub-admins — the team captains — of each
-    routed team. Observer captains work from the web console, which alerts them
-    with its own sound; the inbox row is what that console and the mobile bell
-    read, and the push reaches any registered phone. Best-effort.
-    Returns the number of captains notified.
-    """
-    if not routes:
-        return 0
-    agencies = sorted({agency for agency, _ in routes})
-    org_ids = [org for _, org in routes if org is not None]
-    whole_agencies = sorted({agency for agency, org in routes if org is None})
-    rows = await db.fetch(
-        f"""
-        select distinct u.id, u.agency_type::text as agency_type
-        from public.users u
-        where u.role = 'sub_admin'
-          and u.is_active
-          and {not_frozen_sql()}
-          and u.agency_type = any($1::public.agency_type[])
-          and (u.agency_type = any($2::public.agency_type[])
-               or u.primary_org_id = any($3::uuid[]))
-          and {same_kind_as_area_sql(4)}
-        """,
-        agencies,
-        whole_agencies,
-        org_ids,
-        area_id,
-    )
-    captain_ids = [r["id"] for r in rows]
-    if not captain_ids:
-        return 0
-
-    designation = await db.fetchval(
-        "select designation from public.areas where id = $1", area_id
-    )
-    languages = await languages_of(db, captain_ids)
-    # Its own type, not the citizens' "incident_update": the mobile app opens a
-    # citizen's live tracker for that one, which is the wrong screen for a captain.
-    for language, ids in by_language(languages).items():
-        title, body = staff_copy.routed(language, designation)
-        await record_inbox(
-            db, ids, "incident_routed", title, body,
-            {"area_id": str(area_id), "event": "incident_routed"},
-        )
-    token_rows = await db.fetch(
-        "select user_id, fcm_token, app_version from public.device_tokens "
-        "where user_id = any($1::uuid[]) and is_active",
-        captain_ids,
-    )
-    # Each captain's own agency's recording (v1.12.33; it had the phone's tone).
-    sound_of = {r["id"]: sound_for_agency(r["agency_type"]) for r in rows}
-    groups: dict[tuple[Language, SoundCategory], list[str]] = {}
-    for t in token_rows:
-        key = (
-            languages.get(t["user_id"], DEFAULT_LANGUAGE),
-            sound_of.get(t["user_id"], "fire"),
-        )
-        groups.setdefault(key, []).append(t["fcm_token"])
-    versions = token_versions(token_rows)
-    push = PushService()
-    for (language, sound), tokens in groups.items():
-        title, body = staff_copy.routed(language, designation)
-        result = await push.send_to_tokens(
-            tokens=tokens,
-            title=title,
-            body=body,
-            data={"type": "incident_routed", "area_id": str(area_id)},
-            sound=sound,
-            versions=versions,
-        )
-        if result.invalid_tokens:
-            await db.execute(
-                "update public.device_tokens set is_active = false "
-                "where fcm_token = any($1::text[])",
-                result.invalid_tokens,
-            )
-    log.info("route_recipients_notified", area_id=str(area_id), captains=len(captain_ids))
-    return len(captain_ids)
 
 
 def _tokens_by_language(
@@ -633,8 +476,7 @@ async def notify_alarm_request_answered(db: Database, request: AlarmRequestRespo
     """Tell whoever asked for the alarm what BFP decided (inbox + push).
 
     Raised: "Fire escalated", as everyone else on that fire hears it
-    (v1.12.62). Declined: the fire recording, the asker's own, since only the
-    fire service asks BFP for an alarm (v1.12.33).
+    (v1.12.62). Declined: it vibrates; it rang as a new fire until v1.12.65.
     The push names the Area, so a tap opens its LIVE screen, and its tag is
     the request's, so a repeat never stacks. Best-effort; returns the devices
     sent to.
@@ -671,7 +513,8 @@ async def notify_alarm_request_answered(db: Database, request: AlarmRequestRespo
         title=title,
         body=body,
         data=data,
-        sound=staff_voice("alarm_raised", language) if request.status == "approved" else "fire",
+        sound=staff_voice("alarm_raised", language) if request.status == "approved" else None,
+        silent=request.status != "approved",
         tag=f"alarm-answer-{request.id}",
         versions=token_versions(token_rows),
     )
@@ -712,8 +555,10 @@ async def _tell(
     *,
     tag: str,
 ) -> int:
-    """Inbox and push to accounts, each in its own language. A later alert with
-    the same ``tag`` replaces the one before it. Returns the devices sent to."""
+    """Inbox and push to accounts, each in its own language: a request for water,
+    equipment or backup, which has no recording of its own, so it vibrates. A
+    later alert with the same ``tag`` replaces the one before it. Returns the
+    devices sent to."""
     if not user_ids:
         return 0
     languages = await languages_of(db, user_ids)
@@ -733,7 +578,7 @@ async def _tell(
             title=title,
             body=body,
             data=data,
-            sound="fire",
+            silent=True,
             tag=tag,
             versions=token_versions(token_rows),
         )

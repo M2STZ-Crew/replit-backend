@@ -51,9 +51,9 @@ def test_every_resident_message_is_in_both_languages() -> None:
             assert title.strip() and body.strip()
 
 
-def test_the_english_table_the_lifecycle_tests_read_is_unchanged() -> None:
+def test_the_english_table_the_lifecycle_tests_read() -> None:
     assert incident_notify._REPORTER_MESSAGES["incident_verified"] == (
-        "Report verified",
+        "Report acknowledged",
         "Responders are being assigned.",
     )
 
@@ -115,15 +115,12 @@ def test_a_language_the_app_does_not_have_is_refused() -> None:
 # The 150 m alert
 # --------------------------------------------------------------------------- #
 class _NeighbourDb:
-    def __init__(self, users: list[tuple[UUID, str, bool]]) -> None:
+    def __init__(self, users: list[tuple[UUID, str]]) -> None:
         self.users = users
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
-        if "alerted_before" in query:
-            return [
-                {"user_id": u, "language": lang, "alerted_before": seen}
-                for u, lang, seen in self.users
-            ]
+        if "from public.users u" in query:
+            return [{"user_id": u, "language": lang} for u, lang in self.users]
         if "device_tokens" in query:
             return [{"fcm_token": f"tok-{u}"} for u in args[0]]
         return []
@@ -145,7 +142,7 @@ async def test_each_neighbour_is_alerted_in_their_language(
     english, tagalog = uuid4(), uuid4()
     push = _Push()
     alerted = await neighborhood.notify_area_neighbors(
-        _NeighbourDb([(english, "en", False), (tagalog, "tl", False)]),  # type: ignore[arg-type]
+        _NeighbourDb([(english, "en"), (tagalog, "tl")]),  # type: ignore[arg-type]
         push,  # type: ignore[arg-type]
         AREA,
         14.5,
@@ -230,7 +227,7 @@ async def test_the_verifying_team_is_named_in_tagalog_too(
         "incident_verified",
     )
     (sent,) = push.sent
-    assert sent["body"].startswith("Na-verify ito ng Hercules Fire Brigade")
+    assert sent["body"].startswith("Na-acknowledge ito ng Hercules Fire Brigade")
 
 
 # --------------------------------------------------------------------------- #

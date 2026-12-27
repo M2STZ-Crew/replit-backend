@@ -105,6 +105,7 @@ from app.services.practice import recipients_sql, same_world_sql
 from app.services.tracking import gps_arrival_distance, publish_tracking
 from app.services.verifier import fetch_verifier
 from app.workers.coordinator_pings import stop_pings
+from app.workers.neighborhood import notify_neighbors_fire_out
 
 log = get_logger(__name__)
 
@@ -454,8 +455,8 @@ async def finish_incident_change(
 
     Public because the Post-Incident Report and Admin routing modules change
     incidents too, and their subscribers deserve the same broadcast; so does a
-    staff member's own report, which acknowledges it (``skip_reporter``: they
-    are not told what they just did).
+    staff member's own report, which acknowledges it. ``skip_reporter`` made the
+    change: if it is their own report, they are not told what they just did.
     """
     detail = await build_incident_detail(db, incident_id)
     await broadcast_incident_event(detail, event_type)
@@ -470,6 +471,9 @@ async def finish_incident_change(
         fire_broadcast.spawn(
             fire_broadcast.notify_residents_of_verified_fire(db, incident_id)
         )
+    # Out (v1.12.65): whoever was alerted to it nearby hears that too.
+    if event_type == "incident_resolved":
+        fire_broadcast.spawn(notify_neighbors_fire_out(db, incident_id))
     return detail
 
 
@@ -908,7 +912,9 @@ async def reject_incident(
                 reason=payload.reason, serious=payload.serious, source="reject",
             )
     log.info("incident_rejected", incident_id=str(incident_id), user_id=str(user.id))
-    detail = await finish_incident_change(db, incident_id, "incident_rejected")
+    detail = await finish_incident_change(
+        db, incident_id, "incident_rejected", skip_reporter=user.id
+    )
     if strike is not None:
         await report_strikes.tell(db, strike, "given")
     return detail
@@ -1047,7 +1053,9 @@ async def decline_incident(
         user_id=str(user.id),
         category=category,
     )
-    detail = await finish_incident_change(db, incident_id, "incident_declined")
+    detail = await finish_incident_change(
+        db, incident_id, "incident_declined", skip_reporter=user.id
+    )
     if strike is not None:
         await report_strikes.tell(db, strike, "given")
     return detail
@@ -1108,7 +1116,9 @@ async def resolve_incident(
             metadata={"passed_through": "fire_out", "responders_completed": len(completed)},
         )
     log.info("incident_resolved", incident_id=str(incident_id), user_id=str(user.id))
-    return await finish_incident_change(db, incident_id, "incident_resolved")
+    return await finish_incident_change(
+        db, incident_id, "incident_resolved", skip_reporter=user.id
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -1248,7 +1258,10 @@ async def accept_incident(
         moved_status=moved,
     )
     return await finish_incident_change(
-        db, incident_id, "incident_verified" if moved else "incident_accepted"
+        db,
+        incident_id,
+        "incident_verified" if moved else "incident_accepted",
+        skip_reporter=user.id,
     )
 
 
@@ -1410,8 +1423,13 @@ async def self_dispatch(
         role=user.role,
         moved_status=moved,
     )
+    # Another unit on its way is no new stage: the tracker shows it, and nobody's
+    # phone goes off (v1.12.65; it played the nearby alert).
     return await finish_incident_change(
-        db, incident_id, "incident_en_route" if moved else "responder_dispatched"
+        db,
+        incident_id,
+        "incident_en_route" if moved else "responder_dispatched",
+        skip_reporter=user.id,
     )
 
 
@@ -1493,7 +1511,9 @@ async def mark_arrived(
             action="incident.arrived", before=current, after="arrived",
         )
     log.info("incident_arrived", incident_id=str(incident_id), user_id=str(user.id))
-    return await finish_incident_change(db, incident_id, "incident_arrived")
+    return await finish_incident_change(
+        db, incident_id, "incident_arrived", skip_reporter=user.id
+    )
 
 
 @router.post(
@@ -1656,7 +1676,7 @@ async def arrive_by_gps(
         user_id=str(user.id),
         distance_m=round(distance, 1),
     )
-    await finish_incident_change(db, incident_id, "incident_arrived")
+    await finish_incident_change(db, incident_id, "incident_arrived", skip_reporter=user.id)
     return True
 
 

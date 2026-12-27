@@ -9,6 +9,9 @@ The mapping the 2 November brief asked for, pinned where the server decides it:
     Fire out   -> "Fire out"            (sound_fire_out, citizen_fire_out_v2)
     Rejected   -> "Rejected"            (sound_rejected, citizen_rejected_v2)
 
+Nothing else rings (v1.12.65): a second truck on its way played "Nearby
+incident" to whoever had reported the fire.
+
 9 November: rejected has its own recording (it played the general one), and
 verified moved to a v2 channel, since sound_rejected renumbers sound_verified
 for a channel made before app v1.12.23.
@@ -29,13 +32,9 @@ from uuid import uuid4
 
 import pytest
 
-from app.integrations.fcm import SOUND_CHANNELS, PushResult, android_config
+from app.integrations.fcm import SOUND_CHANNELS, STAGE_SOUNDS, PushResult, android_config
 from app.services import incident_notify
-from app.services.incident_notify import (
-    _REPORTER_MESSAGES,
-    _REPORTER_SOUNDS,
-    notify_incident_reporters,
-)
+from app.services.incident_notify import _REPORTER_MESSAGES, notify_incident_reporters
 
 AREA = uuid4()
 
@@ -95,7 +94,7 @@ def test_each_stage_has_its_own_sound_and_channel() -> None:
     # v1.12.56: declined on scene reaches the resident like rejected, with its
     # recording, so it adds no channel of its own.
     stage_sounds = {e: s for e, (s, _) in _STAGES.items()}
-    assert {**stage_sounds, "incident_declined": "rejected"} == _REPORTER_SOUNDS
+    assert {**stage_sounds, "incident_declined": "rejected"} == STAGE_SOUNDS
     for sound, channel in _STAGES.values():
         assert SOUND_CHANNELS[sound] == channel
         note = android_config(sound=sound).notification
@@ -108,9 +107,8 @@ def test_each_stage_has_its_own_sound_and_channel() -> None:
 def test_reported_has_no_stage_sound() -> None:
     # Filing a report sends the reporter nothing: the neighbour alert leaves
     # out the area's reporters, and the new-fire alert goes to staff only. The
-    # reporter hears only these: the stages, rejected among them, and one
-    # piece of news.
-    assert set(_REPORTER_MESSAGES) == {*_STAGES, "incident_declined", "responder_dispatched"}
+    # reporter hears only these: the stages, rejected among them.
+    assert set(_REPORTER_MESSAGES) == set(STAGE_SOUNDS) == {*_STAGES, "incident_declined"}
 
 
 @pytest.mark.parametrize(("event", "expected"), list(_STAGES.items()))
@@ -128,20 +126,17 @@ async def test_a_stage_sends_one_push_with_its_sound(
 
 @pytest.mark.parametrize(
     "event",
-    # A later verifier, the incident's own arrival in the feed, a report filed
-    # or closed afterwards: none of them is a stage, so none sends a stage sound.
-    ["incident_accepted", "incident_new", "post_incident_report_added", "incident_closed"],
+    # A later verifier, a second truck on its way, the incident's own arrival in
+    # the feed, a report filed or closed afterwards: none of them is a stage, so
+    # none sends a stage sound, or any other.
+    [
+        "incident_accepted",
+        "responder_dispatched",
+        "incident_new",
+        "post_incident_report_added",
+        "incident_closed",
+    ],
 )
 async def test_what_is_not_a_stage_sends_the_reporter_nothing(push: _Push, event: str) -> None:
     assert await notify_incident_reporters(_Db(), AREA, event) == 0  # type: ignore[arg-type]
     assert push.sent == []
-
-
-@pytest.mark.parametrize("event", ["responder_dispatched"])
-async def test_other_news_keeps_the_report_updates_sound(push: _Push, event: str) -> None:
-    # A second truck on its way: news, not a stage, so the general "Report
-    # updates" recording, never a stage's.
-    await notify_incident_reporters(_Db(), AREA, event)  # type: ignore[arg-type]
-    [sent] = push.sent
-    assert sent["sound"] == "citizen"
-    assert sent["sound"] not in {s for s, _ in _STAGES.values()}

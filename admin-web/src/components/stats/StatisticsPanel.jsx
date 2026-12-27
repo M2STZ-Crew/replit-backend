@@ -6,6 +6,7 @@ import {
   changeInCount, changeInMinutes, changeInShare, formatMinutes, formatShare, periodRange, shortDate,
 } from '../../lib/metrics.js';
 import { ALARM_LEVEL, FIRE_TYPE, alarmLabel } from '../../lib/status.js';
+import { useLiveEvents } from '../../live/socket.js';
 import { t } from '../../i18n/i18n.jsx';
 import CountUp from '../ui/CountUp.jsx';
 import StatePanel from '../ui/StatePanel.jsx';
@@ -281,6 +282,8 @@ export default function StatisticsPanel({ access }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // As a fire moves on, not a minute later (v1.12.65).
+  useLiveEvents(() => setAttempt((n) => n + 1), 'area');
 
   useEffect(() => {
     let left = false;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import AuditTimeline from '../components/audit/AuditTimeline.jsx';
 import CorrectionDialog from '../components/audit/CorrectionDialog.jsx';
@@ -9,6 +9,7 @@ import {
   EmptyState, Mark, PageHeader, Pager, StatePanel, StatusChip, Tabs, usePager,
 } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
+import { useLiveEvents } from '../live/socket.js';
 import { momentText, useCiar } from '../lib/ciar.js';
 import { fireAt, fireName, placeTitle } from '../lib/place.js';
 import { fireTypeText } from '../lib/status.js';
@@ -32,7 +33,9 @@ import ButtonFace, { useStage } from '../components/ui/ButtonFace.jsx';
  *   addCorrection({ areaId, field, value, reason }) -> correction
  *   downloadIncidentPdf({ areaId, designation })
  *
- * `focusId` opens the report of that incident, on the tab `focusTab`. */
+ * `focusId` opens the report of that incident, on the tab `focusTab`.
+ *
+ * v1.12.65: a report that is filed joins the list by itself. */
 
 // The latest reports, read at once and paged here like every list (v1.12.47),
 // so a search covers all of them rather than one page.
@@ -112,7 +115,8 @@ function ReportView({
       .then((rows) => { if (alive) setTeam({ phase: 'ready', count: Array.isArray(rows) ? rows.length : 0 }); })
       .catch(() => { if (alive) setTeam({ phase: 'error', count: 0 }); });
     return () => { alive = false; };
-  }, [report.area_id, readIncidentReports]);
+    // Again as another team's comes in.
+  }, [report.area_id, readIncidentReports, ciar?.reports_filed]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -234,19 +238,28 @@ export default function Reports({
   const [selected, setSelected] = useState(null); // { report, tab }
   const [opening, setOpening] = useState(Boolean(focusId));
 
+  const reading = useRef(0);
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    reading.current += 1;
+    const mine = reading.current;
+    if (!quiet) setState((s) => ({ ...s, phase: 'loading', error: null }));
+    try {
+      const page = await readReports({ areaId: null, offset: 0, pageSize: LOADED });
+      if (!Array.isArray(page?.items)) throw new Error(t('The reports could not be read. Try again.'));
+      if (reading.current === mine) setState({ phase: 'ready', rows: page.items, hasMore: page.hasMore === true, error: null });
+    } catch (e) {
+      // The list that was read stays when only a later check of it fails.
+      if (reading.current === mine) {
+        setState((s) => (quiet && s.phase === 'ready' ? s
+          : { phase: 'error', rows: [], hasMore: false, error: message(e, t('The reports could not be loaded.')) }));
+      }
+    }
+  }, [readReports]);
   useEffect(() => {
-    let alive = true;
-    setState((s) => ({ ...s, phase: 'loading', error: null }));
-    Promise.resolve()
-      .then(() => readReports({ areaId: null, offset: 0, pageSize: LOADED }))
-      .then((page) => {
-        if (!alive) return;
-        if (!Array.isArray(page?.items)) throw new Error(t('The reports could not be read. Try again.'));
-        setState({ phase: 'ready', rows: page.items, hasMore: page.hasMore === true, error: null });
-      })
-      .catch((e) => { if (alive) setState({ phase: 'error', rows: [], hasMore: false, error: message(e, t('The reports could not be loaded.')) }); });
-    return () => { alive = false; };
-  }, [readReports, attempt]);
+    load();
+    return () => { reading.current += 1; };
+  }, [load, attempt]);
+  useLiveEvents(() => load({ quiet: true }), 'area');
 
   // Come from an incident: its last report, or the list when it can't be read.
   useEffect(() => {

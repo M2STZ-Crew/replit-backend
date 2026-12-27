@@ -1,16 +1,23 @@
 """Crowdsourced neighborhood notification worker (Section 3.5).
 
 Every 60 s, for each active area, pushes an alert — in each user's language
-(citizen_copy.NEIGHBOUR_ALERT: Tagalog, or English) — to registered users whose
+(citizen_copy.NEIGHBOUR_ALERT: Tagalog, or English) — to the citizens whose
 last known location is within 100 m of the centroid (12 Nov 2026: "100m
 corroboration"; PRD v13/v14 §4.2 had 150 m, and 300 m before it dragged in too
 many unrelated households in dense Pasay) and was reported within the last
 NEIGHBORHOOD_LOCATION_MAX_AGE_MINUTES (30): a location the phone sent hours ago is
 where they were, not where they are (5 Nov 2026, issue list 2.2) — excluding the area's reporters,
-users who already responded (Report/Ignore), users at the 10-alert cap, anyone
-alerted in the last 60 s, and the teams at work on the fire (v1.12.59) — and
-records per-(area, user) state. Stops automatically once an incident is resolved
-or rejected (only active areas are processed).
+users who already responded (Report/Ignore), users at the 10-alert cap and anyone
+alerted in the last 60 s — and records per-(area, user) state. Stops
+automatically once an incident is resolved or rejected (only active areas are
+processed).
+
+When the fire is out, whoever was alerted to it hears that too (v1.12.65; 27 Dec
+2026, answered "Yes, tell them"): notify_neighbors_fire_out.
+
+Never staff (v1.12.65): theirs is their agency's "New incident". A coordinator
+near a new fire heard both at once, up to ten times over, and the alert led them
+to an incident, not to the question it asks.
 """
 
 from __future__ import annotations
@@ -24,7 +31,13 @@ from app.core.logging import get_logger
 from app.db.session import Database, database
 from app.integrations.fcm import PushService, SoundCategory, token_versions
 from app.services import report_strikes
-from app.services.citizen_copy import NEIGHBOUR_ALERT, Language, by_language, language_of
+from app.services.citizen_copy import (
+    NEIGHBOUR_ALERT,
+    Language,
+    by_language,
+    language_of,
+    nearby_fire_out,
+)
 from app.services.incident import active_area_sql
 from app.services.notification_inbox import record_inbox
 from app.services.practice import same_kind_as_area_sql
@@ -37,37 +50,39 @@ _ALERT_TITLE, _ALERT_BODY = NEIGHBOUR_ALERT["tl"]
 # Nobody farther than this from the fire is alerted (PRD v14 §4.2, §4.13.3).
 NEIGHBORHOOD_RADIUS_M = 100
 _MAX_ALERTS = 10
+_BATCH = 500  # FCM's most in one multicast
+
+# Whoever was alerted to fire $1, or to one that was merged into it. Not who
+# reported it: they hear the stages of their report. Nor who asked for no more
+# alerts about it: the app promises that for "Ignore" and "Not in the area".
+_ALERTED_SQL = """
+with recursive fires as (
+    select $1::uuid as id
+    union
+    select a.id from public.areas a join fires f on a.merged_into_area_id = f.id
+)
+select distinct u.id as user_id, u.language
+  from public.neighborhood_notifications nn
+  join fires on fires.id = nn.area_id
+  join public.users u on u.id = nn.user_id
+ where nn.alerts_sent > 0
+   and coalesce(nn.response::text, '') not in ('ignore', 'not_in_area')
+   and u.role::text = 'general_user'
+   and (to_jsonb(u) ->> 'deletion_requested_at') is null
+   and u.id not in (
+       select r.reporter_id from public.area_reports ar
+         join public.reports r on r.id = ar.report_id
+        where ar.area_id = $1 and r.reporter_id is not null
+   )
+"""
 
 _scheduler: AsyncIOScheduler | None = None
-
-
-def _at_work_on_it_sql(area: str, user: str) -> str:
-    """SQL predicate: ``user`` is on the fire ``area`` for work — sent or gone to
-    it, or staff of a team that acknowledged it or has a unit there.
-
-    25 Dec 2026: a crew parked at the fire was asked "Is there a fire near you?"
-    ten times, with the alert's sound. A withdrawn unit counts as a neighbour
-    again, and so does the staff of a team that has nothing to do with it.
-    """
-    return f"""
-        (exists (
-            select 1 from public.dispatch_logs d
-             where d.area_id = {area} and d.responder_id = {user}.id
-               and d.status <> 'withdrawn')
-         or ({user}.role::text <> 'general_user' and exists (
-            select 1 from public.dispatch_logs d
-             where d.area_id = {area} and d.organization_id = {user}.primary_org_id
-               and d.status <> 'withdrawn'
-            union all
-            select 1 from public.area_acceptances x
-             where x.area_id = {area} and x.organization_id = {user}.primary_org_id)))
-    """
 
 
 async def notify_area_neighbors(
     db: Database, push: PushService, area_id: UUID, lat: float, lng: float
 ) -> int:
-    """Push the alert to eligible users near an area; return the number alerted."""
+    """Push the alert to eligible citizens near an area; return the number alerted."""
     # Verify-first (v1.12.41): a fire only residents on verify-first after
     # prank reports have reported waits for staff to verify it.
     if await report_strikes.held_for_verification(db, area_id):
@@ -76,14 +91,14 @@ async def notify_area_neighbors(
     max_age = get_settings().neighborhood_location_max_age_minutes
     users = await db.fetch(
         f"""
-        select u.id as user_id,
-               u.language,
-               exists (
-                   select 1 from public.neighborhood_notifications nn
-                   where nn.area_id = $1 and nn.user_id = u.id and nn.alerts_sent > 0
-               ) as alerted_before
+        select u.id as user_id, u.language
         from public.users u
-        where u.location is not null
+        where u.role::text = 'general_user'
+          -- Out since this round began: they hear "Fire out", and not this after it.
+          and exists (
+              select 1 from public.areas f where f.id = $1 and {active_area_sql("f")}
+          )
+          and u.location is not null
           -- Practice fires ask practice accounts only, real ones real (v1.12.54).
           and {same_kind_as_area_sql(1)}
           and u.location_updated_at > now() - make_interval(mins => $4::int)
@@ -98,7 +113,6 @@ async def notify_area_neighbors(
               join public.reports r on r.id = ar.report_id
               where ar.area_id = $1 and r.reporter_id is not null
           )
-          and not {_at_work_on_it_sql("$1", "u")}
           and not exists (
               select 1 from public.neighborhood_notifications nn
               where nn.area_id = $1 and nn.user_id = u.id
@@ -118,23 +132,14 @@ async def notify_area_neighbors(
     user_ids = [u["user_id"] for u in users]
 
     # The first alert and the reminders after it (one a minute, up to ten,
-    # until they answer) play the citizen recording, "01 NEARBY INCIDENT"
-    # (v1.12.33: "Nearby fire: NEARBY INCIDENT"; the first played the staff
-    # fire alarm), and each replaces the last in the shade. They stay two
-    # groups, so the reminders could sound different again. Each in the
-    # language the resident reads the app in.
+    # until they answer) play "01 NEARBY INCIDENT" (v1.12.33), and each replaces
+    # the last in the shade. Each in the language the citizen reads the app in.
     languages: dict[UUID, Language] = {
         u["user_id"]: language_of(u.get("language")) for u in users
     }
-    first = {u["user_id"]: languages[u["user_id"]] for u in users if not u["alerted_before"]}
-    again = {u["user_id"]: languages[u["user_id"]] for u in users if u["alerted_before"]}
-    sounds: tuple[tuple[dict[UUID, Language], SoundCategory], ...] = (
-        (first, "citizen"),
-        (again, "citizen"),
-    )
-    for group, sound in sounds:
-        for language, ids in by_language(group).items():
-            await _push_alert(db, push, area_id, ids, sound=sound, language=language)
+    for language, ids in by_language(languages).items():
+        alert = NEIGHBOUR_ALERT[language]
+        await _push(db, push, area_id, ids, "neighborhood_alert", "citizen", alert)
 
     await db.execute(
         f"""
@@ -155,40 +160,58 @@ async def notify_area_neighbors(
     return len(user_ids)
 
 
-async def _push_alert(
+async def notify_neighbors_fire_out(
+    db: Database, area_id: UUID, push: PushService | None = None
+) -> int:
+    """Tell whoever was alerted to this fire that it is out; return how many."""
+    users = await db.fetch(_ALERTED_SQL, area_id)
+    if not users:
+        return 0
+    designation = await db.fetchval("select designation from public.areas where id = $1", area_id)
+    push = push or PushService()
+    languages = {u["user_id"]: language_of(u["language"]) for u in users}
+    for language, ids in by_language(languages).items():
+        title, body = nearby_fire_out(language, designation)
+        await record_inbox(db, ids, "nearby_fire_out", title, body, {"area_id": str(area_id)})
+        await _push(db, push, area_id, ids, "nearby_fire_out", "fire_out", (title, body))
+    log.info("neighborhood_fire_out_sent", area_id=str(area_id), users=len(users))
+    return len(users)
+
+
+async def _push(
     db: Database,
     push: PushService,
     area_id: UUID,
     user_ids: list[UUID],
-    *,
+    type_: str,
     sound: SoundCategory,
-    language: Language = "tl",
+    text: tuple[str, str],
 ) -> None:
-    """Push the neighbourhood alert to these users' phones; retire dead tokens."""
-    title, body = NEIGHBOUR_ALERT[language]
-    token_rows = await db.fetch(
+    """Push news of a fire nearby to these users' phones; retire dead tokens."""
+    title, body = text
+    rows = await db.fetch(
         "select fcm_token, app_version from public.device_tokens "
         "where user_id = any($1::uuid[]) and is_active",
         user_ids,
     )
-    tokens = [t["fcm_token"] for t in token_rows]
-    if not tokens:
-        return
-    result = await push.send_to_tokens(
-        tokens=tokens,
-        title=title,
-        body=body,
-        data={"type": "neighborhood_alert", "area_id": str(area_id)},
-        sound=sound,
-        tag=f"nearby-{area_id}",
-        versions=token_versions(token_rows),
-    )
-    if result.invalid_tokens:
-        await db.execute(
-            "update public.device_tokens set is_active = false "
-            "where fcm_token = any($1::text[])",
-            result.invalid_tokens,
+    for start in range(0, len(rows), _BATCH):
+        batch = rows[start : start + _BATCH]
+        result = await push.send_to_tokens(
+            tokens=[row["fcm_token"] for row in batch],
+            title=title,
+            body=body,
+            data={"type": type_, "area_id": str(area_id)},
+            sound=sound,
+            # One per fire in the shade: "Fire out" takes the place of the alert.
+            tag=f"nearby-{area_id}",
+            versions=token_versions(batch),
         )
+        if result.invalid_tokens:
+            await db.execute(
+                "update public.device_tokens set is_active = false "
+                "where fcm_token = any($1::text[])",
+                result.invalid_tokens,
+            )
 
 
 async def neighborhood_tick() -> None:

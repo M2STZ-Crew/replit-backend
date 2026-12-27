@@ -35,7 +35,7 @@ class _NeighbourQuery:
         self.args: tuple[Any, ...] = ()
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
-        if "alerted_before" in query:
+        if "from public.users u" in query:
             self.query = query
             self.args = args
         return []

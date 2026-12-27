@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { currentToken, liveSocketUrl } from '../api/client.js';
+import { OWN, tellsOf } from './news.js';
 
 /* The server's live channel, as the app hears it (v1.12.53; 26 Nov 2026:
  * "the web isn't fast when getting info"; answered "Live, within a
@@ -16,9 +17,6 @@ import { currentToken, liveSocketUrl } from '../api/client.js';
 const EVENT = 'replit:live';
 const CHANNELS = ['map:areas', 'agency:bfp', 'role:admin'];
 const QUIET = new Set(['ping', 'pong', 'connected', 'subscribed', 'unsubscribed', 'error']);
-// Frequent, and of one incident only: heard by a screen that asks for them by
-// name, or every screen would read its lists again at each unit's GPS fix.
-const OWN = new Set(['responder_location', 'roll_call', 'water_reading']);
 
 const watched = new Set();
 let open = null;
@@ -26,6 +24,9 @@ let open = null;
 function say(action, channel) {
   if (open?.readyState === 1) open.send(JSON.stringify({ action, channel }));
 }
+
+/// Whether the incident [id] is on screen now.
+export const isFollowed = (id) => watched.has(`incident:${id}`);
 
 /// Hears one incident's own channel while [id] is on screen.
 export function useIncidentChannel(id) {
@@ -90,24 +91,32 @@ export function openLiveSocket() {
   };
 }
 
+function useMessages(isMine, onChange) {
+  const now = useRef(null);
+  now.current = { isMine, onChange };
+  useEffect(() => {
+    let timer = null;
+    const heard = (event) => {
+      if (!event.detail || !now.current.isMine(event.detail)) return;
+      // The first starts the wait and the rest join it, so a run of answers
+      // still shows as it comes in.
+      timer ??= setTimeout(() => { timer = null; now.current.onChange?.(); }, 300);
+    };
+    window.addEventListener(EVENT, heard);
+    return () => { clearTimeout(timer); window.removeEventListener(EVENT, heard); };
+  }, []);
+}
+
 /// Calls [onChange] (at most every 300 ms) when the server says something
 /// changed: anything but one incident's own news, or only messages of the
 /// [types] named.
 export function useLiveEvents(onChange, ...types) {
-  const handler = useRef(onChange);
-  handler.current = onChange;
-  const wanted = types.join(' ');
-  useEffect(() => {
-    const names = wanted ? wanted.split(' ') : null;
-    let timer = null;
-    const heard = (event) => {
-      const type = event.detail?.type;
-      if (names ? !names.includes(type) : OWN.has(type)) return;
-      // The first starts the wait and the rest join it, so a run of answers
-      // still shows as it comes in.
-      timer ??= setTimeout(() => { timer = null; handler.current?.(); }, 300);
-    };
-    window.addEventListener(EVENT, heard);
-    return () => { clearTimeout(timer); window.removeEventListener(EVENT, heard); };
-  }, [wanted]);
+  useMessages(({ type }) => (types.length ? types.includes(type) : !OWN.has(type)), onChange);
+}
+
+/// Follows one incident while [id] is on screen, to its very end: calls
+/// [onChange] at each stage, also those after it has left the live feed.
+export function useIncidentNews(id, onChange) {
+  useIncidentChannel(id);
+  useMessages((message) => tellsOf(message, id), onChange);
 }

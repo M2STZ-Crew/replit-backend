@@ -324,7 +324,7 @@ class _TxnDb:
 def finished(monkeypatch: pytest.MonkeyPatch) -> list[tuple[UUID, str]]:
     seen: list[tuple[UUID, str]] = []
 
-    async def _finish(_db: Any, incident_id: UUID, event_type: str) -> None:
+    async def _finish(_db: Any, incident_id: UUID, event_type: str, **_: Any) -> None:
         seen.append((incident_id, event_type))
 
     monkeypatch.setattr(incidents, "finish_incident_change", _finish)

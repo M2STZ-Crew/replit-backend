@@ -27,3 +27,14 @@ def _forget_wrong_passwords() -> Iterator[None]:
     password_attempts.reset()
     yield
     password_attempts.reset()
+
+
+@pytest.fixture(autouse=True)
+def _no_alert_is_playing() -> Iterator[None]:
+    """Each test starts with every phone free (v1.12.65): an alert waits until the
+    one before it has been heard, and tests share the names of their phones."""
+    from app.integrations import fcm
+
+    fcm.forget_turns()
+    yield
+    fcm.forget_turns()
