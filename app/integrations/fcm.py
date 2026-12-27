@@ -15,6 +15,10 @@ a resident's other pushes play the citizen sound. A silent channel only
 vibrates, for the coordinator's reminder pings. Every push with a sound also
 says which in its data (``sound_category``), so the app plays the same
 recording when the push arrives while it is open.
+
+v1.12.65: each recording plays only for what it was made for (``recordings_for``),
+an alert without one of its own only vibrates, and alerts that come close
+together wait for each other, so every one is heard to its end.
 """
 
 from __future__ import annotations
@@ -24,8 +28,10 @@ import base64
 import binascii
 import json
 import re
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Callable, Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -168,8 +174,7 @@ def far_voice(language: str) -> SoundCategory:
 # escalated" and "Fire code" say what they are, in the reader's language
 # (res/raw/sound_<voice>_en.mp3, _tl.mp3), where all three rang as a new fire.
 # App v2.0.6 makes their channels. A phone on an older app has neither the
-# channels nor the files, so send_to_tokens gives it the fire recording, as
-# before.
+# channels nor the files, so it vibrates (v1.12.65; it rang as a new fire).
 STAFF_VOICES_SINCE = (2, 0, 6)
 StaffVoice = Literal["alarm_request", "alarm_raised", "fire_code"]
 _STAFF_VOICES: dict[StaffVoice, tuple[SoundCategory, SoundCategory]] = {
@@ -220,6 +225,100 @@ def has_rhythms(installed: str | None) -> bool:
     """Whether a phone on ``installed`` has RHYTHM_CHANNELS (app v2.0.9)."""
     version = app_version_of(installed)
     return version is not None and version >= RHYTHMS_SINCE
+
+
+# v1.12.65 (27 Dec 2026: "make the notification strictly on the lifecycle only
+# (please hear the voices to match their sound specifically on that function
+# only"): what each recording is for, as the folder NOTIFICATION SOUNDS has it.
+# Until then a second truck on its way played "Nearby incident" to whoever had
+# reported the fire, and a call for help, a request for water and a "no" from
+# BFP all rang as a new fire.
+#
+# An alert that is not here has no recording: it only vibrates. The app has the
+# same table (AlertSound in lib/alerts/alert_sound.dart).
+_AGENCY_ALARMS: frozenset[SoundCategory] = frozenset({"fire", "police", "medical", "barangay"})
+
+# The stages of a report, for whoever filed it: REPORT ACKNOWLEDGED, ON ROUTE,
+# ON SCENE, FIRE OUT and REJECTED. A unit that found no fire (declined) ends the
+# report like a rejection does (v1.12.56).
+STAGE_SOUNDS: dict[str, SoundCategory] = {
+    "incident_verified": "verified",
+    "incident_en_route": "on_route",
+    "incident_arrived": "on_scene",
+    "incident_resolved": "fire_out",
+    "incident_rejected": "rejected",
+    "incident_declined": "rejected",
+}
+
+_RECORDINGS: dict[str, frozenset[SoundCategory]] = {
+    # <AGENCY>_NEW INCIDENT: a new fire, and its reminders to a coordinator who
+    # has not opened it.
+    "incident_new": _AGENCY_ALARMS,
+    "incident_reminder": _AGENCY_ALARMS,
+    # 01 NEARBY INCIDENT, and 05 FIRE OUT for whoever heard it; OUTSIDE INCIDENT
+    # for a fire farther away.
+    "neighborhood_alert": frozenset({"citizen"}),
+    "nearby_fire_out": frozenset({"fire_out"}),
+    "fire_verified": frozenset({"far_en", "far_tl"}),
+    # ID VERIFIED and ID NOT VERIFIED.
+    "national_id_reviewed": frozenset({"id_verified", "id_rejected"}),
+    # Fire Escalation Request, Fire Escalated and FIRE CODE.
+    "alarm_request": frozenset(_STAFF_VOICES["alarm_request"]),
+    "alarm_raised": frozenset(_STAFF_VOICES["alarm_raised"]),
+    "alarm_request_answered": frozenset(_STAFF_VOICES["alarm_raised"]),
+    "fire_code": frozenset(_STAFF_VOICES["fire_code"]),
+    # "Send a test alert": the alarm that person would hear.
+    "test": _AGENCY_ALARMS | {"citizen"},
+}
+
+
+def recordings_for(data: Mapping[str, str]) -> frozenset[SoundCategory]:
+    """The recordings an alert with this ``data`` may play; none: it vibrates.
+
+    A stage plays its own and no other stage's. Of BFP's two answers to a
+    request only the yes is "Fire escalated".
+    """
+    type_ = data.get("type", "")
+    if type_ == "incident_update":
+        stage = STAGE_SOUNDS.get(data.get("event", ""))
+        return frozenset() if stage is None else frozenset({stage})
+    if type_ == "alarm_request_answered" and data.get("status") != "approved":
+        return frozenset()
+    return _RECORDINGS.get(type_, frozenset())
+
+
+def _has_recording(installed: str | None, sound: SoundCategory) -> bool:
+    """Whether the app a phone has, ``installed``, came with ``sound``."""
+    if sound in STAFF_VOICE_SOUNDS:
+        return has_staff_voices(installed)
+    if sound in ("far_en", "far_tl"):
+        return has_far_voice(installed)
+    return sound in SOUND_CHANNELS or has_new_channels(installed)
+
+
+# How long each recording plays, in seconds (assets/sounds in replit-android).
+_SECONDS: dict[SoundCategory, float] = {
+    "fire": 5.1,
+    "police": 5.1,
+    "medical": 5.1,
+    "barangay": 5.1,
+    "citizen": 5.1,
+    "verified": 1.7,
+    "on_route": 2.0,
+    "on_scene": 2.2,
+    "fire_out": 4.4,
+    "rejected": 3.6,
+    "id_verified": 2.3,
+    "id_rejected": 5.8,
+    "far_en": 3.9,
+    "far_tl": 2.6,
+    "alarm_request_en": 2.9,
+    "alarm_request_tl": 3.1,
+    "alarm_raised_en": 2.8,
+    "alarm_raised_tl": 2.6,
+    "fire_code_en": 3.2,
+    "fire_code_tl": 3.0,
+}
 
 
 # What a phone lights up and shows on its lock screen for: a new fire, and
@@ -446,19 +545,16 @@ def android_config(
     """How Android shows the push: which channel, and so which sound.
 
     ``sound`` names a recording (its channel plays it); ``silent`` only
-    vibrates; neither is an update with the phone's own tone, on ``channel``
-    when it has one of its own (``APP_UPDATES_CHANNEL``), otherwise on
-    ``UPDATES_CHANNEL`` — or, with ``recording``, the recording of that name
-    on ``channel`` (``APP_UPDATE_RECORDINGS``; Android before 8 plays the
-    file the push names). High priority either way, so it is delivered at once
-    and shown while the app is closed. ``tag`` makes a later push about the
-    same thing replace the earlier one in the shade instead of stacking under
-    it.
+    vibrates; neither is "New Update!" on an app too old for its recording,
+    with the phone's own tone on ``channel`` (``APP_UPDATES_CHANNEL``) — or,
+    with ``recording``, the recording of that name on ``channel``
+    (``APP_UPDATE_RECORDINGS``; Android before 8 plays the file the push
+    names). High priority either way, so it is delivered at once and shown
+    while the app is closed. ``tag`` makes a later push about the same thing
+    replace the earlier one in the shade instead of stacking under it.
 
     ``modern`` (v1.12.33): the phone has app v1.12.42's channels
-    (``SOUND_CHANNELS_V2``). An older app has no channel for the National
-    ID's sounds, so it hears those as before, on ``UPDATES_CHANNEL`` with its
-    own tone.
+    (``SOUND_CHANNELS_V2``).
 
     ``rhythms`` (v1.12.63): the phone has app v2.0.9's channels, where a staff
     voice also vibrates in a rhythm of its own (``RHYTHMS``). Android before 8
@@ -499,6 +595,71 @@ class PushResult:
     failure_count: int = 0
     invalid_tokens: list[str] = field(default_factory=list)
 
+    def add(self, other: PushResult) -> None:
+        """Count ``other`` in."""
+        self.success_count += other.success_count
+        self.failure_count += other.failure_count
+        self.invalid_tokens += other.invalid_tokens
+
+
+# v1.12.65 (27 Dec 2026: "the sound isn't responsive to every cycle"): a phone
+# plays one alert at a time, and the next one's sound cuts off the one still
+# playing. Acknowledged, On route and On scene can come within seconds, so all
+# but the last were lost. The next recording now leaves the server when the
+# phone has played the last one: the time each phone is free, by its token.
+_GAP_SECONDS = 1.5  # for the way to the phone, which is not always as long
+_LONGEST_WAIT = 15.0  # then it goes, whatever is playing
+_free_at: dict[str, float] = {}
+_waiting: set[asyncio.Task[None]] = set()
+
+
+def _in_turn(
+    tokens: list[str], sound: SoundCategory | None, now: float
+) -> dict[float, list[str]]:
+    """These phones by the seconds each still has to wait for ``sound``, which
+    each then counts as playing. An alert that only vibrates waits for nothing.
+    """
+    if sound is None:
+        return {0.0: tokens}
+    for token in [t for t, at in _free_at.items() if at <= now]:
+        del _free_at[token]
+    waits: dict[float, list[str]] = {}
+    for token in tokens:
+        wait = round(min(_free_at.get(token, now) - now, _LONGEST_WAIT), 1)
+        _free_at[token] = now + wait + _SECONDS[sound] + _GAP_SECONDS
+        waits.setdefault(wait, []).append(token)
+    return waits
+
+
+def _send_after(wait: float, send: Callable[[], Coroutine[Any, Any, Any]]) -> None:
+    """Run ``send`` in ``wait`` seconds, without holding up whoever asked."""
+
+    async def in_a_moment() -> None:
+        try:
+            await asyncio.sleep(wait)
+        except asyncio.CancelledError:
+            pass  # The server is stopping: now, rather than never.
+        await send()
+
+    task = asyncio.create_task(in_a_moment())
+    _waiting.add(task)
+    task.add_done_callback(_waiting.discard)
+
+
+async def send_waiting_alerts() -> None:
+    """Send the alerts still waiting for their turn at once: the server stops."""
+    await asyncio.sleep(0)  # One made just now has to be waiting to be woken.
+    tasks = list(_waiting)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def forget_turns() -> None:
+    """Every phone is free again (the tests: each starts with no alert out)."""
+    _free_at.clear()
+    _waiting.clear()
+
 
 class PushService:
     """Async wrapper over FCM send operations (no DB access)."""
@@ -524,35 +685,40 @@ class PushService:
     ) -> PushResult:
         """Send a notification to many device tokens; report invalid ones for cleanup.
 
-        ``sound`` plays that category's recording (see [android_config]);
-        ``silent`` only vibrates; ``channel`` is the channel of a push with the
-        phone's tone that has one of its own, or of ``recording``, the file it
-        plays. The data says which, for the open app.
+        ``sound`` plays that category's recording (see [android_config]), if
+        that is what this alert may play (``recordings_for`` its ``data``) and
+        the phone's app has it; otherwise, and without a ``sound``, it only
+        vibrates (v1.12.65: never another alert's recording). ``silent`` says
+        so outright. ``channel`` is the channel of a push with the phone's tone
+        that has one of its own, or of ``recording``, the file it plays. The
+        data says which, for the open app.
 
         ``versions`` (v1.12.33): each token's app version (``token_versions``).
-        A phone on app v1.12.42 or later is told on ``SOUND_CHANNELS_V2``, and
-        a push that names no sound or channel plays the citizen recording
-        there rather than the phone's tone ("No phone tone anywhere"); every
-        other phone, and every phone when ``versions`` is left out, on the
-        channels an older app has. A staff voice (v1.12.62) is the fire
-        recording on a phone without it, and vibrates in its own rhythm on app
-        v2.0.9 and later (v1.12.63).
+        A phone on app v1.12.42 or later is told on ``SOUND_CHANNELS_V2``;
+        every other phone, and every phone when ``versions`` is left out, on
+        the channels an older app has. A staff voice vibrates in its own
+        rhythm on app v2.0.9 and later (v1.12.63).
+
+        A phone still playing the alert before gets this one when that has
+        ended (``_in_turn``). This does not wait for it, and counts it as sent.
         """
         if not tokens or _fcm_app is None:
             return PushResult()
+        about = data or {}
+        if silent:
+            sound = None
+        elif sound is not None and sound not in recordings_for(about):
+            log.error("push_recording_not_its_own", type=about.get("type"), sound=sound)
+            sound = None
 
         def _heard(token: str) -> tuple[bool, bool, SoundCategory | None]:
             """Whether this phone has the new channels and the rhythms, and the
-            sound it plays."""
+            recording it plays."""
             installed = versions.get(token) if versions is not None else None
             modern = has_new_channels(installed)
-            if sound in STAFF_VOICE_SOUNDS:
-                if not has_staff_voices(installed):
-                    return modern, False, "fire"
-                return modern, has_rhythms(installed), sound
-            if modern and sound is None and not silent and channel is None:
-                return modern, False, "citizen"
-            return modern, False, sound
+            if sound is None or not _has_recording(installed, sound):
+                return modern, False, None
+            return modern, sound in RHYTHMS and has_rhythms(installed), sound
 
         groups: dict[tuple[bool, bool, SoundCategory | None], list[str]] = {}
         for token in tokens:
@@ -564,8 +730,9 @@ class PushService:
             rhythms: bool,
             group_sound: SoundCategory | None,
         ) -> messaging.MulticastMessage:
-            payload = dict(data or {})
-            if silent:
+            payload = dict(about)
+            felt = silent or (group_sound is None and channel is None)
+            if felt:
                 payload["silent"] = "true"
             elif group_sound is not None:
                 payload["sound_category"] = group_sound
@@ -575,7 +742,7 @@ class PushService:
                 data=payload,
                 android=android_config(
                     sound=group_sound,
-                    silent=silent,
+                    silent=felt,
                     tag=tag,
                     channel=channel,
                     recording=recording,
@@ -584,15 +751,31 @@ class PushService:
                 ),
             )
 
+        now = time.monotonic()
+        turns: dict[float, list[messaging.MulticastMessage]] = {}
+        for (modern, rhythms, group_sound), group in groups.items():
+            for wait, part in _in_turn(group, group_sound, now).items():
+                turns.setdefault(wait, []).append(_message(part, modern, rhythms, group_sound))
+
+        total = PushResult()
+        for wait, batch in turns.items():
+            if wait > 0:
+                _send_after(wait, partial(self._multicast, batch))
+                total.success_count += sum(len(message.tokens) for message in batch)
+            else:
+                total.add(await self._multicast(batch))
+        return total
+
+    async def _multicast(self, batch: list[messaging.MulticastMessage]) -> PushResult:
+        """Send these messages now; a failure is counted, never raised."""
+
         def _send() -> PushResult:
             total = PushResult()
-            for (modern, rhythms, group_sound), group in groups.items():
-                batch = messaging.send_each_for_multicast(
-                    _message(group, modern, rhythms, group_sound), app=_fcm_app
-                )
-                total.success_count += batch.success_count
-                total.failure_count += batch.failure_count
-                for token, resp in zip(group, batch.responses, strict=False):
+            for message in batch:
+                sent = messaging.send_each_for_multicast(message, app=_fcm_app)
+                total.success_count += sent.success_count
+                total.failure_count += sent.failure_count
+                for token, resp in zip(message.tokens, sent.responses, strict=False):
                     if not resp.success and isinstance(
                         resp.exception,
                         (messaging.UnregisteredError, messaging.SenderIdMismatchError),
@@ -604,7 +787,7 @@ class PushService:
             return await asyncio.to_thread(_send)
         except Exception:
             log.error("fcm_multicast_failed", exc_info=True)
-            return PushResult(failure_count=len(tokens))
+            return PushResult(failure_count=sum(len(message.tokens) for message in batch))
 
     async def send_to_topic(
         self,

@@ -3,9 +3,10 @@
 25 Dec 2026: "put the sounds": six recordings, "Fire Escalation Request",
 "Fire Escalated" and "Fire Code", each in English and Filipino. Answered: the
 request to BFP's coordinators; Escalated to the crews and coordinators of that
-fire and to whoever asked; Fire Code for the codes that ask for help. Until now
-all three rang with the fire alarm, and still do on an app before v2.0.6, which
-has neither the recordings nor their channels.
+fire and to whoever asked; Fire Code for the codes that ask for help. Until then
+all three rang with the fire alarm. An app before v2.0.6 has neither the
+recordings nor their channels: it vibrates (v1.12.65), since the fire alarm is
+for a new fire.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import pytest
 
 from app.integrations import fcm
 from app.integrations.fcm import (
+    SILENT_CHANNEL,
     SOUND_CHANNELS_V2,
     STAFF_VOICE_SOUNDS,
     STAFF_VOICES_SINCE,
@@ -91,14 +93,14 @@ def messages(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
 
 @pytest.mark.parametrize("sound", sorted(STAFF_VOICE_SOUNDS))
-async def test_a_phone_without_the_voice_rings_with_the_fire_alarm(
+async def test_a_phone_without_the_voice_only_vibrates(
     messages: list[Any], sound: Any
 ) -> None:
     result = await PushService().send_to_tokens(
         tokens=["old", "new", "older", "unknown", "new2"],
         title="Alarm raised: 3rd alarm",
         body="The fire is now at 3rd alarm.",
-        data={"type": "alarm_raised"},
+        data={"type": sound.rpartition("_")[0]},
         sound=sound,
         tag="alarm-1",
         versions={
@@ -111,18 +113,20 @@ async def test_a_phone_without_the_voice_rings_with_the_fire_alarm(
         },
     )
     assert result.success_count == 5
+    # The open app plays what sound_category names, and nothing for "silent".
     heard = {
-        m.android.notification.channel_id: (
-            m.tokens, m.android.notification.sound, m.data["sound_category"],
+        token: (
+            m.android.notification.channel_id,
+            m.android.notification.sound,
+            {k: v for k, v in m.data.items() if k != "type"},
         )
         for m in messages
+        for token in m.tokens
     }
-    # An open app plays what sound_category names, and one before v2.0.6 plays
-    # nothing for a name it doesn't know: it must read "fire" too.
+    voice = (SOUND_CHANNELS_V2[sound], f"sound_{sound}", {"sound_category": sound})
+    felt = (SILENT_CHANNEL, None, {"silent": "true"})
     assert heard == {
-        SOUND_CHANNELS_V2[sound]: (["new", "new2"], f"sound_{sound}", sound),
-        "alert_fire_v2": (["old"], "sound_fire", "fire"),
-        "alert_fire": (["older", "unknown"], "sound_fire", "fire"),
+        "new": voice, "new2": voice, "old": felt, "older": felt, "unknown": felt,
     }
     assert all(m.android.notification.tag == "alarm-1" for m in messages)
 
@@ -213,17 +217,18 @@ async def test_a_raise_is_said_to_its_crews_and_only_felt_by_citizens(push: _Pus
 
 
 @pytest.mark.parametrize(
-    ("status", "sound"), [("approved", "alarm_raised_tl"), ("rejected", "fire")]
+    ("status", "heard"),
+    [("approved", ("alarm_raised_tl", False)), ("rejected", (None, True))],
 )
-async def test_whoever_asked_hears_it_raised_and_a_no_as_before(
-    push: _Push, status: str, sound: str
+async def test_whoever_asked_hears_it_raised_and_only_feels_a_no(
+    push: _Push, status: str, heard: tuple[str | None, bool]
 ) -> None:
     request = SimpleNamespace(
         id=uuid4(), status=status, area_id=AREA, area_designation="Near F. Victor Street",
         requested_alarm_level="second_alarm", requested_by=TAGALOG, review_notes=None,
     )
     await incident_notify.notify_alarm_request_answered(_Db(), request)  # type: ignore[arg-type]
-    assert push.heard() == {str(TAGALOG): (sound, False)}
+    assert push.heard() == {str(TAGALOG): heard}
 
 
 @pytest.mark.parametrize("code", ["FC-6", "FC-7", "FC-8"])

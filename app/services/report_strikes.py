@@ -680,6 +680,11 @@ def when(moment: datetime | None, language: Language) -> str:
 async def tell(db: Database, strike: Strike, event: Event) -> None:
     """Push and inbox the resident about their strike, in their language.
 
+    It vibrates and no more (v1.12.65): a strike is no stage of a fire. It
+    played "Rejected" for every step, good news included, and a second time
+    right after the rejection it came with. It is still said at once, since an
+    appeal has to be made within APPEAL_WINDOW.
+
     Best-effort, after the change is committed: a failed push never undoes it.
     """
     if strike.user_id is None:
@@ -705,8 +710,8 @@ async def tell(db: Database, strike: Strike, event: Event) -> None:
             can_report=standing.can_report,
         )
         data = {"strike_id": str(strike.id), "event": event}
-        # The in-app alert plays what the push does (lib/alerts/inbox_watcher.dart
-        # reads sound_category before the type).
+        # The sound is for an iPhone on app v2.0.11 or older, which sounds every
+        # row: without one it plays the nearby alert.
         await record_inbox(
             db,
             [strike.user_id],
@@ -727,7 +732,7 @@ async def tell(db: Database, strike: Strike, event: Event) -> None:
             title=title,
             body=body,
             data={"type": "report_strike", **data},
-            sound="rejected",
+            silent=True,
             tag=f"strike-{strike.id}",
             versions=token_versions(tokens),
         )

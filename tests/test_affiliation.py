@@ -668,7 +668,7 @@ class _Capture:
 
 
 async def test_no_alert_picks_a_frozen_organization_s_people() -> None:
-    area, person, org = uuid4(), uuid4(), uuid4()
+    area, person = uuid4(), uuid4()
 
     async def asked(call: Any) -> str:
         db = _Capture()
@@ -677,11 +677,6 @@ async def test_no_alert_picks_a_frozen_organization_s_people() -> None:
 
     picked = [
         await asked(lambda db: incident_notify.notify_staff_new_incident(db, area)),
-        await asked(
-            lambda db: incident_notify.notify_route_recipients(
-                db, area, [("fire_volunteer", org)]
-            )
-        ),
         await asked(
             lambda db: incident_notify.notify_bfp_alarm_request(
                 db, area, "second_alarm", person

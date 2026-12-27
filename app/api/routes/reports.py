@@ -293,7 +293,7 @@ async def submit_report(
     # dashboard, not another alarm.
     if area["report_count"] == 1:
         try:
-            await notify_staff_new_incident(db, area_id)
+            await notify_staff_new_incident(db, area_id, reported_by=user.id)
         except Exception:
             log.error("staff_new_incident_notify_failed", area_id=str(area_id), exc_info=True)
     await publish_area_change(db, area_id)

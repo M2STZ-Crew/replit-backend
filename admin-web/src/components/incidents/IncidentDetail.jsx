@@ -119,6 +119,13 @@ function Facts({ rows }) {
   );
 }
 
+/* The last thing that happened to it, for the line under its title. */
+function lastStage(d) {
+  if (d.resolved_at) return t('Fire out {time}', { time: clock(d.resolved_at) });
+  if (d.arrived_at) return t('Arrived {clock}', { clock: clock(d.arrived_at) });
+  return t('First report {clock}', { clock: clock(d.reported_at) });
+}
+
 function involved(d) {
   const names = (d.acceptances ?? []).map((a) => a.organization_name || (a.agency ? AGENCY_LABEL[a.agency] ?? a.agency : t('Admin')));
   return names.length ? [...new Set(names)].join(' · ') : t('None yet');
@@ -403,7 +410,7 @@ export default function IncidentDetail({
   ];
   const timeline = timelineOf(d, evidence, rollCall);
   const sub = [
-    d.arrived_at ? t('Arrived {clock}', { clock: clock(d.arrived_at) }) : t('First report {clock}', { clock: clock(d.reported_at) }),
+    lastStage(d),
     fireTypeText(d),
     d.report_count === 1 ? t('{count} report', { count: d.report_count }) : t('{count} reports', { count: d.report_count }),
   ].filter(Boolean).join(' · ');

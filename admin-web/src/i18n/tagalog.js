@@ -1235,6 +1235,7 @@ export const TAGALOG = {
   'Alarm raised': 'Itinaas ang alarma',
   'Alarm raised: {level}': 'Itinaas ang alarma: {level}',
   '{level}: {fire}': '{level}: {fire}',
+  '{how}: {fire}': '{how}: {fire}',
   'Declared under control': 'Idineklarang under control',
 
   // Admins manage Responders (v1.12.49).

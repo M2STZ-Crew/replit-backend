@@ -8,9 +8,8 @@
   version, and on the channels it has until then.
 - "custom national id verified sound (id verified and rejected)": the National
   ID review's result plays ID VERIFIED or ID NOT VERIFIED.
-- "No phone tone anywhere": a dispatch, an incident routed to a team, BFP's
-  answer and the test alert play the person's own sound, and on app v1.12.42 a
-  push that names none plays the citizen one.
+- "No phone tone anywhere": the test alert plays the person's own sound, and a
+  push that names none vibrates (v1.12.65; it played the citizen one).
 - "Nearby fire: NEARBY INCIDENT": tests/test_push_alerts.py.
 - Barangay 76's fire and medic teams belong to Barangay 76: the tracker shows a
   responder's own agency, not the organisation's.
@@ -42,7 +41,7 @@ from app.integrations.fcm import (
 )
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
-from app.services import incident_notify, national_id
+from app.services import national_id
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -139,24 +138,28 @@ async def test_a_push_goes_to_each_phone_on_the_channels_it_has(sent: _Sent) -> 
         tokens=["new", "old", "unknown"],
         title="Medical",
         body="An incident asked for a medical team.",
+        data={"type": "incident_new"},
         sound="medical",
         versions={"new": "1.12.42", "old": "1.12.41", "unknown": None},
     )
     assert result.success_count == 3
+    data = {"type": "incident_new", "sound_category": "medical"}
     assert sent.by_channel() == {
-        "alert_medical_v2": (["new"], {"sound_category": "medical"}),
-        "alert_medical": (["old", "unknown"], {"sound_category": "medical"}),
+        "alert_medical_v2": (["new"], data),
+        "alert_medical": (["old", "unknown"], data),
     }
 
 
 async def test_a_push_without_versions_goes_as_to_older_apps(sent: _Sent) -> None:
-    await PushService().send_to_tokens(tokens=["a", "b"], title="t", body="b", sound="fire")
+    await PushService().send_to_tokens(
+        tokens=["a", "b"], title="t", body="b", data={"type": "incident_new"}, sound="fire"
+    )
     assert list(sent.by_channel()) == ["alert_fire"]
 
 
-async def test_no_phone_tone_on_a_new_phone(sent: _Sent) -> None:
-    # A push that names no sound: the citizen recording on 1.12.42, the
-    # general channel (the phone's tone) on an older app, as before.
+async def test_no_phone_tone_on_any_phone(sent: _Sent) -> None:
+    # A push that names no sound has none: it vibrates (v1.12.65). It played
+    # "Nearby incident" on 1.12.42, and the phone's tone on an older app.
     await PushService().send_to_tokens(
         tokens=["new", "old"],
         title="t",
@@ -164,10 +167,9 @@ async def test_no_phone_tone_on_a_new_phone(sent: _Sent) -> None:
         data={"type": "something"},
         versions={"new": "1.12.42", "old": "1.12.40"},
     )
-    assert sent.by_channel() == {
-        "citizen_nearby_v1": (["new"], {"type": "something", "sound_category": "citizen"}),
-        UPDATES_CHANNEL: (["old"], {"type": "something"}),
-    }
+    felt = {"type": "something", "silent": "true"}
+    assert [(m.tokens, m.data) for m in sent.messages] == [(["new"], felt), (["old"], felt)]
+    assert set(sent.by_channel()) == {"silent_ping"}
 
 
 async def test_a_silent_reminder_stays_silent_and_an_update_keeps_its_channel(
@@ -277,27 +279,6 @@ async def test_the_national_id_result_plays_its_own_recording(
 # --------------------------------------------------------------------------- #
 # Staff hear their own sound, never the phone's tone
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize(("agency", "sound"), [("medical", "medical"), ("fire_volunteer", "fire")])
-async def test_a_dispatched_responder_hears_their_agencys_recording(
-    monkeypatch: pytest.MonkeyPatch, agency: str, sound: str
-) -> None:
-    push = _Push()
-
-    async def no_inbox(*_: Any, **__: Any) -> int:
-        return 1
-
-    monkeypatch.setattr(incident_notify, "PushService", lambda: push)
-    monkeypatch.setattr(incident_notify, "record_inbox", no_inbox)
-    devices = await incident_notify.notify_responder_dispatched(
-        _OneUserDb(agency),  # type: ignore[arg-type]
-        uuid4(),
-        uuid4(),
-    )
-    assert devices == 1
-    assert push.sent[0]["sound"] == sound
-    assert push.sent[0]["versions"] == {"tok": "1.12.42"}
-
-
 class _DeviceDb:
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         if "from public.device_tokens" in query:

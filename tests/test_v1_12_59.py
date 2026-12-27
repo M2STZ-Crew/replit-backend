@@ -116,7 +116,7 @@ def test_every_status_reaches_a_citizen_as_one_every_app_knows() -> None:
 # --------------------------------------------------------------------------- #
 # The neighbours' question is for neighbours
 # --------------------------------------------------------------------------- #
-async def test_the_teams_at_a_fire_are_not_asked_about_it(
+async def test_staff_are_not_asked_about_a_fire(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def not_held(*args: Any, **kwargs: Any) -> bool:
@@ -133,20 +133,11 @@ async def test_the_teams_at_a_fire_are_not_asked_about_it(
     await neighborhood.notify_area_neighbors(
         _Asked(), object(), AREA, 14.5411, 121.0012  # type: ignore[arg-type]
     )
+    # Not only the teams at the fire (v1.12.59): no staff at all (v1.12.65).
+    # Theirs is their agency's "New incident".
     query, args = asked[0]
-    assert f"and not {neighborhood._at_work_on_it_sql('$1', 'u')}" in query
+    assert "u.role::text = 'general_user'" in query
     assert args[0] == AREA
-
-
-def test_who_counts_as_at_work_on_a_fire() -> None:
-    rule = re.sub(r"\s+", " ", neighborhood._at_work_on_it_sql("$1", "u")).strip()
-    # Whoever was sent or went, unless they were taken off it again.
-    assert "d.area_id = $1 and d.responder_id = u.id and d.status <> 'withdrawn'" in rule
-    # The staff of a team that has a unit there, or that acknowledged it. Never
-    # a citizen, whatever organisation their account may carry.
-    staff = rule.split("or (u.role::text <> 'general_user' and exists (")[1]
-    assert "d.organization_id = u.primary_org_id and d.status <> 'withdrawn'" in staff
-    assert "x.area_id = $1 and x.organization_id = u.primary_org_id" in staff
 
 
 # --------------------------------------------------------------------------- #

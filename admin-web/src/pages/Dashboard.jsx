@@ -4,6 +4,7 @@ import {
 
 import { useAuth } from '../auth.jsx';
 import AlarmBanner from '../components/AlarmBanner.jsx';
+import EndedToast from '../components/EndedToast.jsx';
 import ConsoleShell from '../components/ConsoleShell.jsx';
 import { MOVED, NAV, SETTINGS, destinationKeys } from '../components/shell/nav.js';
 import { StatePanel } from '../components/ui/index.js';
@@ -275,6 +276,7 @@ function Console() {
           />
         </Suspense>
       </div>
+      <EndedToast onOpen={openIncident} />
     </ConsoleShell>
   );
 }

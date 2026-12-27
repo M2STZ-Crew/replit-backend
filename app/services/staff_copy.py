@@ -3,8 +3,8 @@
 Staff read RepLiT in English or in Tagalog at CEFR B1 like residents do
 (users.language, set by the app and the Admin console with
 PUT /auth/me/language), and their pushes and inbox rows follow it: a new
-fire, the reminders until a coordinator acknowledges it, a dispatch, an
-incident routed to the team, an alarm request and BFP's answer to it.
+fire, the reminders until a coordinator acknowledges it, an alarm request and
+BFP's answer to it.
 
 Alarm levels keep BFP's own words ("2nd alarm") in both languages, the way
 they are said on the radio. A fire is called by its street (v1.12.42,
@@ -89,40 +89,6 @@ def reminder(language: Language, designation: str | None) -> tuple[str, str]:
     if language == "tl":
         return title, "Hinihintay ka pa. Buksan ito para i-acknowledge."
     return title, "Still waiting for you. Open it to acknowledge."
-
-
-def dispatched(
-    language: Language,
-    designation: str | None,
-    crew_role: str | None = None,
-    vehicle_name: str | None = None,
-) -> tuple[str, str]:
-    """A responder's dispatch: where, and as what, on which vehicle."""
-    parts: list[str] = []
-    if crew_role:
-        parts.append(crew_role)
-    if language == "tl":
-        if vehicle_name:
-            parts.append(f"sakay ng {vehicle_name}")
-        suffix = f" — {' '.join(parts)}" if parts else ""
-        return "Na-dispatch ka", f"Tumugon sa {fire_at(designation, language)}{suffix}."
-    if vehicle_name:
-        parts.append(f"on {vehicle_name}")
-    suffix = f" — {' '.join(parts)}" if parts else ""
-    return "You've been dispatched", f"Respond to {fire_at(designation, language)}{suffix}."
-
-
-def routed(language: Language, designation: str | None) -> tuple[str, str]:
-    """An incident Admin routed to a team, to its captains."""
-    if language == "tl":
-        return (
-            "May insidenteng ipinasa sa team mo",
-            f"Buksan ito para tumugon sa {fire_at(designation, language)}.",
-        )
-    return (
-        "Incident routed to your team",
-        f"Open it to respond to {fire_at(designation, language)}.",
-    )
 
 
 def alarm_requested(

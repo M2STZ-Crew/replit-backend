@@ -73,26 +73,28 @@ NEIGHBOUR_ALERT: dict[Language, tuple[str, str]] = {
     ),
 }
 
-# News on a report the resident filed (app/services/incident_notify.py).
+
+def nearby_fire_out(language: Language, designation: str | None) -> tuple[str, str]:
+    """Whoever got the 100 m alert, once that fire is out (v1.12.65)."""
+    title, _ = REPORTER_MESSAGES["incident_resolved"][language]
+    place = where(designation, language)
+    if language == "tl":
+        return title, f"Naapula na ang sunog {place or 'na malapit sa iyo'}."
+    return title, f"The fire {place or 'near you'} is out."
+
+
+# The stages of a report, for whoever filed it (app/services/incident_notify.py):
+# these and no others. Each title says what its recording says (v1.12.65):
+# "Report verified" was heard as "Report acknowledged".
 REPORTER_MESSAGES: dict[str, dict[Language, tuple[str, str]]] = {
     "incident_verified": {
         "en": (
-            "Report verified",
+            "Report acknowledged",
             "Responders are being assigned.",
         ),
         "tl": (
-            "Na-verify ang report mo",
+            "Na-acknowledge ang report mo",
             "May mga responder nang ipinapadala.",
-        ),
-    },
-    "responder_dispatched": {
-        "en": (
-            "Responders dispatched",
-            "A team was sent to the fire you reported.",
-        ),
-        "tl": (
-            "May responder nang ipinadala",
-            "May team nang ipinadala sa sunog na ini-report mo.",
         ),
     },
     "incident_en_route": {
@@ -117,22 +119,22 @@ REPORTER_MESSAGES: dict[str, dict[Language, tuple[str, str]]] = {
     },
     "incident_resolved": {
         "en": (
-            "Incident resolved",
+            "Fire out",
             "The fire you reported is out.",
         ),
         "tl": (
-            "Tapos na ang insidente",
-            "Patay na ang sunog na ini-report mo.",
+            "Patay na ang sunog",
+            "Naapula na ang sunog na ini-report mo.",
         ),
     },
     "incident_rejected": {
         "en": (
-            "Report closed",
+            "Report rejected",
             "Your report was reviewed and closed.",
         ),
         "tl": (
-            "Sarado na ang report",
-            "Nasuri at isinara na ang report mo.",
+            "Tinanggihan ang report mo",
+            "Nasuri at isinara na ito.",
         ),
     },
     # v1.12.56: a unit at the scene found no fire (Figma RES-16: "Residents
@@ -284,10 +286,10 @@ def strike_message(
 
 
 def verified_by(language: Language, team: str) -> str:
-    """The verified body naming the team that verified it — never the person."""
+    """The acknowledged body naming the team that did — never the person."""
     if language == "tl":
-        return f"Na-verify ito ng {team}. May mga responder nang ipinapadala."
-    return f"{team} verified it. Responders are being assigned."
+        return f"Na-acknowledge ito ng {team}. May mga responder nang ipinapadala."
+    return f"{team} acknowledged it. Responders are being assigned."
 
 
 # The National ID review's answer (app/services/national_id.py).

@@ -7,6 +7,53 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.65 — 27 December 2026 — Every stage of a fire is heard in its own voice, and the console follows it to the end
+
+Server and Admin console. No migration. Goes with app v2.0.12; older apps keep
+working. From 27 December 2026: "it needs to reload every after fire cycle (in the
+phone it is fire out, while in console it is not)", "the sound isn't responsive to
+every cycle" and "make the notification strictly on the lifecycle only (please hear
+the voices to match their sound specifically on that function only".
+
+**Alerts**
+
+- **A recording plays for what it says, and for nothing else**
+  (`fcm.recordings_for`, the folder NOTIFICATION SOUNDS as a table). An alert
+  without a recording of its own only vibrates.
+  - A second unit on its way played "Nearby incident" to whoever had reported the
+    fire, as "Responders dispatched". That is no stage of a report: the tracker
+    shows it, and no phone goes off.
+  - A call for help on scene, a request for water, equipment or backup and BFP's no
+    rang as a new fire. A strike played "Rejected", good news included.
+  - A phone whose app is too old for a recording vibrates; it played another one.
+- **"Nearby incident" is for citizens.** Coordinators and responders within 100 m of
+  a new fire heard it together with their own agency's alarm.
+- **Each is heard to its end.** Acknowledged, On route and On scene can come within
+  seconds, and each one's sound cut off the one before. The next leaves the server
+  when the phone has played the last, after 15 seconds at the latest.
+- **Whoever was alerted to a fire near them hears that it is out** ("Yes, tell them").
+  "Nearby incident" was the last they heard of it. Only the citizens who got that alert,
+  and in its place on their phone; not those who chose Ignore or Not in the area, nor
+  whoever reported the fire, who hears it already.
+- **Titles say what the voice says**: Report acknowledged (was Report verified), Fire
+  out (Incident resolved) and Report rejected (Report closed).
+- Nobody is alerted to what they did themself: whoever reports a fire and also
+  answers it hears neither.
+- The answer to a map change is only in Notifications.
+- Two alerts that nothing had sent for months are gone (`responder_dispatch`,
+  `incident_routed`).
+
+**Admin console**
+
+- **Fire out, closed, declined and rejected show within a second**, on the incident's
+  page and in the lists. A fire leaves the live feed when it ends, and the page went by
+  the feed, so it said On scene until it was reloaded. It now follows the incident
+  itself, and reads it again every 30 seconds in case the connection dropped.
+- A note says so on every page: "Fire out: Near Boni Avenue", with Open.
+- The alarm for a new fire stops for a team once that team has acknowledged it, also
+  when a phone did it.
+- Statistics and the Reports page read again when a fire changes.
+
 ## v1.12.64 — 26 December 2026 — Risk zones wait until they are turned on
 
 Admin console only. No migration, and nothing else changes on the server. Goes

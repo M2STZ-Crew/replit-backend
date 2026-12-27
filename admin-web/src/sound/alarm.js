@@ -12,12 +12,13 @@ import { alarmLabel } from '../lib/status.js';
 /// desk, or on another tab. So a new incident keeps ringing, and keeps its
 /// banner on every screen, until an admin acknowledges it here — by pressing
 /// Acknowledge, by opening the incident, or by clicking its desktop alert. It
-/// stops by itself only when the incident leaves the live feed (closed,
-/// rejected or merged), because then there is nothing left to be aware of.
+/// stops by itself when the incident leaves the live feed (closed, rejected or
+/// merged), and since v1.12.65 once the organization has acknowledged it
+/// anywhere: it says "new incident", and to them it no longer is one.
 ///
-/// Acknowledgements are kept in this browser, so a reload does not silence an
-/// alarm nobody answered, and does not re-ring one that was. Each admin answers
-/// their own alarm: acknowledging on one machine does not silence another.
+/// What was opened or silenced is kept in this browser, so a reload does not
+/// silence an alarm nobody answered, and does not re-ring one that was. That
+/// is each admin's own: silencing one machine does not silence another.
 
 /// After sign-in or a reload, incidents reported this recently that this
 /// browser never acknowledged ring again. Older ones do not, or a first sign-in
@@ -113,7 +114,7 @@ export function recordAcknowledged(ids) {
 // ── how an incident reads in an alert ───────────────────────────────────────
 const STATUS_LABEL = {
   get reported() { return t('To acknowledge'); },
-  get verified() { return t('Accepted'); },
+  get verified() { return t('Acknowledged'); },
   get en_route() { return t('Responders on route'); },
   get arrived() { return t('Responders on scene'); },
   get fire_out() { return t('Fire out'); },

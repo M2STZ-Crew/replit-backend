@@ -1606,6 +1606,13 @@ button.rpl-availability:focus-visible { outline: 2px solid var(--focus); outline
   .rpl-item:not(.is-off):hover { box-shadow: inset 0 0 0 100px var(--hover); }
 }
 
+/* How an incident ended, with a way to it (components/EndedToast.jsx): over a
+   map, above what floats on it and beside its zoom buttons. */
+.rpl-toast--ended { z-index: 1002; }
+.db-scroll-flush ~ .rpl-toast--ended { right: 88px; }
+@media (max-width: 899px) { .db-scroll-flush ~ .rpl-toast--ended { right: 76px; } }
+.rpl-toast--ended .rpl-text-button { flex: none; margin-block: -12px; }
+
 /* A toast that tells rather than confirms (Toast · Info). */
 .rpl-toast.is-info { border-color: var(--info); background: color-mix(in srgb, var(--info) 14%, var(--bg)); }
 .rpl-toast.is-info .rpl-alert-mark { color: var(--info); }

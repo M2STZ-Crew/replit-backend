@@ -10,10 +10,11 @@ import OverlapReview from '../components/incidents/OverlapReview.jsx';
 import AlarmEscalationDialog from '../components/requests/AlarmEscalationDialog.jsx';
 import { EmptyState, PageHeader, Pager, Select, StatePanel, Tabs, usePager } from '../components/ui/index.js';
 import { useLiveFeed, useSurfaceVisit } from '../live/LiveFeed.jsx';
-import { useIncidentChannel, useLiveEvents } from '../live/socket.js';
+import { useIncidentNews, useLiveEvents } from '../live/socket.js';
 import { acknowledgedByUs, actsOn, splitsIncidents, yourOrg } from '../lib/access.js';
 import { degrees, fireAt, knownAddress, fireName } from '../lib/place.js';
 import { requestItems } from '../lib/requests.js';
+import { OFF_FEED } from '../lib/status.js';
 import { t as tr } from '../i18n/i18n.jsx';
 import SearchBox from '../components/ui/SearchBox.jsx';
 import BackButton from '../components/ui/BackButton.jsx';
@@ -30,7 +31,13 @@ import Mark from '../components/ui/Mark.jsx';
  * An Admin that acts on some Areas only gets "Routed to you" — the Areas that
  * asked for its agency — and the "Your org" column (lib/access.js). Every
  * other Area it can open and follow, view only (A25). An Admin never rejects
- * an Area (PRD v13 §4.5.2: Reject is the Coordinator's, before anyone goes). */
+ * an Area (PRD v13 §4.5.2: Reject is the Coordinator's, before anyone goes).
+ *
+ * v1.12.65 (27 Dec 2026: "it needs to reload every after fire cycle (in the
+ * phone it is fire out, while in console it is not)"): a fire that is out
+ * leaves the live feed, and the open incident was only read again while it was
+ * in it. It now follows the incident's own news to its end, and Report due
+ * and Closed are read again as incidents move. */
 
 
 const STATUSES = [
@@ -50,6 +57,12 @@ const CONFIDENCE = [
 // A water, equipment or backup request on the open incident, answered or not.
 const EVERY_REQUEST = ['sent', 'acknowledged', 'accepted', 'declined', 'done', 'cancelled'];
 const REREAD_MS = 30_000;
+// Nothing moves an incident any more.
+const ENDED = ['closed', 'rejected', 'declined', 'merged'];
+const OTHER_LISTS = ['post_incident_report', 'closed'];
+
+// What of an incident's row says that its page is to be read again.
+const stamp = (inc) => JSON.stringify([inc.updated_at, inc.status, inc.accepted_agencies]);
 
 // Report due is another list's, read when it is picked: nothing to test here.
 function hasStatus(access, inc, key) {
@@ -118,17 +131,25 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
   useEffect(() => { loadOverlaps(); }, [feedSig, loadOverlaps]);
 
   const needs = tab === 'closed' ? 'closed' : status === 'post_incident_report' ? 'post_incident_report' : null;
-  const loadList = useCallback(async (key) => {
+  const loadList = useCallback(async (key, { quiet = false } = {}) => {
     if (!key) return;
-    setFetchError(null);
+    if (!quiet) setFetchError(null);
     try {
       const rows = await api.incidents({ activeOnly: false, status: key, limit: 200 });
       setFetched((f) => ({ ...f, [key]: Array.isArray(rows) ? rows : [] }));
+      setFetchError(null);
     } catch (e) {
-      setFetchError(e.message || tr('The incidents could not be loaded.'));
+      // A list that was read stays when only a later check of it fails.
+      if (!quiet) setFetchError(e.message || tr('The incidents could not be loaded.'));
     }
   }, []);
   useEffect(() => { loadList(needs); }, [needs, loadList]);
+  // The lists read so far, again as incidents move.
+  const rereadLists = useRef(null);
+  rereadLists.current = () => OTHER_LISTS
+    .filter((key) => key === needs || fetched[key])
+    .forEach((key) => loadList(key, { quiet: true }));
+  useLiveEvents(() => rereadLists.current(), 'area');
 
   const source = needs ? fetched[needs] : live;
   const routedCount = useMemo(() => live.filter((inc) => actsOn(access, inc)).length, [live, access]);
@@ -165,6 +186,8 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
 
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
+  const shownRef = useRef(null);
+  shownRef.current = detail?.id === selectedId ? detail : null;
   // What moves while the incident itself stays as it is: the requests for help
   // on it, and what the residents around it answered (A26).
   const loadAside = useCallback(async (id) => {
@@ -183,20 +206,17 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
     }));
     setRollCall((was) => answers ?? was);
   }, []);
-  useIncidentChannel(selectedId);
   useLiveEvents(
     () => { if (selectedRef.current) loadAside(selectedRef.current); },
     'roll_call', 'field_request', 'alarm_request',
   );
-  useEffect(() => {
-    if (!selectedId) return undefined;
-    const timer = setInterval(() => { if (!document.hidden) loadAside(selectedId); }, REREAD_MS);
-    return () => clearInterval(timer);
-  }, [selectedId, loadAside]);
 
-  const loadDetail = useCallback(async (id) => {
+  const reading = useRef(0);
+  const loadDetail = useCallback(async (id, { quiet = false } = {}) => {
+    reading.current += 1;
+    const mine = reading.current;
     if (!id) { setDetail(null); setDetailState('idle'); return; }
-    setDetailState((s) => (s === 'ready' ? 'ready' : 'loading'));
+    if (!quiet) setDetailState((s) => (s === 'ready' ? 'ready' : 'loading'));
     try {
       // Who reported is for the organisations the Area asked for (A25): an
       // Area routed elsewhere is opened without it.
@@ -208,16 +228,21 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
         api.incidentDispatches(id).catch(() => []),
         loadAside(id),
       ]);
+      // One per responding team. An API from before that returns a single one.
+      const filed = d?.has_post_incident_report
+        ? await api.postIncidentReports(id)
+            .catch(() => api.postIncidentReport(id).then((one) => [one]).catch(() => []))
+        : [];
+      // Another read started since: that one has the later news.
+      if (reading.current !== mine) return;
       setDetail(d);
       setEvidence(Array.isArray(r) ? [...r].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)) : []);
       setDispatches(Array.isArray(x) ? x : []);
-      // One per responding team. An API from before that returns a single one.
-      setReports(d?.has_post_incident_report
-        ? await api.postIncidentReports(id)
-            .catch(() => api.postIncidentReport(id).then((one) => [one]).catch(() => []))
-        : []);
+      setReports(filed);
       setDetailState('ready');
     } catch (e) {
+      // What was read stays when only a later check of it fails.
+      if (reading.current !== mine || (quiet && shownRef.current)) return;
       setDetailState('error');
       setError(e.message || tr('This incident could not be loaded.'));
     }
@@ -231,15 +256,40 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
     loadDetail(selectedId);
   }, [selectedId, loadDetail]);
 
-  // The feed polls; when the open incident's summary changes (a new report, a
-  // status move, another Accept) read its detail again.
-  const liveSig = useMemo(() => {
-    const s = live.find((i) => i.id === selectedId);
-    return s ? JSON.stringify([s.updated_at, s.status, s.accepted_agencies]) : '';
+  // Each stage of the open incident, as it happens and to the very end.
+  useIncidentNews(selectedId, () => loadDetail(selectedRef.current, { quiet: true }));
+
+  // Should the live connection be down, the feed's own polls say it: the row
+  // changed, or it left the feed while the page still has it under way. A
+  // moment later, for the news that is usually being read already.
+  const row = useMemo(() => {
+    const inc = live.find((i) => i.id === selectedId);
+    return inc ? stamp(inc) : '';
   }, [live, selectedId]);
   useEffect(() => {
-    if (liveSig) loadDetail(selectedId);
-  }, [liveSig]); // selectedId is folded into liveSig
+    if (!selectedId || !loaded) return undefined;
+    const timer = setTimeout(() => {
+      const shown = shownRef.current;
+      if (!shown) return;
+      const moved = row ? row !== stamp(shown) : !OFF_FEED.includes(shown.status);
+      if (moved) loadDetail(selectedId, { quiet: true });
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [row, loaded, selectedId, loadDetail]);
+
+  // Off the feed no poll says when the reports are in and the CIAR is
+  // attached: read all of it, where a live one only needs what is beside it.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      const id = selectedRef.current;
+      const status = shownRef.current?.status;
+      if (!id) rereadLists.current();
+      else if (OFF_FEED.includes(status) && !ENDED.includes(status)) loadDetail(id, { quiet: true });
+      else loadAside(id);
+    }, REREAD_MS);
+    return () => clearInterval(timer);
+  }, [loadAside, loadDetail]);
 
   function open(inc) {
     setNotice(null);

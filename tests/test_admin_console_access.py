@@ -302,7 +302,7 @@ class _IncidentDb:
 def finished(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
 
-    async def _finish(_db: Any, _id: UUID, event_type: str) -> str:
+    async def _finish(_db: Any, _id: UUID, event_type: str, **_: Any) -> str:
         seen.append(event_type)
         return event_type
 

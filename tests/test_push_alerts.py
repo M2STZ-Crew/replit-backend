@@ -1,12 +1,12 @@
 """Pushes that reach people outside the app, and ring for a fire (hermetic, v1.12.6).
 
 What these pin:
-- each sound has its own channel and recording; a silent push only vibrates;
-  anything without a sound is an update with the phone's tone (v1.12.9);
+- each sound has its own channel and recording; a push without one only
+  vibrates (v1.12.65; it had the phone's tone);
 - staff hear about a new fire: every active responder and coordinator whose
   agency can see it, each with their own agency's sound — the first report
   only, not each one that joins it — and coordinators start a reminder cycle;
-- a neighbour's first alert plays the fire sound, the reminders the citizen one;
+- a neighbour's alerts play "Nearby incident";
 - when FCM will not start, the server says why in words that never quote the
   credentials.
 
@@ -94,7 +94,8 @@ def test_a_silent_ping_only_vibrates() -> None:
     assert note.default_vibrate_timings is True
 
 
-def test_anything_else_is_an_update_with_the_phones_tone() -> None:
+def test_the_phones_tone_is_left_to_an_app_too_old_for_the_update_recording() -> None:
+    # app/workers/app_updates.py; no other push comes without a sound or silent.
     config = android_config()
     note = config.notification
     assert note is not None
@@ -131,12 +132,13 @@ async def test_the_data_says_which_sound_for_the_open_app(
     monkeypatch.setattr(fcm, "_fcm_app", object())
     monkeypatch.setattr(fcm.messaging, "send_each_for_multicast", send)
     service = fcm.PushService()
-    await service.send_to_tokens(tokens=["t"], title="x", body="y", data={"a": "1"}, sound="police")
+    new = {"type": "incident_new", "a": "1"}
+    await service.send_to_tokens(tokens=["t"], title="x", body="y", data=new, sound="police")
     await service.send_to_tokens(tokens=["t"], title="x", body="y", silent=True)
     await service.send_to_tokens(tokens=["t"], title="x", body="y")
-    assert sent[0].data == {"a": "1", "sound_category": "police"}
+    assert sent[0].data == {**new, "sound_category": "police"}
     assert sent[1].data == {"silent": "true"}
-    assert sent[2].data == {}
+    assert sent[2].data == {"silent": "true"}, "no sound named: it vibrates"
 
 
 # --------------------------------------------------------------------------- #
@@ -287,7 +289,7 @@ def test_only_the_report_that_makes_the_incident_alerts_staff(
     _wire(db_class(None), _Storage(), monkeypatch)
     called: list[UUID] = []
 
-    async def record(db: Any, area_id: UUID) -> int:
+    async def record(db: Any, area_id: UUID, *, reported_by: UUID) -> int:
         called.append(area_id)
         return 1
 
@@ -301,7 +303,7 @@ def test_a_failed_staff_alert_does_not_fail_the_report(
 ) -> None:
     _wire(_SubmitDb(None), _Storage(), monkeypatch)
 
-    async def broken(*_: Any) -> int:
+    async def broken(*_: Any, **__: Any) -> int:
         raise RuntimeError("FCM down")
 
     monkeypatch.setattr(reports, "notify_staff_new_incident", broken)
@@ -309,15 +311,15 @@ def test_a_failed_staff_alert_does_not_fail_the_report(
 
 
 # --------------------------------------------------------------------------- #
-# Neighbours: the alarm once, then reminders
+# Neighbours: "Nearby incident", then the same as a reminder
 # --------------------------------------------------------------------------- #
 class _NeighbourDb:
-    def __init__(self, users: list[tuple[UUID, bool]]) -> None:
+    def __init__(self, users: list[UUID]) -> None:
         self.users = users
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
-        if "alerted_before" in query:
-            return [{"user_id": u, "alerted_before": seen} for u, seen in self.users]
+        if "from public.users u" in query:
+            return [{"user_id": u} for u in self.users]
         if "device_tokens" in query:
             return [{"fcm_token": f"tok-{u}"} for u in args[0]]
         return []
@@ -333,11 +335,11 @@ async def test_a_neighbours_alerts_play_the_nearby_incident_recording(
         return None
 
     monkeypatch.setattr(neighborhood, "record_inbox", no_inbox)
-    new, seen = uuid4(), uuid4()
+    one, two = uuid4(), uuid4()
     push = _Push()
 
     alerted = await neighborhood.notify_area_neighbors(
-        _NeighbourDb([(new, False), (seen, True)]),  # type: ignore[arg-type]
+        _NeighbourDb([one, two]),  # type: ignore[arg-type]
         push,  # type: ignore[arg-type]
         AREA,
         14.5,
@@ -348,9 +350,10 @@ async def test_a_neighbours_alerts_play_the_nearby_incident_recording(
     # v1.12.33 ("Nearby fire: NEARBY INCIDENT"): the first alert plays the
     # citizen recording, "01 NEARBY INCIDENT", as the reminders do; it played
     # the staff fire alarm.
-    assert sorted((s["sound"], tuple(s["tokens"])) for s in push.sent) == sorted(
-        [("citizen", (f"tok-{new}",)), ("citizen", (f"tok-{seen}",))]
-    )
+    assert {t: s["sound"] for s in push.sent for t in s["tokens"]} == {
+        f"tok-{one}": "citizen",
+        f"tok-{two}": "citizen",
+    }
     assert {s["tag"] for s in push.sent} == {f"nearby-{AREA}"}, "reminders replace"
     assert {s["data"]["type"] for s in push.sent} == {"neighborhood_alert"}
 

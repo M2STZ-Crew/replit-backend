@@ -1,9 +1,9 @@
 """Staff alerts in the language each staff member reads RepLiT in (1.3).
 
-A new fire, the coordinator's reminders, a dispatch, an incident routed to a
-team, an alarm request and BFP's answer: in the push and the inbox, English or
-Tagalog per person, while the sound, tag and data stay as they were. The
-English wording is unchanged, so nothing reads differently for English staff.
+A new fire, the coordinator's reminders, an alarm request and BFP's answer: in
+the push and the inbox, English or Tagalog per person, while the sound, tag and
+data stay as they were. The English wording is unchanged, so nothing reads
+differently for English staff.
 """
 
 from __future__ import annotations
@@ -66,8 +66,7 @@ class _StaffDb:
                 for u in self.people
             ]
         if "role = 'sub_admin'" in query:
-            # Routed to PNP's captains (the tests' routes), their own agency.
-            return [{"id": u, "agency_type": "police"} for u in self.people]
+            return [{"id": u} for u in self.people]
         return []
 
     async def execute(self, query: str, *args: Any) -> str:
@@ -108,10 +107,6 @@ def test_the_english_is_what_staff_already_read() -> None:
     assert staff_copy.reminder("en", None)[1] == (
         "Still waiting for you. Open it to acknowledge."
     )
-    assert staff_copy.dispatched("en", "Near F. Victor Street", "Driver", "Truck 1") == (
-        "You've been dispatched",
-        "Respond to the fire near F. Victor Street — Driver on Truck 1.",
-    )
     assert staff_copy.alarm_requested("en", None, "Hercules", "2nd alarm", None) == (
         "Alarm escalation requested",
         "A responder (Hercules) asked for 2nd alarm for the incident.",
@@ -126,8 +121,6 @@ def test_every_staff_message_has_its_tagalog() -> None:
     pairs = [
         (staff_copy.new_fire, ("Near F. Victor Street",)),
         (staff_copy.reminder, ("Near F. Victor Street",)),
-        (staff_copy.dispatched, ("Near F. Victor Street", "Driver", "Truck 1")),
-        (staff_copy.routed, ("Near F. Victor Street",)),
         (staff_copy.alarm_requested, ("Juan", "Hercules", "2nd alarm", CORNER)),
         (staff_copy.alarm_answered, (True, "2nd alarm", CORNER)),
         (staff_copy.alarm_answered, (False, "2nd alarm", None)),
@@ -168,43 +161,6 @@ async def test_a_new_fire_reaches_each_in_their_language(sent: Any) -> None:
             ([tagalog], "May ini-report na sunog: Malapit sa F. Victor Street"),
         ]
     )
-
-
-async def test_a_dispatch_in_tagalog(sent: Any) -> None:
-    push, inbox = sent
-    responder = uuid4()
-    await incident_notify.notify_responder_dispatched(
-        _StaffDb({responder: "tl"}),  # type: ignore[arg-type]
-        responder,
-        AREA,
-        vehicle_name="Truck 1",
-        crew_role="Driver",
-    )
-    (push_sent,) = push.sent
-    assert (push_sent["title"], push_sent["body"]) == (
-        "Na-dispatch ka",
-        "Tumugon sa sunog malapit sa F. Victor Street — Driver sakay ng Truck 1.",
-    )
-    assert inbox[0][1] == "Na-dispatch ka"
-
-
-async def test_a_routed_incident_reaches_each_captain_in_their_language(sent: Any) -> None:
-    push, inbox = sent
-    english, tagalog, people = _two()
-    captains = await incident_notify.notify_route_recipients(
-        _StaffDb(people),  # type: ignore[arg-type]
-        AREA,
-        [("pnp", None)],
-    )
-    assert captains == 2
-    assert {s["title"]: s["tokens"] for s in push.sent} == {
-        "Incident routed to your team": [f"tok-{english}"],
-        "May insidenteng ipinasa sa team mo": [f"tok-{tagalog}"],
-    }
-    # v1.12.33 ("No phone tone anywhere"): each captain's own agency's
-    # recording; it had the phone's tone.
-    assert {s["sound"] for s in push.sent} == {"police"}
-    assert len(inbox) == 2
 
 
 async def test_an_alarm_request_reaches_bfp_in_their_language(sent: Any) -> None:
@@ -287,7 +243,6 @@ async def test_a_coordinators_reminder_in_tagalog() -> None:
 
 async def test_a_lookup_that_fails_still_alerts_in_english(sent: Any) -> None:
     push, _ = sent
-    responder = uuid4()
 
     class _Broken(_StaffDb):
         async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
@@ -295,13 +250,12 @@ async def test_a_lookup_that_fails_still_alerts_in_english(sent: Any) -> None:
                 raise RuntimeError("database went away")
             return await super().fetch(query, *args)
 
-    await incident_notify.notify_responder_dispatched(
-        _Broken({responder: "tl"}),  # type: ignore[arg-type]
-        responder,
+    await incident_notify.notify_staff_new_incident(
+        _Broken({uuid4(): "tl"}),  # type: ignore[arg-type]
         AREA,
     )
     (push_sent,) = push.sent
-    assert push_sent["title"] == "You've been dispatched"
+    assert push_sent["title"] == "Fire reported: Near F. Victor Street"
 
 
 # --------------------------------------------------------------------------- #

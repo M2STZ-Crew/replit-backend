@@ -17,7 +17,8 @@ import {
 } from '../sound/alarm.js';
 import { announce, categoriesOf, stopCues, unlock } from '../sound/cues.js';
 import { alarmRank, isRaise } from '../lib/alarmStatus.js';
-import { openLiveSocket, useLiveEvents } from './socket.js';
+import { waitsForUs } from './news.js';
+import { isFollowed, openLiveSocket, useLiveEvents } from './socket.js';
 
 /// The live incident feed behind the console's red badges and sounds
 /// (Master Context v10, Sections 2.8 and 2.9).
@@ -48,6 +49,12 @@ import { openLiveSocket, useLiveEvents } from './socket.js';
 
 /// v1.12.63: `justIn` says which incidents have only just come in, for what
 /// slides, glows or drops in as they do.
+///
+/// v1.12.65 (27 Dec 2026: "the sound isn't responsive to every cycle"): "New
+/// incident" rings only while the incident is new to this Admin: it also ends
+/// once their organization has acknowledged it, on a phone or on another
+/// computer (live/news.js). `ended` holds the incidents of theirs that have
+/// just left the feed, for a word on how (components/EndedToast.jsx).
 
 const POLL_MS = 12_000;
 const JUST_IN_MS = 4000;
@@ -83,6 +90,11 @@ export function LiveFeedProvider({ children }) {
   // What is still to be said aloud: at once, or between two passes of the loop
   // when a fire is ringing.
   const lines = useRef([]);
+  // The last list of incidents, and those that left it, told one at a time.
+  const lastList = useRef([]);
+  const toldEnds = useRef(new Set());
+  const [ended, setEnded] = useState([]);
+  const dropEnded = useCallback(() => setEnded((prev) => prev.slice(1)), []);
   const speak = useCallback(() => {
     if (!lines.current.length || ringing.current.length) return;
     announce([], soundCategories(accessRef.current), lines.current.splice(0));
@@ -108,13 +120,20 @@ export function LiveFeedProvider({ children }) {
   const cameIn = useRef(new Map());
   const justIn = useCallback((id) => Date.now() - (cameIn.current.get(id) ?? 0) < JUST_IN_MS, []);
 
+  const asked = useRef(0);
+  const answered = useRef(0);
   const refresh = useCallback(async () => {
+    asked.current += 1;
+    const mine = asked.current;
     let why = null;
     const [list, s, pending] = await Promise.all([
       api.incidents({ limit: 200 }).catch((e) => { why = e; return null; }),
       api.incidentStats().catch(() => null),
       decidesAlarms(accessRef.current) ? api.alarmRequests('pending').catch(() => null) : null,
     ]);
+    // An answer overtaken by a later one would bring back a fire that is out.
+    if (mine < answered.current) return;
+    answered.current = mine;
     if (Array.isArray(pending)) {
       const open = pending.filter(isOpen);
       const waits = new Set(open.map(alarmKey));
@@ -139,12 +158,12 @@ export function LiveFeedProvider({ children }) {
       if (known.current) {
         const fresh = list.filter((inc) => !known.current.has(inc.id));
         fresh.forEach((inc) => cameIn.current.set(inc.id, Date.now()));
-        ring = fresh.filter((inc) => !isAcknowledged(inc.id) && ours(inc));
+        ring = fresh.filter((inc) => !isAcknowledged(inc.id) && waitsForUs(accessRef.current, inc));
         notifyDesktop(ring);
       } else {
         known.current = new Set();
         const now = Date.now();
-        ring = list.filter((inc) => !isAcknowledged(inc.id) && ours(inc)
+        ring = list.filter((inc) => !isAcknowledged(inc.id) && waitsForUs(accessRef.current, inc)
           && now - new Date(inc.reported_at).getTime() < CATCH_UP_MS);
       }
       list.forEach((inc) => known.current.add(inc.id));
@@ -162,12 +181,22 @@ export function LiveFeedProvider({ children }) {
         lines.current.push({ voice: 'alarm_raised', categories: raised.flatMap(categoriesOf) });
         notifyDesktopRaised(raised);
       }
-      // An incident that has left the feed (closed, rejected, merged) stops ringing.
       const live = new Set(list.map((inc) => inc.id));
+      // One that has left the feed, or that our organization has acknowledged,
+      // stops ringing.
+      const waiting = new Set(list.filter((inc) => waitsForUs(accessRef.current, inc)).map((inc) => inc.id));
+      ringing.current.filter((inc) => !waiting.has(inc.id)).forEach((inc) => closeDesktop(inc.id));
       setAlarmIds((prev) => {
         const added = ring.map((inc) => inc.id).filter((id) => !prev.includes(id));
-        const next = [...added, ...prev].filter((id) => live.has(id));
+        const next = [...added, ...prev].filter((id) => waiting.has(id));
         return next.length === prev.length && next.every((id, i) => id === prev[i]) ? prev : next;
+      });
+      const gone = lastList.current.filter((inc) => !live.has(inc.id) && ours(inc)
+        && !toldEnds.current.has(inc.id) && !isFollowed(inc.id));
+      lastList.current = list;
+      gone.forEach((inc) => {
+        toldEnds.current.add(inc.id);
+        api.incident(inc.id).then((how) => setEnded((prev) => [...prev, how])).catch(() => {});
       });
       setRaisedIds((prev) => {
         const next = [...new Set([...raised.map((inc) => inc.id), ...prev])].filter((id) => live.has(id));
@@ -288,7 +317,7 @@ export function LiveFeedProvider({ children }) {
     <LiveFeedContext.Provider
       value={{
         incidents, stats, loaded, failed, silent, loadedAt, seenAt, markSeen, newSince, refresh, alarms, acknowledge,
-        raises, dismissRaise, asks, dismissAsk, justIn,
+        raises, dismissRaise, asks, dismissAsk, justIn, ended, dropEnded,
       }}
     >
       {children}

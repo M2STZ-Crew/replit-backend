@@ -4,8 +4,8 @@
 had asked was told. Answered "Staff loud, residents quiet":
 
 - the crews on the fire and the coordinators of its agencies: aloud, "Fire
-  escalated" in their language since v1.12.62 (the fire alarm on an app before
-  v2.0.6);
+  escalated" in their language since v1.12.62 (an app before v2.0.6 has no such
+  recording and vibrates);
 - the residents who reported it, or were alerted to it: without a sound;
 - Admins hear it in the console, which watches the live feed
   (admin-web/src/live/LiveFeed.jsx); they have no phone to push to.
