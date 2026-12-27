@@ -11,7 +11,7 @@ import AlarmEscalationDialog from '../components/requests/AlarmEscalationDialog.
 import { EmptyState, PageHeader, Pager, Select, StatePanel, Tabs, usePager } from '../components/ui/index.js';
 import { useLiveFeed, useSurfaceVisit } from '../live/LiveFeed.jsx';
 import { useIncidentNews, useLiveEvents } from '../live/socket.js';
-import { acknowledgedByUs, actsOn, splitsIncidents, yourOrg } from '../lib/access.js';
+import { acknowledgedByUs, actsOn, concerns, overlapsToDecide, splitsIncidents, yourOrg } from '../lib/access.js';
 import { degrees, fireAt, knownAddress, fireName } from '../lib/place.js';
 import { requestItems } from '../lib/requests.js';
 import { OFF_FEED } from '../lib/status.js';
@@ -37,7 +37,11 @@ import Mark from '../components/ui/Mark.jsx';
  * phone it is fire out, while in console it is not)"): a fire that is out
  * leaves the live feed, and the open incident was only read again while it was
  * in it. It now follows the incident's own news to its end, and Report due
- * and Closed are read again as incidents move. */
+ * and Closed are read again as incidents move.
+ *
+ * v1.12.69 (27 Dec 2026): Routed to you and To acknowledge hold the incidents
+ * that alerted this station. One of another city is under All active, marked
+ * with its city; it can be opened and acknowledged all the same. */
 
 
 const STATUSES = [
@@ -62,17 +66,17 @@ const ENDED = ['closed', 'rejected', 'declined', 'merged'];
 const OTHER_LISTS = ['post_incident_report', 'closed'];
 
 // What of an incident's row says that its page is to be read again.
-const stamp = (inc) => JSON.stringify([inc.updated_at, inc.status, inc.accepted_agencies]);
+const stamp = (inc) => JSON.stringify([inc.updated_at, inc.status, inc.accepted_agencies, inc.alerted]);
 
 // Report due is another list's, read when it is picked: nothing to test here.
 function hasStatus(access, inc, key) {
   if (key === 'all' || key === 'post_incident_report') return true;
-  if (key === 'to_acknowledge') return actsOn(access, inc) && !acknowledgedByUs(access, inc);
+  if (key === 'to_acknowledge') return concerns(access, inc) && !acknowledgedByUs(access, inc);
   return inc.status === key;
 }
 
 export default function IncidentDesk({ focusId = null, initialTab = null, onOpenRequest = null, onOpenReport = null }) {
-  const { incidents: live, loaded, failed, silent, loadedAt, refresh: refreshFeed, acknowledge } = useLiveFeed();
+  const { incidents: live, loaded, failed, silent, loadedAt, refresh: refreshFeed, alarms: ringing, acknowledge } = useLiveFeed();
   const { org, console: access } = useConsole();
   const me = useAuth()?.user ?? null;
   const lastViewed = useSurfaceVisit('incidents');
@@ -152,13 +156,13 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
   useLiveEvents(() => rereadLists.current(), 'area');
 
   const source = needs ? fetched[needs] : live;
-  const routedCount = useMemo(() => live.filter((inc) => actsOn(access, inc)).length, [live, access]);
+  const routedCount = useMemo(() => live.filter((inc) => concerns(access, inc)).length, [live, access]);
   // Everything but the status: what each status's count is taken from.
   const matches = useCallback((inc, confidence) => {
-    if (tab === 'routed' && !actsOn(access, inc)) return false;
+    if (tab === 'routed' && !concerns(access, inc)) return false;
     if (confidence !== 'any' && inc.confidence_band !== confidence) return false;
     const term = query.trim().toLowerCase();
-    return !term || `${inc.designation} ${fireName(inc.designation)} ${knownAddress(inc.centroid_lat, inc.centroid_lng) ?? ''} ${degrees(inc.centroid_lat, inc.centroid_lng)}`.toLowerCase().includes(term);
+    return !term || `${inc.designation} ${fireName(inc.designation)} ${inc.city ?? ''} ${knownAddress(inc.centroid_lat, inc.centroid_lng) ?? ''} ${degrees(inc.centroid_lat, inc.centroid_lng)}`.toLowerCase().includes(term);
   }, [tab, query, access]);
   const statusKey = tab === 'closed' ? 'all' : status;
   const rows = useMemo(
@@ -357,6 +361,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
       <>
         <IncidentDetail
           detail={detail}
+          ringing={ringing.some((inc) => inc.id === detail.id)}
           evidence={evidence}
           dispatches={dispatches}
           requests={requestItems(access, me, requests)}
@@ -407,7 +412,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
     : tab === 'closed'
       ? tr('Nothing closed yet.')
       : tab === 'routed'
-        ? tr('Incidents that ask for your agency appear here, with a sound.')
+        ? tr('Incidents that alert your organization appear here, with a sound.')
         : tr('No active incidents.');
 
   return (
@@ -416,13 +421,13 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
         eyebrow={org?.name ?? tr('Operations')}
         title={tr('Incidents')}
         description={split
-          ? tr('Every active incident in Metro Manila. You can act on the ones routed to you.')
+          ? tr('Every active incident in Metro Manila. The ones for you are under Routed to you.')
           : tr('Every active incident in Metro Manila.')}
       />
 
       <AwayNotice incidents={live} />
 
-      {overlaps.map((o) => (
+      {overlapsToDecide(overlaps, live).map((o) => (
         <div className="rpl-overlap-alert" key={o.id} role="status">
           <span className="rpl-overlap-alert-mark" aria-hidden="true">!</span>
           <span className="rpl-overlap-alert-text">
@@ -494,7 +499,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
           {tab === 'closed'
             ? tr('An incident lands here once its reports are in and its CIAR is attached.')
             : tab === 'routed'
-              ? tr('Incidents that ask for your agency appear here, with a sound. The others are under All active.')
+              ? tr('Incidents that alert your organization appear here, with a sound. The others are under All active.')
               : tr('New reports appear here, with a sound.')}
         </EmptyState>
       ) : (rows.length > 0 || !(fetchError || failed)) ? (

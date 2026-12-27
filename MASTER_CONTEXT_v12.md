@@ -525,10 +525,14 @@ available; muting the category mutes only that stream.
 **Mobile push — *v1.12.6*.** Pushes reach the phone with the app closed, in
 one of two Android channels the app creates:
 - **Fire alerts**: rings RepLiT's fire alarm (a synthesized placeholder,
-  `res/raw/fire_alarm.wav`). Used for a new fire (to every active responder
-  and coordinator whose agency can see it, sent when the first report makes
+  `res/raw/fire_alarm.wav`). Used for a new fire (to the active responders
+  and coordinators whose agency can see it, sent when the first report makes
   the incident), a neighbour's first 300 m alert, and an alarm escalation
   request. The 300 m reminders after the first alert use the normal tone.
+  Since *v1.12.69* a new fire alerts the stations of its own city and of any
+  city less than 1 km away; the neighbouring cities, then all of Metro Manila,
+  join when help is needed, and see it without a sound until then
+  (`app/services/alert_reach.py`).
 - **Updates**: the phone's own tone. Used for everything else (a resident's
   report progress).
 
@@ -660,7 +664,7 @@ no code path reads it.
 | Table | Holds |
 |---|---|
 | `users` | One row per auth user; role, agency, `verified_percent`, derived `badge`, last known location |
-| `organizations` | Accredited agencies |
+| `organizations` | Accredited agencies, each with its city (*v1.12.69*) |
 | `affiliate_requests` | Organisation onboarding queue |
 | `reports` | Individual submissions — device GPS, photo, EXIF flags, `selected_agencies` |
 | `areas` | Incident clusters — centroid, status, confidence and its N/S/V components, alarm level, version chain, `merged_into_id` |
@@ -675,7 +679,8 @@ no code path reads it.
 ### 4.2 Supporting Tables
 
 `org_roster` · `equipment` · `responder_locations` · `fire_codes` ·
-`fire_code_events` · `alarm_requests` · `neighborhood_notifications` ·
+`fire_code_events` · `alarm_requests` · `area_alerts` (which cities a fire
+alerted, *v1.12.69*) · `neighborhood_notifications` ·
 `notification_log` · `device_tokens` · `ai_summaries` ·
 `password_reset_tokens` · `map_layer_update_requests`
 

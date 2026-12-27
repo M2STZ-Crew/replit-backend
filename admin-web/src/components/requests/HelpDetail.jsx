@@ -161,7 +161,7 @@ export default function HelpDetail({ request: r, onBack, onOpenIncident, onAsk, 
     ? t('No other organization has an Admin who could answer.')
     : [
       r.kind === 'backup'
-        ? t('Sends the backup request to every {agency} Admin.', { agency: agency?.label })
+        ? t('Sends the backup request to the {agency} Admins near the fire.', { agency: agency?.label })
         : r.kind === 'water'
           ? t('Sends a water request to another Admin, for example {organization}.', { organization: example })
           : t('Sends an equipment request to another Admin, for example {organization}.', { organization: example }),

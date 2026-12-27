@@ -98,6 +98,7 @@ class AuthenticatedUser(BaseModel):
     org_agency_type: str | None = Field(default=None, exclude=True)
     org_is_active: bool | None = Field(default=None, exclude=True)
     org_is_central_hub: bool = Field(default=False, exclude=True)
+    org_city: str | None = Field(default=None, exclude=True)
 
 
 class ConsoleOrganization(BaseModel):
@@ -107,6 +108,8 @@ class ConsoleOrganization(BaseModel):
     name: str | None = None
     agency_type: str | None = None
     is_central_hub: bool = False
+    # The city it stands in (v1.12.69): the console asks for one that is missing.
+    city: str | None = None
 
 
 class ConsoleAccess(BaseModel):

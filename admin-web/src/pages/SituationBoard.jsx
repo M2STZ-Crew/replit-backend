@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { api } from '../api/client.js';
 import AwayNotice from '../components/AwayNotice.jsx';
+import { CityNotice } from '../components/CityDialog.jsx';
 import { useConsole } from '../components/ConsoleShell.jsx';
 import OrgConsoles from '../components/OrgConsoles.jsx';
 import StatisticsPanel from '../components/stats/StatisticsPanel.jsx';
@@ -10,7 +11,7 @@ import Icon from '../components/ui/Icon.jsx';
 import { PageHeader, StatusChip } from '../components/ui/index.js';
 import { useLiveFeed, useSurfaceVisit } from '../live/LiveFeed.jsx';
 import {
-  PERM, acknowledgedByUs, actsOn, can, splitsIncidents, variantLabel,
+  PERM, acknowledgedByUs, can, concerns, splitsIncidents, variantLabel,
 } from '../lib/access.js';
 import { countWaiting, decidesAlarms } from '../lib/requests.js';
 import { useLiveEvents } from '../live/socket.js';
@@ -38,7 +39,10 @@ import { t } from '../i18n/i18n.jsx';
  * Admin's variant as a chip, and each card its count and name on one line;
  * only Incidents, while some wait to be acknowledged, takes the orange edge
  * and its note. A card still counting shows a skeleton, without its
- * chevron. */
+ * chevron.
+ *
+ * v1.12.69: the Incidents card counts the fires that alerted this station, not
+ * another city's; and an organization without a city is asked for it. */
 
 function QueueCard({ icon, count, label, note, onOpen, loading, attention = false }) {
   const read = loading
@@ -119,7 +123,7 @@ export default function SituationBoard({ onNavigate }) {
   }, [access, answersAlarms, reviewsIds, reviewsAffiliates, check]);
 
   const split = splitsIncidents(access);
-  const routed = incidents.filter((inc) => actsOn(access, inc));
+  const routed = incidents.filter((inc) => concerns(access, inc));
   const toAcknowledge = routed.filter((inc) => !acknowledgedByUs(access, inc)).length;
   const incidentsNote = toAcknowledge > 0
     ? t('{count} to acknowledge', { count: toAcknowledge })
@@ -162,6 +166,7 @@ export default function SituationBoard({ onNavigate }) {
         ))}
       </section>
 
+      <CityNotice />
       <AwayNotice incidents={incidents} />
       <OrgConsoles />
 

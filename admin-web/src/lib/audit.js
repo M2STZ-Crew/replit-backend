@@ -101,6 +101,7 @@ const VERB = {
   get 'affiliate.delete'() { return t('Deleted an affiliate'); },
   get 'organization.away'() { return t('Away from the console (AFK)'); },
   get 'organization.available'() { return t('Back at the console'); },
+  get 'organization.city'() { return t('Set an organization’s city'); },
   get 'account.delete_requested'() { return t('Asked to delete their account'); },
   get 'account.deleted'() { return t('Deleted an account'); },
   get 'account.restore'() { return t('Restored an account'); },

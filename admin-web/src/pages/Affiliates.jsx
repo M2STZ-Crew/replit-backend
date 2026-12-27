@@ -26,7 +26,8 @@ import Mark from '../components/ui/Mark.jsx';
  * so.
  *
  * "On the network" keeps every accredited organisation one click away, with
- * its people, equipment and the application it joined with. */
+ * its people, equipment and the application it joined with, and the city it is
+ * in, which the hub may set (v1.12.69). */
 
 const SECTOR_COLOR = {
   fire_volunteer: '#FF9066',
@@ -125,15 +126,17 @@ function RequestDetail({ request: r, result, orgs, onAccept, onDecline, onOpenOr
   const roster = members?.length ?? null;
   const equipment = units?.length ?? null;
   // The same name on the network already: maybe the same organization again.
-  // BFP Pasay and PNP Pasay are meant to be the only ones (answered "Warn the hub").
+  // BFP and the police have one main station in a city (answered "Warn the hub").
   const single = r.status === 'pending' && (r.agency_type === 'bfp' || r.agency_type === 'police')
-    ? orgs.find((o) => o.agency_type === r.agency_type && o.standing !== 'revoked')
+    ? orgs.find((o) => o.agency_type === r.agency_type && o.standing !== 'revoked'
+      && (!o.city || !details.city || o.city === details.city))
     : null;
   const twin = r.status === 'pending'
     ? orgs.find((o) => o.standing !== 'revoked' && sameName(o.name, r.organization_name))
     : null;
   const facts = [
     [t('Organization type'), agencyLabel(r.agency_type)],
+    [t('City'), details.city || t('Not given')],
     [t('Address'), r.address || t('Not given')],
     ...(roster != null ? [[t('Roster size'), roster === 1 ? t('{count} member', { count: roster }) : t('{count} members', { count: roster })]] : []),
     ...(roster ? [[t('Members listed'), members.map((m) => (m.role ? `${m.full_name} (${m.role})` : m.full_name)).join(', ')]] : []),
@@ -176,7 +179,7 @@ function RequestDetail({ request: r, result, orgs, onAccept, onDecline, onOpenOr
           {single && !sameName(single.name, r.organization_name) && (
             <div className="rpl-alert rpl-alert--warn">
               <span className="rpl-alert-mark" aria-hidden="true">!</span>
-              <p className="rpl-alert-body">{t('{org} is already on the network as {agency}. There is meant to be only one.', { org: single.name, agency: agencyLabel(r.agency_type) })}</p>
+              <p className="rpl-alert-body">{t('{org} is already on the network as {agency}. Most cities have only one.', { org: single.name, agency: agencyLabel(r.agency_type) })}</p>
             </div>
           )}
           {twin && (
@@ -208,6 +211,14 @@ function RequestDetail({ request: r, result, orgs, onAccept, onDecline, onOpenOr
   );
 }
 
+/* "Pasay · 12 Libertad Street": its city, or that it has yet to choose one, and
+ * the address it gave. */
+function placeOfOrg(o) {
+  const city = o.city ?? (o.city === null && !o.is_central_hub ? t('No city yet') : null);
+  return [city, o.address].filter(Boolean).join(' · ')
+    || t('On the network since {day}', { day: day(o.created_at) });
+}
+
 function Network({ orgs, onOpen }) {
   const { shown, pager } = usePager(orgs, { key: 'network' });
   if (orgs.length === 0) {
@@ -237,9 +248,7 @@ function Network({ orgs, onOpen }) {
                   <th scope="row">
                     <span className="rpl-cell-text">
                       <span className="rpl-cell-title">{o.name}</span>
-                      {(o.address || o.created_at) && (
-                        <span className="rpl-cell-meta">{o.address || t('On the network since {day}', { day: day(o.created_at) })}</span>
-                      )}
+                      <span className="rpl-cell-meta">{placeOfOrg(o)}</span>
                     </span>
                   </th>
                   <td data-label={t('Type')}>{agencyLabel(o.agency_type)}</td>
@@ -476,6 +485,10 @@ export default function Affiliates() {
           onClose={() => setOpenOrgId(null)}
           // The hub manages every other organisation's standing; never its own.
           canManage={!openOrg.is_central_hub && openOrg.id !== org?.id}
+          onCityChanged={async (city) => {
+            setNotice(t('{org} is in {city}', { org: openOrg.name, city }));
+            await load();
+          }}
           onStandingChanged={async (action) => {
             if (action === 'delete') setOpenOrgId(null);
             setNotice({

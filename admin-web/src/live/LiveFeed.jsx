@@ -4,10 +4,11 @@ import {
 
 import { api } from '../api/client.js';
 import { useAuth } from '../auth.jsx';
-import { actsOn, consoleOf, soundCategories } from '../lib/access.js';
-import { alarmKey, decidesAlarms, isOpen } from '../lib/requests.js';
+import { concerns, consoleOf, soundCategories } from '../lib/access.js';
+import { alarmKey, decidesAlarms, isForUs, isOpen } from '../lib/requests.js';
 import {
   CATCH_UP_MS,
+  OPEN_INCIDENT_EVENT,
   closeDesktop,
   isAcknowledged,
   notifyDesktop,
@@ -17,7 +18,7 @@ import {
 } from '../sound/alarm.js';
 import { announce, categoriesOf, stopCues, unlock } from '../sound/cues.js';
 import { alarmRank, isRaise } from '../lib/alarmStatus.js';
-import { waitsForUs } from './news.js';
+import { calledAt, keptQuiet, newIn, waitsForUs } from './news.js';
 import { isFollowed, openLiveSocket, useLiveEvents } from './socket.js';
 
 /// The live incident feed behind the console's red badges and sounds
@@ -55,6 +56,11 @@ import { isFollowed, openLiveSocket, useLiveEvents } from './socket.js';
 /// once their organization has acknowledged it, on a phone or on another
 /// computer (live/news.js). `ended` holds the incidents of theirs that have
 /// just left the feed, for a word on how (components/EndedToast.jsx).
+///
+/// v1.12.69 (27 Dec 2026, answered "Yes, without a sound"): a fire of another
+/// city is listed without ringing, counting or being told of. It rings like a
+/// new one from the moment it alerts this station: nobody there answered, its
+/// alarm went up, or someone asked for more units.
 
 const POLL_MS = 12_000;
 const JUST_IN_MS = 4000;
@@ -116,6 +122,8 @@ export function LiveFeedProvider({ children }) {
   // Incidents ringing until acknowledged, newest first.
   const [alarmIds, setAlarmIds] = useState([]);
   const known = useRef(null);
+  // The fires of other cities that hadn't alerted this station at the last poll.
+  const quiet = useRef(new Set());
   // When each incident came in while this console was open.
   const cameIn = useRef(new Map());
   const justIn = useCallback((id) => Date.now() - (cameIn.current.get(id) ?? 0) < JUST_IN_MS, []);
@@ -126,7 +134,7 @@ export function LiveFeedProvider({ children }) {
     asked.current += 1;
     const mine = asked.current;
     let why = null;
-    const [list, s, pending] = await Promise.all([
+    const [rows, s, pending] = await Promise.all([
       api.incidents({ limit: 200 }).catch((e) => { why = e; return null; }),
       api.incidentStats().catch(() => null),
       decidesAlarms(accessRef.current) ? api.alarmRequests('pending').catch(() => null) : null,
@@ -135,7 +143,7 @@ export function LiveFeedProvider({ children }) {
     if (mine < answered.current) return;
     answered.current = mine;
     if (Array.isArray(pending)) {
-      const open = pending.filter(isOpen);
+      const open = pending.filter((r) => isOpen(r) && isForUs(r));
       const waits = new Set(open.map(alarmKey));
       const fresh = open.filter((r) => r.requested_by !== meRef.current && !isAcknowledged(alarmKey(r))
         && (told.current
@@ -153,10 +161,11 @@ export function LiveFeedProvider({ children }) {
       });
     }
     let ring = [];
+    const list = rows && keptQuiet(rows, quiet.current);
     if (list) {
-      const ours = (inc) => actsOn(accessRef.current, inc);
+      const ours = (inc) => concerns(accessRef.current, inc);
       if (known.current) {
-        const fresh = list.filter((inc) => !known.current.has(inc.id));
+        const fresh = newIn(list, known.current, quiet.current);
         fresh.forEach((inc) => cameIn.current.set(inc.id, Date.now()));
         ring = fresh.filter((inc) => !isAcknowledged(inc.id) && waitsForUs(accessRef.current, inc));
         notifyDesktop(ring);
@@ -164,12 +173,13 @@ export function LiveFeedProvider({ children }) {
         known.current = new Set();
         const now = Date.now();
         ring = list.filter((inc) => !isAcknowledged(inc.id) && waitsForUs(accessRef.current, inc)
-          && now - new Date(inc.reported_at).getTime() < CATCH_UP_MS);
+          && now - calledAt(inc) < CATCH_UP_MS);
       }
       list.forEach((inc) => known.current.add(inc.id));
-      // BFP raised the alarm on one of ours since the last poll.
+      // BFP raised the alarm on one of ours since the last poll. One that called
+      // this station by it is a new incident here.
       const raised = list.filter((inc) => {
-        if (!levels.current.has(inc.id)) return false;
+        if (!levels.current.has(inc.id) || quiet.current.has(inc.id)) return false;
         const before = levels.current.get(inc.id);
         return isRaise(inc.alarm_level)
           && alarmRank(inc.alarm_level) > alarmRank(before)
@@ -177,6 +187,7 @@ export function LiveFeedProvider({ children }) {
           && ours(inc);
       });
       levels.current = new Map(list.map((inc) => [inc.id, inc.alarm_level]));
+      quiet.current = new Set(list.filter((inc) => inc.alerted === false).map((inc) => inc.id));
       if (raised.length) {
         lines.current.push({ voice: 'alarm_raised', categories: raised.flatMap(categoriesOf) });
         notifyDesktopRaised(raised);
@@ -259,7 +270,9 @@ export function LiveFeedProvider({ children }) {
   }, []);
 
   const acknowledge = useCallback((ids) => {
-    const list = Array.isArray(ids) ? ids : [ids];
+    // Looking at another city's fire answers nothing: it may still call here.
+    const list = [ids].flat().filter((id) => !quiet.current.has(id));
+    if (!list.length) return;
     recordAcknowledged(list);
     stopCues();
     setAlarmIds((prev) => {
@@ -267,6 +280,13 @@ export function LiveFeedProvider({ children }) {
       return next.length === prev.length ? prev : next;
     });
   }, []);
+
+  // Its desktop alert was clicked: answered, though its page may be open already.
+  useEffect(() => {
+    const opened = (e) => acknowledge(e.detail);
+    window.addEventListener(OPEN_INCIDENT_EVENT, opened);
+    return () => window.removeEventListener(OPEN_INCIDENT_EVENT, opened);
+  }, [acknowledge]);
 
   // PRD v14 §4.13.1: a true loop. While anything is unanswered its sounds play
   // back to back, with no gap to miss them in, until an admin answers it
@@ -308,7 +328,7 @@ export function LiveFeedProvider({ children }) {
   const newSince = useCallback(
     (iso) => {
       const t = iso ? new Date(iso).getTime() : 0;
-      return incidents.filter((inc) => new Date(inc.reported_at).getTime() > t);
+      return incidents.filter((inc) => inc.alerted !== false && calledAt(inc) > t);
     },
     [incidents],
   );

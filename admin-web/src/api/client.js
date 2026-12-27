@@ -390,7 +390,7 @@ export const api = {
   },
   fieldRequestAnswer: (id, status, note) =>
     request(`/field-requests/${id}/answer`, { method: 'POST', body: { status, note: note || null } }),
-  // Ask another organization for water or equipment, or every Admin of an
+  // Ask another organization for water or equipment, or the nearest Admins of an
   // agency for backup; `passesOn` is the on-scene request it answers.
   askOrganizations: ({ areaId, kind, amount, equipment, backupAgency, urgency, toOrganizationId, passesOn }) =>
     request('/field-requests', {
@@ -487,6 +487,9 @@ export const api = {
   // its organization greyed out. Nothing is blocked.
   setAvailability: (away) =>
     request('/organizations/mine/availability', { method: 'PUT', body: { away } }),
+  // The city it stands in (v1.12.69): fires there alert it first. Its own
+  // Admin's to say, and the central hub's for any.
+  setOrganizationCity: (id, city) => request(`/organizations/${id}/city`, { method: 'PUT', body: { city } }),
   orgPersonnel: (id) => request(`/organizations/${id}/personnel`),
   orgEquipment: (id) => request(`/equipment?organization_id=${id}`),
   // An affiliate's standing (v1.12.28): suspend, revoke, restore, delete.

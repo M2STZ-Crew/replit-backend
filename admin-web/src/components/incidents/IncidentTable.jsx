@@ -19,8 +19,10 @@ import { AlarmBadge } from './AlarmStatus.jsx';
  * "Your org" (To acknowledge / Acknowledged / View only) is drawn when the
  * caller passes `yourOrg(inc)` — for an Admin that acts on some Areas only
  * (lib/access.js); for one that acts on every Area it would say the same on
- * every row. The address line is the street, looked up by the console until
- * the server stores resolved_address (PRD v13 §4.10), beside the degrees.
+ * every row. A fire of another city that hasn't alerted this station says "In
+ * Makati" there (v1.12.69). The address line is the street, looked up by the
+ * console until the server stores resolved_address (PRD v13 §4.10), beside the
+ * degrees.
  *
  * Below 1280 px, beside the rail, the rows stack as cards (A85).
  *
@@ -77,7 +79,12 @@ function IncidentCards({
             <span className="rpl-incident-card-chips">
               <LifecycleChip status={inc.status} ciarPending={inc.ciar_pending} />
               <AlarmBadge incident={inc} />
-              {oursSays && <StatusChip tone={ours.tone} label={t('Your org: {status}', { status: ours.label })} />}
+              {oursSays && (
+                <StatusChip
+                  tone={ours.tone}
+                  label={ours.key === 'elsewhere' ? ours.label : t('Your org: {status}', { status: ours.label })}
+                />
+              )}
             </span>
             <div className="rpl-cell-resource">
               <span className="rpl-plate rpl-plate--fire" aria-hidden="true"><Icon name="flame" /></span>

@@ -78,6 +78,19 @@ class IncidentStats(BaseModel):
     pending_reports: int = 0
 
 
+class IncidentAlertStep(BaseModel):
+    """A step in which a fire alerted stations (v1.12.69, app/services/alert_reach.py):
+    its own city first, then the cities around it, then all of Metro Manila."""
+
+    reach: int
+    # All of Metro Manila; otherwise the cities, the fire's own first.
+    everyone: bool = False
+    cities: list[str] = Field(default_factory=list)
+    # new, no_place, unacknowledged, nobody_going, alarm, more_units or backup.
+    reason: str
+    alerted_at: datetime | None = None
+
+
 class IncidentSummary(BaseModel):
     """Compact incident for the operational feed (visibility-filtered)."""
 
@@ -133,6 +146,16 @@ class IncidentSummary(BaseModel):
     # At post_incident_report with every report in: nobody owes one, and the
     # incident closes when its CIAR is attached (v1.12.57).
     ciar_pending: bool = False
+    # The city it is in (v1.12.69); null outside Metro Manila.
+    city: str | None = None
+    # Whether it has alerted the reader's station. False is a fire of another
+    # city: listed without a sound until it needs help. Null where nobody in
+    # particular reads it (a live message), or it could not be told: as true.
+    alerted: bool | None = None
+    # When it did, for a console opened since; null: at its report, or not yet.
+    alerted_at: datetime | None = None
+    # Which stations it has alerted, step by step; empty: every one, as before.
+    alerts: list[IncidentAlertStep] = Field(default_factory=list)
 
 
 class IncidentRoute(BaseModel):

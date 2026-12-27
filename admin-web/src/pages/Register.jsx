@@ -4,10 +4,12 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import AuthBrand, { MobileBrand } from '../components/AuthBrand.jsx';
 import { t } from '../i18n/i18n.jsx';
+import { CITIES } from '../lib/cities.js';
 
 /* The affiliate request (ADM-03, 03b, 03m) and its sent state (ADM-04):
  * five numbered cards, every field required unless it says Optional, and a
- * mistake shown at its field as well as above the submit button. */
+ * mistake shown at its field as well as above the submit button. It asks for
+ * the city since v1.12.69: fires there alert the organization first. */
 
 const AGENCY_TYPES = [
   { value: 'fire_volunteer', get label() { return t('Fire Volunteer'); } },
@@ -40,6 +42,7 @@ const STAFF_DOMAIN = /@replit\.com$/i;
 const FIELD_ID = {
   orgName: 'rg-org-name',
   agencyType: 'rg-agency-type',
+  city: 'rg-city',
   firstName: 'rg-first-name',
   lastName: 'rg-last-name',
   email: 'rg-email',
@@ -131,6 +134,7 @@ export default function Register() {
   const [agencyType, setAgencyType] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [city, setCity] = useState('');
   const [address, setAddress] = useState('');
   const [secFile, setSecFile] = useState(null);
   const [roster, setRoster] = useState([{ full_name: '', role: '' }]);
@@ -188,6 +192,7 @@ export default function Register() {
     const mail = email.trim();
     if (!orgName.trim()) return fail('orgName', t('Enter your organization’s name.'));
     if (!agencyType) return fail('agencyType', t('Choose the type of organization.'));
+    if (!city) return fail('city', t('Choose the city your organization is in.'));
     if (!firstName.trim()) return fail('firstName', t('Enter your first name and surname.'));
     if (!lastName.trim()) return fail('lastName', t('Enter your first name and surname.'));
     if (!mail) return fail('email', t('Enter the email we should reply to.'));
@@ -206,6 +211,7 @@ export default function Register() {
         contact_first_name: firstName.trim(),
         contact_last_name: lastName.trim(),
         contact_phone: phone.trim() || null,
+        city,
         address: address.trim() || null,
         roster: roster
           .filter((m) => m.full_name.trim())
@@ -312,6 +318,21 @@ export default function Register() {
                 ))}
               </select>
               <FieldMessage field="agencyType" error={error} />
+            </div>
+
+            <div className="lg-field">
+              <Label htmlFor={FIELD_ID.city}>{t('City')}</Label>
+              <select
+                {...invalid('city')}
+                className={city ? '' : 'is-empty'}
+                value={city}
+                onChange={(e) => edit('city', setCity)(e.target.value)}
+              >
+                <option value="" disabled>{t('Choose a city')}</option>
+                {CITIES.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+              <FieldMessage field="city" error={error} />
+              <span className="rg-hint">{t('Fires in this city and close to it alert you first.')}</span>
             </div>
 
             <div className="lg-field">

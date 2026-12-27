@@ -161,7 +161,7 @@ export function notifyDesktop(incidents, { again = false } = {}) {
   for (const inc of incidents) {
     try {
       const n = new Notification(t('New incident: {designation}', { designation: fireName(inc.designation) }), {
-        body: `${kindOf(inc)} · ${reportsOf(inc)} · ${statusLabel(inc.status)}. `
+        body: `${[inc.city, kindOf(inc), reportsOf(inc), statusLabel(inc.status)].filter(Boolean).join(' · ')}. `
           + 'Open the Admin Console to acknowledge it.',
         tag: `incident-${inc.id}`,
         renotify: again,

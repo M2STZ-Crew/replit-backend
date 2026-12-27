@@ -93,6 +93,21 @@ export function actsOn(access, incident) {
   return access.act_agencies.some((a) => asked.includes(a));
 }
 
+/// Whether an incident is this Admin's own business: routed to it, and one that
+/// has alerted its station (server v1.12.69). A fire of another city is listed
+/// and shown on the map without a sound until it needs help; they may still go.
+/// Not known (`alerted` null, or an older server): as before, it is.
+export function concerns(access, incident) {
+  return actsOn(access, incident) && incident?.alerted !== false;
+}
+
+/// The overlaps this Admin is asked to decide: not one of two fires of another
+/// city, which its own stations do (v1.12.69).
+export function overlapsToDecide(overlaps, incidents) {
+  const elsewhere = new Set(incidents.filter((inc) => inc.alerted === false).map((inc) => inc.id));
+  return overlaps.filter((o) => !elsewhere.has(o.area_a_id) || !elsewhere.has(o.area_b_id));
+}
+
 /// Whether this Admin's organisation has acknowledged the incident. For the
 /// system Admin, which has no organisation, whether anyone has.
 export function acknowledgedByUs(access, incident) {
@@ -106,10 +121,18 @@ export function acknowledgedByUs(access, incident) {
 /// acknowledge, routed and acknowledged, or someone else's (view only). The
 /// first says "To acknowledge" since v1.12.50: the filter's and the
 /// Dashboard card's rule, even where another organisation acknowledged. Once
-/// an incident is over there is nothing left to do: it says so (v1.12.59).
+/// an incident is over there is nothing left to do: it says so (v1.12.59). One
+/// that has not alerted this station says which city it is in (v1.12.69).
 export function yourOrg(access, incident) {
   if (!actsOn(access, incident)) return { key: 'view', label: t('View only'), tone: 'neutral' };
   if (acknowledgedByUs(access, incident)) return { key: 'acknowledged', label: t('Acknowledged'), tone: 'ok' };
+  if (!concerns(access, incident)) {
+    return {
+      key: 'elsewhere',
+      label: incident.city ? t('In {city}', { city: incident.city }) : t('Another city'),
+      tone: 'neutral',
+    };
+  }
   if (OFF_FEED.includes(incident?.status)) return { key: 'passed', label: t('Not acknowledged'), tone: 'neutral' };
   return { key: 'routed', label: t('To acknowledge'), tone: 'accent' };
 }

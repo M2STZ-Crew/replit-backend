@@ -72,6 +72,10 @@ class AlarmRequestResponse(BaseModel):
     area_id: UUID
     # On a practice fire (v1.12.54): only practice accounts hear of it.
     is_practice: bool = False
+    # Whether a waiting one is for the reader's station to answer (v1.12.69):
+    # false on a fire of another city that did not alert it. Null where nobody
+    # in particular reads it, or it is answered: as true.
+    alerted: bool | None = None
     area_designation: str | None = None
     # The Area as it stands: how far along, its alarm level now, and where it
     # is — so BFP sees what it is deciding on, and the queue can open it.

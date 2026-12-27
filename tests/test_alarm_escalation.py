@@ -727,6 +727,8 @@ class _BfpDb:
         if "select id, language" in query:
             # Each one's language (staff_copy): this BFP coordinator reads English.
             return [{"id": self.bfp, "language": "en"}]
+        if "from public.area_alerts" in query:
+            return []  # A fire from before v1.12.69: it alerted everyone.
         self.recipients = (query, args)
         return [{"id": self.bfp}]
 

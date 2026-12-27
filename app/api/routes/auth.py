@@ -269,6 +269,7 @@ def _console_of(user: AuthenticatedUser) -> ConsoleAccess | None:
             name=access.organization_name,
             agency_type=access.agency,
             is_central_hub=access.variant == "central",
+            city=user.org_city,
         )
     return ConsoleAccess(
         variant=access.variant,

@@ -1,5 +1,6 @@
 import { t } from '../i18n/i18n.jsx';
 import { agencyWord, answersFor } from './access.js';
+import { alertedOrg } from './cities.js';
 import { askable } from './requests.js';
 import { OFF_FEED } from './status.js';
 
@@ -24,14 +25,14 @@ function waitsFor(incident, agency) {
 }
 
 /// The organizations away from their console that a live fire waits for, each
-/// with those fires.
+/// with those fires. Not one of another city that it hasn't alerted (v1.12.69).
 export function awayAndAsked(incidents, organizations, access) {
   const live = incidents.filter((i) => !OFF_FEED.includes(i.status));
   return askable(organizations, access)
     .filter((o) => o.away_since)
     .map((organization) => ({
       organization,
-      incidents: live.filter((i) => waitsFor(i, organization.agency_type)),
+      incidents: live.filter((i) => waitsFor(i, organization.agency_type) && alertedOrg(i, organization)),
     }))
     .filter((row) => row.incidents.length > 0);
 }

@@ -60,6 +60,7 @@ from app.services.affiliate_links import (
     make_token,
     read_token,
 )
+from app.services.alert_reach import CITIES
 from app.services.audit import record_audit
 from app.services.disposable_email import ensure_not_disposable
 from app.services.email_deliverability import ensure_deliverable
@@ -227,9 +228,11 @@ async def register_affiliate(
         "sec_certificate_name": payload.sec_certificate_name,
         "contact_first_name": first,
         "contact_last_name": last,
+        "city": payload.city,
     }
     summary = [
         f"Address: {payload.address}" if payload.address else None,
+        f"City: {payload.city}" if payload.city else None,
         f"Roster: {len(payload.roster)} member(s)",
         f"Equipment: {len(payload.equipment)} unit(s)",
         f"SEC certificate: {payload.sec_certificate_name}"
@@ -493,6 +496,12 @@ async def _send_admin_link(
 # --------------------------------------------------------------------------- #
 # Deciding
 # --------------------------------------------------------------------------- #
+def _city(req: Any) -> str | None:
+    """The city given on the form (v1.12.69), if it is one RepLiT covers."""
+    city = (_decoded(req["details"]) or {}).get("city")
+    return city if city in CITIES else None
+
+
 def _coordinator_name(payload: AffiliateAcceptRequest, req: Any) -> tuple[str, str]:
     """The first Coordinator's name: what the hub typed, else the form's."""
     details = _decoded(req["details"]) or {}
@@ -545,6 +554,7 @@ async def accept_affiliate_request(
     if not org_name:
         raise BadRequestError("This application names no organization. Decline it.")
     agency = req["agency_type"]
+    city = _city(req)
     personal = str(req["contact_email"] or "").strip().lower()
     full_name = address = ""
     new_id: UUID | None = None
@@ -595,6 +605,10 @@ async def accept_affiliate_request(
                 await conn.execute(
                     "update public.organizations set is_practice = true where id = $1", org_id
                 )
+            if city:
+                await conn.execute(
+                    "update public.organizations set city = $2 where id = $1", org_id, city
+                )
             row = await conn.fetchrow(
                 f"""
                 update public.affiliate_requests
@@ -616,7 +630,7 @@ async def accept_affiliate_request(
                 action="affiliate.accept",
                 entity_type="organization",
                 entity_id=org_id,
-                after_state={"agency": agency, "coordinator": address or None},
+                after_state={"agency": agency, "city": city, "coordinator": address or None},
                 metadata={"organization": org_name, "request_id": str(request_id)},
             )
             if new_id is not None:

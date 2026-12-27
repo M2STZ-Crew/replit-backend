@@ -12,6 +12,12 @@ It stops early, for one coordinator, when they open the incident
 or when it leaves the live feed. Each reminder replaces the earlier push in
 the shade (same tag), so the phone shows one notification, not five.
 
+A coordinator of another city, alerted later because the fire needs help
+(v1.12.69), has a cycle of their own from then. What the first stations
+acknowledged before that does not answer for them: it stops when someone of
+their agency acknowledges the fire after they were alerted, or once their own
+organization has.
+
 The tick runs every 20 s. A free-tier host that sleeps skips ticks while
 asleep; a new report wakes it, so the cycle normally runs whole.
 """
@@ -42,8 +48,21 @@ _TICK_SECONDS = 20
 _scheduler: AsyncIOScheduler | None = None
 
 
-async def start_pings(db: Database, area_id: UUID, user_ids: list[UUID]) -> None:
-    """Begin the reminder cycle for these coordinators (once per Area each)."""
+async def start_pings(db: Database, area_id: UUID, user_ids: list[UUID], reach: int = 1) -> None:
+    """Begin the reminder cycle for these coordinators (once per Area each).
+    ``reach`` is the step that alerted them (app/services/alert_reach.py)."""
+    if reach > 1:
+        await db.execute(
+            """
+            insert into public.coordinator_pings (area_id, user_id, reach)
+            select $1, uid, $3 from unnest($2::uuid[]) as uid
+            on conflict (area_id, user_id) do nothing
+            """,
+            area_id,
+            user_ids,
+            reach,
+        )
+        return
     await db.execute(
         """
         insert into public.coordinator_pings (area_id, user_id)
@@ -121,6 +140,10 @@ async def run_pings(db: Database, push: PushService) -> int:
                exists (
                    select 1 from public.area_acceptances aa
                    where aa.area_id = p.area_id and aa.agency = u.agency_type
+                     -- 1 for everyone before migration 20261229090000.
+                     and (coalesce((to_jsonb(p) ->> 'reach')::int, 1) = 1
+                          or aa.accepted_at >= p.started_at
+                          or aa.organization_id = u.primary_org_id)
                ) as acknowledged
         from public.coordinator_pings p
         join public.areas a on a.id = p.area_id

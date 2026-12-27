@@ -24,8 +24,9 @@ How a request travels (27 Oct 2026):
   request already waiting (HTTP 200) and sends nothing twice; asking for a
   different level replaces the asker's waiting one. The level must be above
   the Area's current one, and the Area must still be live.
-- **Delivered.** Every BFP Coordinator's phone gets a push with the fire
-  sound (FCM, for a phone with the app closed or locked), and every open
+- **Delivered.** The phones of the BFP Coordinators the fire alerted, or of
+  the nearest BFP station (v1.12.69), get a push with the fire sound (FCM, for
+  a phone with the app closed or locked), and every open
   BFP queue and the asker's LIVE screen hear it over the WebSocket
   (``agency:bfp`` and ``incident:<area>``), so the queue updates without a
   refresh. The request is stored first: a BFP Coordinator who was offline
@@ -68,9 +69,11 @@ from app.schemas.auth import AuthenticatedUser
 from app.services import fire_broadcast
 from app.services.access import DECIDE_ALARM, REQUEST_ALARM, admin_access
 from app.services.alarm_notify import notify_alarm_raised
+from app.services.alert_reach import answers_alarm, reach_by_alarm
 from app.services.audit import record_audit
 from app.services.incident import OFF_FEED_STATUSES, assert_admin_routed, assert_org_going
 from app.services.incident_notify import (
+    alert_more_stations,
     notify_alarm_request_answered,
     notify_bfp_alarm_request,
 )
@@ -113,16 +116,26 @@ async def _alert_everyone(
 ) -> None:
     """A raise reaches every screen on the fire, and alerts (v1.12.49: "Staff
     loud, citizens quiet"; app/services/alarm_notify.py). [answered] asked
-    for it and get BFP's answer instead. Best-effort: the level stands."""
+    for it and get BFP's answer instead. A 2nd alarm or higher then alerts the
+    stations of other cities (v1.12.69). Best-effort: the level stands."""
     try:
         detail = await build_incident_detail(db, area_id)
         await broadcast_incident_event(detail, "alarm_raised")
         await publish_tracking(db, area_id)
     except Exception:
         log.error("alarm_raise_broadcast_failed", area_id=str(area_id), exc_info=True)
-    fire_broadcast.spawn(
-        notify_alarm_raised(db, area_id, level, raised_by, already_told=answered)
-    )
+    fire_broadcast.spawn(_alert_for_alarm(db, area_id, level, raised_by, answered))
+
+
+async def _alert_for_alarm(
+    db: Database, area_id: UUID, level: str, raised_by: UUID, answered: list[UUID]
+) -> None:
+    """Whoever is on the fire hears that it escalated; then the next cities are
+    alerted, to whom it is a new incident and not an escalation."""
+    try:
+        await notify_alarm_raised(db, area_id, level, raised_by, already_told=answered)
+    finally:
+        await alert_more_stations(db, area_id, reach_by_alarm(level), "alarm")
 
 
 def _rank(level: str | None) -> int:
@@ -409,7 +422,8 @@ async def list_alarm_requests(
 
     Waiting requests first, then the newest, at most ``limit`` rows: BFP's
     queue re-reads this on every change and every 15 s, so the history it
-    carries stays bounded however long the system runs.
+    carries stays bounded however long the system runs. All of Metro Manila's:
+    ``alerted`` says which waiting ones are for the reader's station (v1.12.69).
     """
     if not (user.role == "admin" or _is_bfp_subadmin(user)):
         raise ForbiddenError("Only BFP sub-admins or admin may review alarm escalations.")
@@ -431,7 +445,19 @@ async def list_alarm_requests(
         f"order by (a.status = 'pending') desc, a.created_at desc limit ${len(params)}",
         *params,
     )
-    return [AlarmRequestResponse.model_validate(dict(r)) for r in rows]
+    ours: dict[UUID, bool] = {}
+    try:
+        ours = await answers_alarm(
+            db, user, {r["area_id"] for r in rows if r["status"] == "pending"}
+        )
+    except Exception:
+        log.error("alarm_requests_reach_failed", exc_info=True)
+    return [
+        AlarmRequestResponse.model_validate(
+            {**dict(r), "alerted": ours.get(r["area_id"]) if r["status"] == "pending" else None}
+        )
+        for r in rows
+    ]
 
 
 @router.post(

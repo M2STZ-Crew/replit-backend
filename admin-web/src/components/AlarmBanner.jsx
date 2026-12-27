@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { consoleOf, soundCategories } from '../lib/access.js';
+import { otherCity } from '../lib/cities.js';
 import { play, slideOpen } from '../lib/motion.js';
 import { useLiveFeed } from '../live/LiveFeed.jsx';
 import { useFirstReport } from '../live/useFirstReport.js';
@@ -83,9 +84,10 @@ function Slot({ overMap, children }) {
   return <div ref={box}>{children}</div>;
 }
 
-/* A fire that rings: the photo it was reported with, what it is and where, and
- * its answers. Its edge pulses until one is given. */
-function Ringing({ inc, heard, now, onOpen, onShowOnMap, onStop }) {
+/* A fire that rings: the photo it was reported with, what it is and where (its
+ * `city` too, where that isn't the organization's own), and its answers. Its
+ * edge pulses until one is given. */
+function Ringing({ inc, city, heard, now, onOpen, onShowOnMap, onStop }) {
   const told = useFirstReport(inc);
   return (
     <div className="rpl-alarm is-ringing">
@@ -94,7 +96,7 @@ function Ringing({ inc, heard, now, onOpen, onShowOnMap, onStop }) {
         <p className="rpl-alarm-eyebrow">{t('New incident ·')}{' '}{heard}{' '}{t('sound playing')}</p>
         <p className="rpl-alarm-title">{kindOf(inc)}{' '}{t('reported —')}{' '}{fireName(inc.designation)}</p>
         <p className="rpl-alarm-body">
-          {reportsOf(inc)} · {statusLabel(inc.status)} ·{' '}
+          {[city, reportsOf(inc), statusLabel(inc.status)].filter(Boolean).join(' · ')} ·{' '}
           <span title={new Date(inc.reported_at).toLocaleString()}>
             {clock(inc.reported_at)}, {ago(inc.reported_at, now)}
           </span>{t('. Opening it stops the sound; it doesn’t acknowledge it.')}</p>
@@ -125,7 +127,7 @@ export default function AlarmBanner({ onOpen, onOpenRequest, onShowOnMap, overMa
   const {
     alarms, acknowledge, raises, dismissRaise, asks, dismissAsk, silent, refresh,
   } = useLiveFeed();
-  const { console: access } = useConsole() ?? {};
+  const { console: access, org } = useConsole() ?? {};
   const sounding = soundCategories(access ?? consoleOf(null));
   const alarm = useAlarmSettings();
   const [now, setNow] = useState(Date.now);
@@ -220,10 +222,12 @@ export default function AlarmBanner({ onOpen, onOpenRequest, onShowOnMap, overMa
         <Slot overMap={overMap} key={inc.id}>
           <Ringing
             inc={inc}
+            city={otherCity(inc, org?.profile ?? access?.organization)}
             // The sound this Admin hears for it: its own agency's (lib/access.js).
             heard={categoriesOf(inc).filter((c) => sounding.includes(c)).map((c) => CATEGORY_LABEL[c]).join(' · ') || kindOf(inc)}
             now={now}
-            onOpen={() => onOpen(inc.id)}
+            // Answered here too: its page may be the one that is open.
+            onOpen={() => { acknowledge(inc.id); onOpen(inc.id); }}
             onShowOnMap={() => onShowOnMap(inc.id)}
             onStop={() => acknowledge(inc.id)}
           />

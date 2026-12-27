@@ -27,7 +27,9 @@ from app.core.logging import get_logger
 from app.realtime.events import broadcast_availability
 from app.schemas.organization import (
     AvailabilityUpdate,
+    CityUpdate,
     OrganizationAvailability,
+    OrganizationCity,
     OrganizationMember,
     OrganizationSummary,
 )
@@ -62,7 +64,9 @@ _ORG_COLS = (
     "     then (to_jsonb(o) ->> 'standing_changed_at')::timestamptz + interval '30 days' "
     "end as restorable_until, "
     # Away from the console (v1.12.57): null without migration 20261224090000.
-    "(to_jsonb(o) ->> 'away_since')::timestamptz as away_since"
+    "(to_jsonb(o) ->> 'away_since')::timestamptz as away_since, "
+    # Where it stands (v1.12.69): null without migration 20261229090000.
+    "to_jsonb(o) ->> 'city' as city"
 )
 
 
@@ -138,6 +142,46 @@ async def set_my_availability(
         log.info("organization_availability", organization_id=str(org_id), away=payload.away)
         await broadcast_availability(org_id, since, admin.is_practice)
     return OrganizationAvailability(organization_id=org_id, away_since=since)
+
+
+@router.put(
+    "/{org_id}/city",
+    response_model=OrganizationCity,
+    summary="Admin: say which city an organization stands in",
+)
+async def set_city(
+    org_id: UUID, payload: CityUpdate, request: Request, admin: AdminUser, db: DatabaseDep
+) -> OrganizationCity:
+    """Its stations are alerted first to the fires of that city and of any close
+    to it (v1.12.69, app/services/alert_reach.py). Its own Admin says it; the
+    central hub and the system Admin may for any organization."""
+    access = admin_access(admin)
+    if access is None or not (
+        access.can(ALL_ORGANIZATIONS)
+        or (access.permissions and access.organization_id == org_id)
+    ):
+        raise ForbiddenError("You can set the city of your own organization only.")
+    await assert_same_kind_organization(db, org_id, admin)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow(
+            "select name, city from public.organizations where id = $1 for update", org_id
+        )
+        if row is None:
+            raise NotFoundError("Organization not found.")
+        if row["city"] != payload.city:
+            await conn.execute(
+                "update public.organizations set city = $2 where id = $1", org_id, payload.city
+            )
+            await record_audit(
+                conn, request, admin,
+                action="organization.city",
+                entity_type="organization", entity_id=org_id,
+                before_state={"city": row["city"]},
+                after_state={"city": payload.city},
+                metadata={"organization": row["name"]},
+            )
+            log.info("organization_city", organization_id=str(org_id), city=payload.city)
+    return OrganizationCity(organization_id=org_id, city=payload.city)
 
 
 # A name to show for every member: accounts made before names were required

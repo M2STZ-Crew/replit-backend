@@ -17,7 +17,7 @@ import Icon from '../components/ui/Icon.jsx';
 import { useConsole } from '../components/ConsoleShell.jsx';
 import { useLiveFeed } from '../live/LiveFeed.jsx';
 import { useLiveUnits } from '../live/useLiveUnits.js';
-import { PERM, can, governsAll } from '../lib/access.js';
+import { PERM, can, governsAll, yourOrg } from '../lib/access.js';
 import { AGENCY_LABEL, statusOf } from '../lib/status.js';
 import { foundOf, waterStatusOf } from '../lib/water.js';
 import BarangayLayer, { BARANGAY_ATTRIBUTION } from '../map/BarangayLayer.jsx';
@@ -34,6 +34,7 @@ import { t } from '../i18n/i18n.jsx';
 import { fireName, placeOf } from '../lib/place.js';
 import { AlarmBadge } from '../components/incidents/AlarmStatus.jsx';
 import Mark from '../components/ui/Mark.jsx';
+import StatusChip from '../components/ui/StatusChip.jsx';
 
 /* Live map (REPLIT (MAIN) 10 · A30 869:3563, A31 869:3858; PRD v13 §4.4):
  * every active Area on the shared map with the water sources, shelters,
@@ -138,7 +139,8 @@ function tipOf(key, r) {
   ].filter(Boolean).join(' · ');
 }
 
-function Selected({ inc, onClose, onOpen }) {
+function Selected({ inc, access, onClose, onOpen }) {
+  const ours = yourOrg(access, inc);
   const first = (inc.accepted_agencies ?? []).map((a) => AGENCY_LABEL[a] ?? a);
   const facts = [
     [t('Location'), <Place lat={inc.centroid_lat} lng={inc.centroid_lng} stacked />],
@@ -160,6 +162,8 @@ function Selected({ inc, onClose, onOpen }) {
       <span className="rpl-cell-chips is-row">
         <LifecycleChip status={inc.status} />
         <AlarmBadge incident={inc} />
+        {/* Another city's, which hasn't alerted this station (v1.12.69). */}
+        {ours.key === 'elsewhere' && <StatusChip tone={ours.tone} label={ours.label} />}
       </span>
       <dl className="rpl-facts">
         {facts.map(([t, v]) => (
@@ -431,6 +435,7 @@ export default function LiveMapPage({
         <Selected
           key={selected.id}
           inc={selected}
+          access={access}
           onClose={() => setSelectedId(null)}
           onOpen={() => onOpenIncident(selected.id)}
         />

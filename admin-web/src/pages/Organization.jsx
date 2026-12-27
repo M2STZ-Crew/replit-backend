@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { api } from '../api/client.js';
 import { agencyLabel, useAuth } from '../auth.jsx';
+import CityDialog from '../components/CityDialog.jsx';
 import { useConsole } from '../components/ConsoleShell.jsx';
 import { EmptyState, PageHeader, StatePanel, StatusChip } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
 
 /* Organisation (REPLIT (MAIN) 10 · A47 875:7012): the signed-in Admin's own
  * organisation — its profile, how many Coordinators and Responders it has,
- * and its equipment.
+ * and its equipment. Its Admin says which city it is in (v1.12.69).
  *
  * The design's "Accepted by … on …", roster size from the affiliate request
  * and per-organisation alert sound are not stored with an organisation yet,
@@ -40,12 +41,13 @@ function Facts({ rows }) {
 
 export default function Organization({ onNavigate }) {
   const { user } = useAuth();
-  const { org } = useConsole();
+  const { org, console: access } = useConsole();
   const profile = org?.profile ?? null;
   const [people, setPeople] = useState([]);
   const [equipment, setEquipment] = useState([]);
   const [phase, setPhase] = useState('loading');
   const [error, setError] = useState(null);
+  const [moving, setMoving] = useState(false);
 
   const load = useCallback(async () => {
     if (!profile) return;
@@ -106,6 +108,19 @@ export default function Organization({ onNavigate }) {
   const profileRows = [
     [t('Type'), agencyLabel(profile.agency_type)],
     [t('Admin'), [user?.full_name, user?.email].filter(Boolean).join(' · ') || '—'],
+    ...(profile.city === undefined ? [] : [[t('City'), (
+      <>
+        {profile.is_central_hub ? t('All of Metro Manila') : profile.city ?? t('Not chosen yet')}
+        {!profile.is_central_hub && access.permissions?.length > 0 && (
+          <>
+            {' · '}
+            <button type="button" className="rpl-text-button rpl-text-button--inline" onClick={() => setMoving(true)}>
+              {profile.city ? t('Change city') : t('Choose a city')}
+            </button>
+          </>
+        )}
+      </>
+    )]]),
     [t('Address'), profile.address || t('Not on record')],
     [t('Contact'), contact || t('Not on record')],
     [t('Status'), profile.is_active ? t('Active') : t('Inactive')],
@@ -184,6 +199,12 @@ export default function Organization({ onNavigate }) {
           </section>
         </>
       )}
+      <CityDialog
+        open={moving}
+        org={profile}
+        onSaved={() => { setMoving(false); org.reloadDirectory(); }}
+        onClose={() => setMoving(false)}
+      />
     </div>
   );
 }
