@@ -216,12 +216,12 @@ class _Db:
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
         if query.lstrip().startswith("update public.users"):
-            uid, agency, full_name, org, mobile, _by, personal = args
+            uid, agency, full_name, org, mobile, _by, personal, practice = args
             u = self.users[uid]
             u.update(
                 role="response_team", agency_type=agency, full_name=full_name,
                 primary_org_id=org, mobile=mobile, is_active=True,
-                personal_email=personal,
+                personal_email=personal, is_practice=practice,
             )
             return self._row(u)
         agency, org, uid = args

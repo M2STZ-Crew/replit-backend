@@ -4,7 +4,8 @@ review (v1.12.41; the ladder and its reasons are app/services/report_strikes.py)
 Citizens: GET /report-strikes/me, POST /report-strikes/me/{id}/appeal and
 /lesson. A coordinator gives the everyday strike while rejecting a fire
 (POST /incidents/{id}/reject with ``prank``); the central hub's Admins mark any
-other report, check 3rd and 4th steps, and decide appeals here.
+other report, check 3rd and 4th steps, and decide appeals here. Testing Admins
+do so for testing citizens, and only they (v1.12.66).
 """
 
 from __future__ import annotations
@@ -127,7 +128,8 @@ async def list_strikes(
     db: DatabaseDep,
     view: Annotated[Literal["to_check", "appeals", "all"], Query()] = "to_check",
 ) -> list[StrikeReviewItem]:
-    return [_item(item, user) for item in await strikes.review_queue(db, view)]
+    queue = await strikes.review_queue(db, view, user.is_practice)
+    return [_item(item, user) for item in queue]
 
 
 @router.post(
@@ -143,7 +145,7 @@ async def mark_prank(
     db: DatabaseDep,
 ) -> StrikeReviewItem:
     async with db.acquire() as conn, conn.transaction():
-        await strikes.assert_markable(conn, payload.report_id)
+        await strikes.assert_markable(conn, payload.report_id, user.is_practice)
         strike = await strikes.give(
             conn,
             report_id=payload.report_id,

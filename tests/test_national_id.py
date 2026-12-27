@@ -109,7 +109,8 @@ class _Db:
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
         q = self._note(query, args)
-        if q.startswith("select metadata->>'id_path'"):
+        if q.startswith("select uv.metadata->>'id_path'"):
+            assert "u.is_practice is false" in q
             if not self.pending:
                 return None
             return {

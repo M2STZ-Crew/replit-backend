@@ -56,7 +56,9 @@ export default function AdminRegistrationPage() {
 
   const rule = useMemo(() => ({
     test: (prefix) => RULE.test(prefix),
-    help: link?.prefix_help ?? t('3 to 30 letters or numbers; a hyphen may join them.'),
+    help: link?.prefix_help
+      ? t(link.prefix_help)
+      : t('Your organization and its city, such as bfp-makati. Letters, numbers and hyphens.'),
   }), [link]);
 
   const checkPrefix = useCallback(
@@ -96,6 +98,7 @@ export default function AdminRegistrationPage() {
   return (
     <AdminRegistration
       link={{ state: link.state, organization: link.organization, expiresAt: new Date(link.expires_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) }}
+      lead={link.lead}
       domain={link.suffix}
       rule={rule}
       checkPrefix={checkPrefix}

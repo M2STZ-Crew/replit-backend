@@ -12,6 +12,8 @@ link and things"). One set of rules for both:
   sees who is on a fire.
 * **The central hub and the system Admin** do that for everyone, and move one
   to another organization of the same agency. Not while they are on a fire.
+* **A testing Admin** finds and makes testing accounts only, and nobody else
+  finds those (v1.12.66).
 * No password passes through the console. The link goes to their own email. An
   Admin fills that in where there is none or it was never confirmed; once
   confirmed, only they change it, from Profile.
@@ -54,6 +56,7 @@ from app.services.access import admin_access
 from app.services.audit import record_audit
 from app.services.names import clean_name, is_valid_name
 from app.services.phone_verification import normalize_ph_mobile
+from app.services.practice import org_kind_sql, recipients_sql
 from app.services.responder_accounts import AGENCY_CODES, is_staff_address
 from app.services.responder_lifecycle import COORDINATOR, RESPONDER, StaffKind
 from app.services.staff_links import RESET_FOR, password_link, reset_email
@@ -91,7 +94,13 @@ _SELECT = """
       ) live on true
      where u.role = '{role}'
        and ($1::uuid is null or u.primary_org_id = $1)
+       and {kind}
 """
+
+
+def _select(admin: AuthenticatedUser, kind: StaffKind) -> str:
+    """The accounts of this role and of the Admin's own kind, testing or real."""
+    return _SELECT.format(role=kind.role, kind=recipients_sql(admin.is_practice))
 
 
 def scope_of(admin: AuthenticatedUser, kind: StaffKind) -> UUID | None:
@@ -134,11 +143,14 @@ def _mobile(raw: str | None) -> str | None:
     return normalize_ph_mobile(given) if given else None
 
 
-async def _organization(db: Database, org_id: UUID, kind: StaffKind) -> Any:
-    """An organization these accounts can be in: live, with staff addresses."""
+async def _organization(
+    db: Database, admin: AuthenticatedUser, org_id: UUID, kind: StaffKind
+) -> Any:
+    """An organization these accounts can be in: live, with staff addresses, and
+    of the Admin's own kind, testing or real."""
     org = await db.fetchrow(
-        "select id, name, agency_type::text as agency_type, is_active "
-        "from public.organizations where id = $1",
+        "select o.id, o.name, o.agency_type::text as agency_type, o.is_active "
+        f"from public.organizations o where o.id = $1 and {org_kind_sql(admin.is_practice)}",
         org_id,
     )
     if org is None:
@@ -172,7 +184,7 @@ async def one(
     """One account this Admin manages, or 404: another organization's is not
     found rather than refused, so ids cannot be probed."""
     row = await db.fetchrow(
-        f"{_SELECT.format(role=kind.role)} and u.id = $2", scope_of(admin, kind), user_id
+        f"{_select(admin, kind)} and u.id = $2", scope_of(admin, kind), user_id
     )
     if row is None:
         raise NotFoundError(f"No {kind.noun} of yours has that id.")
@@ -184,7 +196,7 @@ async def everyone(
 ) -> list[AdminResponder]:
     """Who is on a fire first, then who can sign in, then by name."""
     rows = await db.fetch(
-        f"{_SELECT.format(role=kind.role)} "
+        f"{_select(admin, kind)} "
         "order by (live.area_id is not null) desc, u.is_active desc, "
         "u.full_name nulls last, u.email",
         scope_of(admin, kind),
@@ -201,8 +213,10 @@ async def preview_address(
     last: str,
     organization_id: UUID | None,
 ) -> str:
-    org = await _organization(db, _target(admin, organization_id, kind), kind)
-    return await lifecycle.next_address(db, first, last, org["agency_type"], kind)
+    org = await _organization(db, admin, _target(admin, organization_id, kind), kind)
+    return await lifecycle.next_address(
+        db, first, last, org["agency_type"], kind, practice=admin.is_practice
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -227,7 +241,7 @@ async def create(
     mobile = _mobile(payload.mobile)
     personal = lifecycle.own_email(str(payload.personal_email), kind)
     assert personal is not None  # the schemas require one
-    org = await _organization(db, org_id, kind)
+    org = await _organization(db, admin, org_id, kind)
     agency = org["agency_type"]
     new_id, address = await lifecycle.make_sign_in(
         db,
@@ -238,6 +252,7 @@ async def create(
         # Never used: they set their own from the email.
         password=secrets.token_urlsafe(24),
         kind=kind,
+        practice=admin.is_practice,
     )
     try:
         async with db.acquire() as conn, conn.transaction():
@@ -251,6 +266,7 @@ async def create(
                 mobile=mobile,
                 created_by=admin.id,
                 personal=personal,
+                practice=admin.is_practice,
             )
             await lifecycle.put_on_roster(conn, kind, org_id, new_id, title)
             await record_audit(
@@ -325,7 +341,7 @@ async def update(
     if "title" in sent:
         changes["title"] = _optional(payload.title)
     org: Any = (
-        await _organization(db, payload.organization_id, kind)
+        await _organization(db, admin, payload.organization_id, kind)
         if payload.organization_id
         else None
     )
@@ -340,6 +356,7 @@ async def update(
               left join public.organizations o on o.id = u.primary_org_id
              where u.id = $1 and u.role = '{kind.role}'
                and ($2::uuid is null or u.primary_org_id = $2)
+               and {recipients_sql(admin.is_practice)}
                for update of u
             """,
             user_id,

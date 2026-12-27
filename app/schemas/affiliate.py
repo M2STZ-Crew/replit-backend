@@ -126,6 +126,9 @@ class AdminRegistrationLink(BaseModel):
     state: Literal["valid", "expired", "used"]
     organization: str
     expires_at: datetime
+    # What stands before and after the part they choose. Only a testing
+    # organization's sign-in has something in front (v1.12.66).
+    lead: str = ""
     suffix: str
     prefix_help: str
 

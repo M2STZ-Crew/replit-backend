@@ -145,16 +145,19 @@ async def broadcast_field_request(item: dict[str, Any], event: str) -> None:
     )
 
 
-async def broadcast_availability(organization_id: UUID, away_since: datetime | None) -> None:
+async def broadcast_availability(
+    organization_id: UUID, away_since: datetime | None, practice: bool = False
+) -> None:
     """An organisation's Admin went away from the console, or came back
-    (v1.12.57): every Admin's console greys it out or lights it up again."""
+    (v1.12.57): every Admin's console greys it out or lights it up again. A
+    testing organisation's is for testing Admins (v1.12.66)."""
     await _note_to_admins(
         {
             "type": "organization_availability",
             "organization_id": str(organization_id),
             "away_since": away_since.isoformat() if away_since else None,
         },
-        False,
+        practice,
     )
 
 

@@ -17,6 +17,7 @@ import ZoomGate, { ICON_MIN_ZOOM, LAYER_MIN_ZOOM } from '../map/ZoomGate.jsx';
 
 import { api } from '../api/client.js';
 import { useConsole } from '../components/ConsoleShell.jsx';
+import { useAuth } from '../auth.jsx';
 import PlaceMarker from '../components/map/PlaceMarker.jsx';
 import { PointFacts, RISK } from '../components/map/PointDetail.jsx';
 import {
@@ -28,7 +29,7 @@ import {
   checkedDot, markerIcon, riskCircleStyle, riskRadius,
 } from '../components/map/markers.js';
 import WaterRequests, { WATER_REQUEST_LAYERS } from '../components/water/WaterRequests.jsx';
-import { PERM, can } from '../lib/access.js';
+import { PERM, answersMapRequests, can } from '../lib/access.js';
 import { degrees, fireName, knownAddress, mapsLink } from '../lib/place.js';
 import { statusOf } from '../lib/status.js';
 import { WATER_STATUS, checkOf, foundOf, waterStatusOf, when } from '../lib/water.js';
@@ -53,7 +54,10 @@ import Mark from '../components/ui/Mark.jsx';
  *  - "Into the side list": the list beside the map has the search, the status
  *    filter, each status in its colour, and the last check with who. A row
  *    opens its place on the map.
- * The server checks each of those again (map.manage, water.delete). */
+ *  - A testing Admin (v1.12.66) looks at the map, which is one for everybody,
+ *    and answers testing Coordinators' requests.
+ * The server checks each of those again (map.manage, map.requests,
+ * water.delete). */
 
 /* The map opens where this Admin left it, in this browser; the first time, at
  * street level in the middle of Metro Manila. */
@@ -467,8 +471,10 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
   const theme = useConsoleTheme();
   const [opening] = useState(lastView);
   const { console: access, refreshQueues } = useConsole();
+  const testing = Boolean(useAuth().user?.is_practice);
   const { incidents, loaded: feedLoaded } = useLiveFeed();
   const manages = can(access, PERM.MANAGE_MAP);
+  const answers = answersMapRequests(access);
   const deletesWater = can(access, PERM.DELETE_WATER);
   const mayDelete = (layer) => manages || (deletesWater && isWater(layer));
 
@@ -494,7 +500,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
   const [focus, setFocus] = useState(null);
-  const [requests, setRequests] = useState({ loading: manages, error: null, rows: [] });
+  const [requests, setRequests] = useState({ loading: answers, error: null, rows: [] });
   const [requestAttempt, setRequestAttempt] = useState(0);
   const editOpened = useRef(false);
   const panel = useRef(null);
@@ -533,7 +539,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
 
   // Coordinators' water changes awaiting an Admin (v1.12.43).
   useEffect(() => {
-    if (!manages) return undefined;
+    if (!answers) return undefined;
     let alive = true;
     setRequests((r) => ({ ...r, loading: r.rows.length === 0, error: null }));
     api.mapLayerRequests('pending')
@@ -546,7 +552,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
         if (alive) setRequests({ loading: false, error: e.message || t('The requests could not be loaded.'), rows: [] });
       });
     return () => { alive = false; };
-  }, [manages, requestAttempt]);
+  }, [answers, requestAttempt]);
 
   const flash = useCallback((msg, kind = 'ok') => setToast({ msg, kind }), []);
   useEffect(() => {
@@ -766,9 +772,11 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
           <p className="web-eyebrow">{t('Shared by every organization')}</p>
           <h1 className="web-page-title">{t('Map settings')}</h1>
         </div>
-        {manages ? (
+        {answers && (
           <Tabs label={t('Map settings')} className="mm-tabs" at={view} onPick={setView} tabs={tabs} />
-        ) : (
+        )}
+        {testing && <p className="mm-bar-note">{t('Testing accounts can look at the map, but not change it.')}</p>}
+        {!answers && !testing && (
           <p className="mm-bar-note">
             {deletesWater
               ? t('View only, except that you can delete water resources. Fire Volunteer, BFP and central hub Admins make the changes.')
@@ -1185,7 +1193,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
         </div>
       </div>
 
-      {view === 'requests' && manages && (
+      {view === 'requests' && answers && (
         <div className="mm-requests">
           <WaterRequests
             requests={requests.rows}
@@ -1193,6 +1201,7 @@ export default function MapManagement({ initialLayer, initialEdit = null, onOpen
             error={requests.error}
             onRetry={() => setRequestAttempt((n) => n + 1)}
             targetName={targetName}
+            testing={testing}
             onDecided={requestDecided}
           />
         </div>

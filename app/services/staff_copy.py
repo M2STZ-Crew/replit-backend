@@ -209,9 +209,11 @@ def map_request_decided(
     layer: str,
     operation: str,
     notes: str | None = None,
+    practice: bool = False,
 ) -> tuple[str, str]:
     """An Admin's answer to a coordinator's map change (v1.12.43): what was
-    asked, whether it is on the map now, and the Admin's note as written."""
+    asked, whether it is on the map now, and the Admin's note as written. A
+    testing coordinator's never goes on the map (v1.12.66)."""
     en_word, tl_word = _LAYER_WORD.get(layer, ("map item", "bagay sa mapa"))
     if language == "tl":
         title = "Naaprubahan ang pagbabago sa mapa" if approved else (
@@ -235,6 +237,12 @@ def map_request_decided(
             ("delete", True): f"The {en_word} you switched off is off the map now.",
             ("delete", False): f"Switching off the {en_word} was not approved.",
         }.get((operation, approved), title)
+    if practice and approved:
+        body = (
+            "Testing account ito, kaya walang nagbago sa mapa."
+            if language == "tl"
+            else "This is a testing account, so nothing changed on the map."
+        )
     return title, f"{body} {notes.strip()}" if notes and notes.strip() else body
 
 

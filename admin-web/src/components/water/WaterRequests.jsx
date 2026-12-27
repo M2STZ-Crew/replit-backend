@@ -88,8 +88,11 @@ function Request({ req, target, onDecide }) {
 }
 
 /* `requests` are the pending water ones; `targetName(req)` names the source a
- * change concerns; `onDecided(message)` reloads after an answer. */
-export default function WaterRequests({ requests, loading, error, onRetry, targetName, onDecided }) {
+ * change concerns; `testing` is a testing Admin, whose yes is only an answer;
+ * `onDecided(message)` reloads after an answer. */
+export default function WaterRequests({
+  requests, loading, error, onRetry, targetName, testing = false, onDecided,
+}) {
   const [deciding, setDeciding] = useState(null);
   const [note, setNote] = useState('');
 
@@ -104,9 +107,9 @@ export default function WaterRequests({ requests, loading, error, onRetry, targe
     if (kind === 'approve') await api.approveMapLayerRequest(req.id, text);
     else await api.rejectMapLayerRequest(req.id, text);
     setDeciding(null);
-    onDecided(kind === 'approve'
-      ? t('Approved. It is on every map now.')
-      : t('Rejected. The coordinator was told.'));
+    if (kind === 'reject') onDecided(t('Rejected. The coordinator was told.'));
+    else if (testing) onDecided(t('Approved. The coordinator was told.'));
+    else onDecided(t('Approved. It is on every map now.'));
   }
 
   if (loading) return <StatePanel kind="loading" skeleton="cards" rows={2} title={t('Loading requests…')} busy />;
@@ -130,7 +133,7 @@ export default function WaterRequests({ requests, loading, error, onRetry, targe
         open={Boolean(deciding)}
         eyebrow={deciding ? `${LAYER[deciding.req.layer_type]?.label ?? ''} · ${whatOf(deciding.req).label}` : ''}
         title={approving ? t('Approve this change?') : t('Reject this change?')}
-        description={approving
+        description={approving && !testing
           ? t('It goes on every map at once.')
           : t('Nothing on the map changes. The coordinator reads your note.')}
         confirmLabel={approving ? t('Approve') : t('Reject')}

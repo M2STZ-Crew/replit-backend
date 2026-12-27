@@ -34,6 +34,11 @@ The rules are REPLIT (MAIN) pass 6, A00 "Four permission variants":
   signs in as barangay76.admin@replit.com. Until then it was a Barangay Admin
   that also reviewed affiliates and IDs and looked after the map layers.
 
+**A testing Admin** (``users.is_practice``, v1.12.66) is any of these, for
+testing organisations, accounts and fires only (app/services/practice.py). The
+map is one for everybody, so it looks at it and changes nothing. It still
+answers what testing Coordinators propose for it.
+
 An Admin with no organisation is the **system** account the console had
 before v13 (admin@replit.com): it keeps the full authority it always had, so
 nothing that worked stops working. It is not one of the four variants; it is
@@ -43,7 +48,7 @@ how the system owner runs the pilot.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from app.schemas.auth import AuthenticatedUser
@@ -57,7 +62,8 @@ DECIDE_OVERLAPS = "incidents.overlaps"
 COORDINATE = "incidents.coordinate"  # reject, fire out, dispatch: Coordinators' acts
 REVIEW_AFFILIATES = "affiliates.review"
 REVIEW_IDS = "verifications.review"
-MANAGE_MAP = "map.manage"  # add or change map layers, imports, layer requests
+MANAGE_MAP = "map.manage"  # add or change map layers, imports
+MAP_REQUESTS = "map.requests"  # answer what Coordinators propose for the map
 DELETE_WATER = "water.delete"
 REQUEST_ALARM = "alarm.request"
 DECIDE_ALARM = "alarm.decide"
@@ -79,6 +85,9 @@ _EVERY_ADMIN = frozenset(
     {ACKNOWLEDGE, DECIDE_OVERLAPS, DELETE_WATER, CREATE_COORDINATORS, MANAGE_RESPONDERS}
 )
 
+# What changes the map everybody has: never a testing Admin's (v1.12.66).
+CHANGES_THE_MAP = frozenset({MANAGE_MAP, DELETE_WATER})
+
 _SYSTEM = frozenset(
     {
         ACKNOWLEDGE,
@@ -88,6 +97,7 @@ _SYSTEM = frozenset(
         REVIEW_IDS,
         REVIEW_STRIKES,
         MANAGE_MAP,
+        MAP_REQUESTS,
         PRESS_CODES,
         DELETE_WATER,
         CREATE_COORDINATORS,
@@ -157,6 +167,13 @@ def admin_access(user: AuthenticatedUser) -> AdminAccess | None:
     Reads only the account and the organisation columns the user was loaded
     with (deps.get_current_user), so it is cheap to call on every check.
     """
+    access = _access(user)
+    if access is None or not user.is_practice:
+        return access
+    return replace(access, permissions=access.permissions - CHANGES_THE_MAP)
+
+
+def _access(user: AuthenticatedUser) -> AdminAccess | None:
     if user.role != "admin":
         return None
     if user.primary_org_id is None:
@@ -193,6 +210,7 @@ def admin_access(user: AuthenticatedUser) -> AdminAccess | None:
     permissions = set(_EVERY_ADMIN)
     if agency in FIRE_AGENCIES:
         permissions.add(MANAGE_MAP)
+        permissions.add(MAP_REQUESTS)
         permissions.add(PRESS_CODES)
     if agency == "fire_volunteer":
         permissions.add(REQUEST_ALARM)

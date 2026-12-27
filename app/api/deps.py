@@ -317,6 +317,11 @@ def require_admin_permission(
                 details={"required_roles": ["admin"], "your_role": user.role},
             )
         if not access.can(permission):
+            if user.is_practice and permission in console_access.CHANGES_THE_MAP:
+                raise ForbiddenError(
+                    "A testing account can look at the map, but not change it.",
+                    error_code="practice_account",
+                )
             raise ForbiddenError(
                 refusal,
                 details={"required_permission": permission, "variant": access.variant},
@@ -359,6 +364,15 @@ MapManager = Annotated[
         require_admin_permission(
             console_access.MANAGE_MAP,
             "Map layers are added and changed by Fire Volunteer, BFP and central hub Admins.",
+        )
+    ),
+]
+MapRequestReviewer = Annotated[
+    AuthenticatedUser,
+    Depends(
+        require_admin_permission(
+            console_access.MAP_REQUESTS,
+            "Map changes are approved by Fire Volunteer, BFP and central hub Admins.",
         )
     ),
 ]

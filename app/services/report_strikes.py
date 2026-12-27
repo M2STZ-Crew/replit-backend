@@ -58,6 +58,7 @@ from app.integrations.fcm import PushService, token_versions
 from app.schemas.auth import AuthenticatedUser
 from app.services.citizen_copy import Language, language_of, strike_message
 from app.services.notification_inbox import record_inbox
+from app.services.practice import asked_by_kind_sql, same_world_sql
 
 log = get_logger(__name__)
 
@@ -387,14 +388,16 @@ async def strike_counts(db: Db, reporters: Sequence[Mapping[str, Any]]) -> dict[
 # --------------------------------------------------------------------------- #
 # Giving, checking, appealing
 # --------------------------------------------------------------------------- #
-async def assert_markable(db: Db, report_id: UUID) -> None:
-    """A report is judged once its fire is rejected or closed as a false alarm."""
+async def assert_markable(db: Db, report_id: UUID, practice: bool) -> None:
+    """A report is judged once its fire is rejected or closed as a false alarm, by
+    an Admin of the fire's kind: testing or real."""
     ok = await db.fetchval(
-        """
+        f"""
         select exists (
             select 1 from public.area_reports ar
             join public.areas a on a.id = ar.area_id
             where ar.report_id = $1
+              and {same_world_sql(practice, "a")}
               and (a.status in ('rejected', 'declined')
                    or exists (select 1 from public.post_incident_reports p
                               where p.area_id = a.id and p.false_alarm))
@@ -489,9 +492,13 @@ async def give(
     return strike
 
 
-async def _locked(db: Db, strike_id: UUID) -> Strike:
+async def _locked(db: Db, strike_id: UUID, reader: AuthenticatedUser) -> Strike:
+    """The strike, locked; 404 when it is a citizen's of the other kind, testing
+    or real."""
     row = await db.fetchrow(
-        f"select {_COLUMNS} from public.report_strikes where id = $1 for update", strike_id
+        f"select {_COLUMNS} from public.report_strikes where id = $1 "
+        f"and {asked_by_kind_sql(reader.is_practice, 'user_id')} for update",
+        strike_id,
     )
     if row is None:
         raise NotFoundError("Strike not found.", error_code="strike_not_found")
@@ -509,7 +516,7 @@ async def check(
 ) -> Strike:
     """The second staff member's check of a 3rd or 4th step."""
     moment = now or datetime.now(UTC)
-    strike = await _locked(db, strike_id)
+    strike = await _locked(db, strike_id, reviewer)
     if strike.status != "awaiting_confirmation":
         raise ConflictError(
             "This strike is not waiting for a second check.", error_code="not_awaiting_check"
@@ -565,7 +572,7 @@ async def appeal(
         raise BadRequestError(
             "Say a little more about why this was not a prank.", error_code="appeal_too_short"
         )
-    strike = await _locked(db, strike_id)
+    strike = await _locked(db, strike_id, user)
     if not strike.belongs_to(user.id, phone_mac(user.phone, user.phone_verified)):
         raise NotFoundError("Strike not found.", error_code="strike_not_found")
     if not strike.can_appeal(moment):
@@ -596,7 +603,7 @@ async def decide_appeal(
 ) -> Strike:
     """Uphold or overturn an appeal; never by whoever gave the strike."""
     moment = now or datetime.now(UTC)
-    strike = await _locked(db, strike_id)
+    strike = await _locked(db, strike_id, reviewer)
     if strike.status != "active" or strike.appeal_state() != "pending":
         raise ConflictError(
             "There is no appeal waiting on this strike.", error_code="no_pending_appeal"
@@ -759,10 +766,14 @@ _VIEWS: dict[ReviewView, tuple[str, str]] = {
 }
 
 
-async def review_queue(db: Db, view: ReviewView, limit: int = 200) -> list[dict[str, Any]]:
-    """Strikes for the console, with who and what each concerns."""
+async def review_queue(
+    db: Db, view: ReviewView, practice: bool, limit: int = 200
+) -> list[dict[str, Any]]:
+    """Strikes for the console, with who and what each concerns: those of
+    testing citizens for a testing Admin, everyone else's for the others."""
     where, order = _VIEWS[view]
-    return await _review_rows(db, where, order, limit)
+    kind = asked_by_kind_sql(practice, "s.user_id")
+    return await _review_rows(db, f"{where} and {kind}", order, limit)
 
 
 async def review_item(db: Db, strike_id: UUID) -> dict[str, Any]:

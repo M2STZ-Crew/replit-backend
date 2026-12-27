@@ -145,7 +145,7 @@ class _Applications:
     async def fetchval(self, query: str, *args: Any) -> Any:
         if "select status::text" in query:
             return self.status if args[0] == self.id else None
-        if "select details" in query:
+        if "select r.details" in query:
             return self.details if args[0] == self.id else None
         raise AssertionError(query)
 
@@ -319,7 +319,7 @@ def test_the_link_says_where_it_stands(client: TestClient) -> None:
     _admin_wire(org)
     page = client.get("/affiliates/admin-registration", params={"token": _link(org)}).json()
     assert (page["state"], page["organization"], page["suffix"]) == (
-        "valid", "Hercules Fire Brigade", ".admin@replit.com"
+        "valid", "Hercules Fire Brigade", ".admin1@replit.com"
     )
     expired = client.get(
         "/affiliates/admin-registration", params={"token": _link(org, timedelta(seconds=-5))}
@@ -343,7 +343,7 @@ def test_the_link_says_where_it_stands(client: TestClient) -> None:
     ],
 )
 def test_the_prefix_is_checked(client: TestClient, prefix: str, status: str) -> None:
-    org = _Org(taken={"taken.admin@replit.com"})
+    org = _Org(taken={"taken.admin1@replit.com"})
     _admin_wire(org)
     answer = client.get(
         "/affiliates/admin-registration/check", params={"token": _link(org), "prefix": prefix}
@@ -355,11 +355,11 @@ def test_the_admin_is_made_and_emailed_a_password_link(client: TestClient) -> No
     org = _Org()
     auth, mail = _admin_wire(org)
     response = client.post(
-        "/affiliates/admin-registration", json={"token": _link(org), "prefix": "Hercules"}
+        "/affiliates/admin-registration", json={"token": _link(org), "prefix": "Hercules-Pasay"}
     )
     assert response.status_code == 201, response.text
-    assert response.json()["email"] == "hercules.admin@replit.com"
-    assert auth.created == ["hercules.admin@replit.com"]
+    assert response.json()["email"] == "hercules-pasay.admin1@replit.com"
+    assert auth.created == ["hercules-pasay.admin1@replit.com"]
     assert org.profile["org"] == org.id and org.profile["personal"] == "captain@brigade.example.com"
     assert org.audit == ["user.admin_registered"]
     (sent,) = mail.sent
@@ -370,7 +370,7 @@ def test_the_admin_is_made_and_emailed_a_password_link(client: TestClient) -> No
 
 @pytest.mark.parametrize(("used", "error"), [(True, "link_used"), (False, "taken")])
 def test_once_and_never_on_a_taken_sign_in(client: TestClient, used: bool, error: str) -> None:
-    org = _Org(has_admin=used, taken={"hercules.admin@replit.com"})
+    org = _Org(has_admin=used, taken={"hercules.admin1@replit.com"})
     auth, _ = _admin_wire(org)
     response = client.post(
         "/affiliates/admin-registration", json={"token": _link(org), "prefix": "hercules"}

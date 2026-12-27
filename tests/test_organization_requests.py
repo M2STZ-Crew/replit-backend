@@ -663,11 +663,9 @@ async def test_an_admin_goes_away_and_comes_back(
     assert not db.ran("update public.organizations") and len(audits) == 2
 
 
-async def test_only_an_organizations_own_real_admin_switches_it() -> None:
+async def test_only_an_organizations_own_admin_switches_it() -> None:
     with pytest.raises(ConflictError):
         await _switch(_Db(), _admin(None), True)
-    with pytest.raises(ForbiddenError):
-        await _switch(_Db(organization={"away_since": None}), _admin(practice=True), True)
     with pytest.raises(NotFoundError):
         await _switch(_Db(), _admin(), True)
 

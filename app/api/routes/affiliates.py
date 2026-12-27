@@ -8,6 +8,10 @@ Since v1.12.51 that Coordinator is always a new account, made like every
 other Coordinator since 6 November 2026: a made @replit.com sign-in, and a link
 to the contact email that confirms it and sets the password. An account that
 already exists is never touched, whatever its email.
+
+A testing hub reviews testing applications, and the organization it accepts is a
+testing one (v1.12.66). To try the public form, name the organization
+"Testing ..." (app/services/practice.py, ``application_kind_sql``).
 """
 
 from __future__ import annotations
@@ -61,6 +65,7 @@ from app.services.disposable_email import ensure_not_disposable
 from app.services.email_deliverability import ensure_deliverable
 from app.services.email_layout import EmailAction, RenderedEmail, render_email
 from app.services.names import ensure_valid_name, one_line
+from app.services.practice import application_kind_sql
 from app.services.responder_accounts import is_staff_address
 from app.services.responder_lifecycle import COORDINATOR
 
@@ -354,7 +359,9 @@ async def certificate_link(
 ) -> CertificateLink:
     details = _decoded(
         await db.fetchval(
-            "select details from public.affiliate_requests where id = $1", request_id
+            "select r.details from public.affiliate_requests r where r.id = $1 "
+            f"and {application_kind_sql(admin.is_practice)}",
+            request_id,
         )
     )
     path = (details or {}).get("sec_certificate_path")
@@ -397,15 +404,17 @@ async def list_affiliate_requests(
     ] = None,
 ) -> list[AffiliateRequestResponse]:
     """List affiliation requests, optionally filtered by status (admin)."""
+    kind = application_kind_sql(admin.is_practice)
     if status_filter is not None:
         rows = await db.fetch(
-            f"select {_COLS} from public.affiliate_requests "
-            "where status = $1::public.request_status order by created_at desc",
+            f"select {_COLS} from public.affiliate_requests r "
+            f"where status = $1::public.request_status and {kind} order by created_at desc",
             status_filter,
         )
     else:
         rows = await db.fetch(
-            f"select {_COLS} from public.affiliate_requests order by created_at desc"
+            f"select {_COLS} from public.affiliate_requests r where {kind} "
+            "order by created_at desc"
         )
     return [_to_response(r) for r in rows]
 
@@ -519,11 +528,11 @@ async def accept_affiliate_request(
     under Accounts.
     """
     req = await db.fetchrow(
-        """
+        f"""
         select organization_name, agency_type::text as agency_type, contact_email,
                contact_phone, address, details, status::text as status
-          from public.affiliate_requests
-         where id = $1
+          from public.affiliate_requests r
+         where id = $1 and {application_kind_sql(admin.is_practice)}
         """,
         request_id,
     )
@@ -557,6 +566,7 @@ async def accept_affiliate_request(
             # Never used: they set their own from the email.
             password=secrets.token_urlsafe(24),
             kind=COORDINATOR,
+            practice=admin.is_practice,
         )
 
     try:
@@ -581,6 +591,10 @@ async def accept_affiliate_request(
                 req["contact_phone"],
                 req["address"],
             )
+            if admin.is_practice:
+                await conn.execute(
+                    "update public.organizations set is_practice = true where id = $1", org_id
+                )
             row = await conn.fetchrow(
                 f"""
                 update public.affiliate_requests
@@ -616,6 +630,7 @@ async def accept_affiliate_request(
                     mobile=None,
                     created_by=admin.id,
                     personal=personal,
+                    practice=admin.is_practice,
                 )
                 await lifecycle.put_on_roster(conn, COORDINATOR, org_id, new_id, None)
                 await record_audit(
@@ -700,10 +715,11 @@ async def reject_affiliate_request(
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(
             f"""
-            update public.affiliate_requests
+            update public.affiliate_requests r
                set status = 'rejected', reviewed_by = $2, reviewed_at = now(),
                    review_notes = $3
              where id = $1 and status = 'pending'
+               and {application_kind_sql(admin.is_practice)}
             returning {_COLS}
             """,
             request_id,

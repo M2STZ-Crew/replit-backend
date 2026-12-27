@@ -62,7 +62,7 @@ from app.services.incident_notify import (
     notify_field_request_passed_on,
 )
 from app.services.org_standing import not_frozen_sql
-from app.services.practice import recipients_sql, same_world_sql
+from app.services.practice import org_kind_sql, recipients_sql, same_world_sql
 from app.services.water_names import hydrant_code_sql, hydrant_place_sql
 from app.services.water_status import CHECKED_SOURCES, checks_water, save_check, status_sql
 
@@ -441,7 +441,7 @@ async def _organizations_to_ask(
         )
     row = await db.fetchrow(
         f"select o.id, o.name, ({_can_answer_sql(practice)}) as answers "
-        "from public.organizations o where o.id = $1",
+        f"from public.organizations o where o.id = $1 and {org_kind_sql(practice)}",
         payload.to_organization_id,
     )
     if row is None:

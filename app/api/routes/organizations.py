@@ -11,7 +11,8 @@ from instead of having names typed.
 Every Admin may list the organisations on the network. An organisation's
 people are read by its own Admin, by the central hub (which reviews
 affiliates) and by the system Admin (pass 6 A00: Accounts — "creates own
-Coordinators").
+Coordinators"). A testing Admin reads testing organisations, every other Admin
+the real ones (v1.12.66).
 """
 
 from __future__ import annotations
@@ -32,7 +33,11 @@ from app.schemas.organization import (
 )
 from app.services.access import ALL_ORGANIZATIONS, admin_access
 from app.services.audit import record_audit
-from app.services.practice import recipients_sql
+from app.services.practice import (
+    assert_same_kind_organization,
+    org_kind_sql,
+    recipients_sql,
+)
 
 log = get_logger(__name__)
 
@@ -76,7 +81,7 @@ async def list_organizations(
         "(select count(*) from public.users au where au.primary_org_id = o.id "
         "and au.role = 'admin' and au.is_active "
         f"and {recipients_sql(admin.is_practice, 'au')}) as admin_count "
-        "from public.organizations o order by o.name"
+        f"from public.organizations o where {org_kind_sql(admin.is_practice)} order by o.name"
     )
     return [OrganizationSummary.model_validate(dict(r)) for r in rows]
 
@@ -91,19 +96,15 @@ async def set_my_availability(
 ) -> OrganizationAvailability:
     """Away from keyboard (ADM-71): only the Admin's own switch sets it.
 
-    Other Admins see the organisation greyed out with an AFK chip. Nothing is
-    blocked: requests still reach it, and its Coordinators still acknowledge.
+    Other Admins see the organisation greyed out with an AFK chip (a testing
+    one's, testing Admins). Nothing is blocked: requests still reach it, and its
+    Coordinators still acknowledge.
     """
     access = admin_access(admin)
     if access is None or access.organization_id is None:
         raise ConflictError(
             "The system account belongs to no organization, so it is never away.",
             error_code="no_organization",
-        )
-    if admin.is_practice:
-        raise ForbiddenError(
-            "A practice account can't change what other organizations see.",
-            error_code="practice_account",
         )
     org_id = access.organization_id
     async with db.acquire() as conn, conn.transaction():
@@ -135,7 +136,7 @@ async def set_my_availability(
             )
     if changed:
         log.info("organization_availability", organization_id=str(org_id), away=payload.away)
-        await broadcast_availability(org_id, since)
+        await broadcast_availability(org_id, since, admin.is_practice)
     return OrganizationAvailability(organization_id=org_id, away_since=since)
 
 
@@ -192,9 +193,7 @@ async def list_org_personnel(
     if access is not None and not access.can(ALL_ORGANIZATIONS):
         if access.organization_id != org_id:
             raise ForbiddenError("You can see the people of your own organization only.")
-    exists = await db.fetchval("select 1 from public.organizations where id = $1", org_id)
-    if exists is None:
-        raise NotFoundError("Organization not found.")
+    await assert_same_kind_organization(db, org_id, admin)
     rows = await db.fetch(
         f"""
         {PERSONNEL_SELECT}

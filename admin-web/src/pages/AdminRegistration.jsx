@@ -11,7 +11,9 @@ import Mark from '../components/ui/Mark.jsx';
  * (pages/AdminRegistrationPage.jsx, which reads the link from the server).
  *
  *   link        { state: 'valid' | 'expired' | 'used', organization, expiresAt? }
- *   domain      the fixed ending of the email, e.g. '.admin@example.org'
+ *   lead        what stands before their part: 'testing.' for a testing
+ *               organization, else nothing; the card below the field shows it
+ *   domain      the fixed ending of the email, e.g. '.admin1@example.org'
  *   rule        { test(prefix) -> boolean, help }   the integrator's prefix rule
  *   checkPrefix(prefix) -> Promise<'available' | 'taken' | 'not_allowed'>
  *   onCreate({ prefix, email }) -> Promise
@@ -58,7 +60,7 @@ function Ended({ link }) {
   );
 }
 
-export default function AdminRegistration({ link, domain, rule, checkPrefix, onCreate }) {
+export default function AdminRegistration({ link, lead = '', domain, rule, checkPrefix, onCreate }) {
   const [prefix, setPrefix] = useState('');
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -82,7 +84,7 @@ export default function AdminRegistration({ link, domain, rule, checkPrefix, onC
     return <AuthPanel><Ended link={link} /></AuthPanel>;
   }
 
-  const email = `${prefix.trim()}${domain}`;
+  const email = `${lead}${prefix.trim()}${domain}`;
   const shown = status ? STATUS[status] : null;
 
   async function submit(e) {

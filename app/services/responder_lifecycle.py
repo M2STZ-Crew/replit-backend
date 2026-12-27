@@ -25,6 +25,7 @@ from app.schemas.auth import AuthenticatedUser
 from app.services.audit import record_audit
 from app.services.disposable_email import ensure_not_disposable
 from app.services.names import one_line
+from app.services.practice import ADDRESS_LEAD
 from app.services.responder_accounts import (
     InvalidNameError,
     StaffRole,
@@ -55,16 +56,23 @@ COORDINATOR = StaffKind("sub_admin", "coordinator", "Coordinator", "Coordinator"
 
 
 async def next_address(
-    db: Database, first: str, last: str, agency: str, kind: StaffKind = RESPONDER
+    db: Database,
+    first: str,
+    last: str,
+    agency: str,
+    kind: StaffKind = RESPONDER,
+    *,
+    practice: bool = False,
 ) -> str:
     """The sign-in address an account of this name would get now."""
+    lead = ADDRESS_LEAD if practice else ""
     try:
         rows = await db.fetch(
             "select email from public.users where lower(email) like $1",
-            staff_like_pattern(first, last, agency, kind.key),
+            staff_like_pattern(first, last, agency, kind.key, lead=lead),
         )
         taken = [str(r["email"]) for r in rows if r["email"]]
-        return staff_email(first, last, agency, kind.key, taken)
+        return staff_email(first, last, agency, kind.key, taken, lead=lead)
     except InvalidNameError as exc:
         raise BadRequestError(str(exc)) from exc
 
@@ -90,6 +98,7 @@ async def make_sign_in(
     agency: str,
     password: str,
     kind: StaffKind = RESPONDER,
+    practice: bool = False,
 ) -> tuple[UUID, str]:
     """A new sign-in at the next free address: its id and the address.
 
@@ -99,7 +108,7 @@ async def make_sign_in(
     created: dict[str, Any] | None = None
     email = ""
     for attempt in range(3):
-        email = await next_address(db, first, last, agency, kind)
+        email = await next_address(db, first, last, agency, kind, practice=practice)
         try:
             created = await auth.admin_create_user(
                 email=email,
@@ -145,8 +154,10 @@ async def write_profile(
     mobile: str | None,
     created_by: UUID,
     personal: str,
+    practice: bool,
 ) -> None:
-    """Make a new sign-in's profile this kind of account."""
+    """Make a new sign-in's profile this kind of account. ``practice`` is that of
+    whoever makes it: a testing account only ever makes testing ones."""
     updated = await conn.execute(
         f"""
         update public.users
@@ -159,6 +170,7 @@ async def write_profile(
                personal_email = $7,
                personal_email_verified_at = null,
                is_active = true,
+               is_practice = $8,
                updated_at = now()
          where id = $1
         """,
@@ -169,6 +181,7 @@ async def write_profile(
         mobile,
         created_by,
         personal,
+        practice,
     )
     if updated.endswith(" 0"):
         raise ExternalServiceError("Account created but its profile was not found.")

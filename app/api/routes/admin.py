@@ -4,7 +4,8 @@ incident routing (v10 Section 2.6.2).
 RBAC is enforced by permission-scoped Admin dependencies (app/api/deps.py,
 app/services/access.py) on top of the DB authority triggers/RLS (defense in
 depth): creating an account of any role is the system Admin's, National ID
-review the central hub's.
+review the central hub's. A testing Admin finds and makes testing accounts only,
+and no other Admin finds those (v1.12.66).
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from app.schemas.admin import (
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.verification import VerificationResultResponse
 from app.services.national_id import BUCKET, notify_review_decided, remove_photos
+from app.services.practice import assert_same_kind_organization, recipients_sql
 
 log = get_logger(__name__)
 
@@ -58,6 +60,8 @@ async def create_user(
     auth: AuthClientDep,
 ) -> AuthenticatedUser:
     """Create a confirmed auth user (admin-only) and assign its role/agency/org."""
+    if payload.primary_org_id is not None:
+        await assert_same_kind_organization(db, payload.primary_org_id, admin)
     metadata = {"full_name": payload.full_name} if payload.full_name else None
     created = await auth.admin_create_user(
         email=str(payload.email),
@@ -75,7 +79,8 @@ async def create_user(
            set role = $2::public.user_role,
                agency_type = $3::public.agency_type,
                full_name = coalesce($4, full_name),
-               primary_org_id = $5
+               primary_org_id = $5,
+               is_practice = $6
          where id = $1
          returning id, email, phone, role, agency_type, verified_percent, badge,
                    full_name, primary_org_id
@@ -85,6 +90,7 @@ async def create_user(
         payload.agency_type,
         payload.full_name,
         payload.primary_org_id,
+        admin.is_practice,
     )
     if row is None:
         raise ExternalServiceError("User created but the profile row was not found.")
@@ -113,7 +119,7 @@ async def list_pending_verifications(
 ) -> list[PendingVerification]:
     """List manual-review verifications, with signed URLs for any uploaded images."""
     rows = await db.fetch(
-        """
+        f"""
         select uv.id, uv.user_id, u.email, u.full_name,
                uv.type::text as type, uv.status::text as status,
                uv.provider, uv.submitted_at,
@@ -123,6 +129,7 @@ async def list_pending_verifications(
         from public.user_verifications uv
         join public.users u on u.id = uv.user_id
         where uv.status = 'manual_review'
+          and {recipients_sql(admin.is_practice)}
           -- Not while the account is frozen for deletion (v1.12.35).
           and (to_jsonb(u) ->> 'deletion_requested_at') is null
         order by uv.submitted_at asc
@@ -151,20 +158,27 @@ async def list_pending_verifications(
 
 
 async def _discard_photos(
-    db: Database, storage: SupabaseStorageClient, verification_id: UUID
+    db: Database,
+    storage: SupabaseStorageClient,
+    verification_id: UUID,
+    admin: AuthenticatedUser,
 ) -> None:
     """Delete a pending review's photos, before its decision is recorded.
 
     In that order a decided review never holds them: if recording fails, the
-    reviewer decides again and the photos are simply already gone.
+    reviewer decides again and the photos are simply already gone. A review of
+    the other kind, testing or real, is not found: it comes first, so nothing
+    is decided about it either.
     """
     row = await db.fetchrow(
-        """
-        select metadata->>'id_path' as id_path,
-               metadata->>'selfie_path' as selfie_path,
-               metadata->>'qr_path' as qr_path
-        from public.user_verifications
-        where id = $1 and status = 'manual_review'
+        f"""
+        select uv.metadata->>'id_path' as id_path,
+               uv.metadata->>'selfie_path' as selfie_path,
+               uv.metadata->>'qr_path' as qr_path
+        from public.user_verifications uv
+        join public.users u on u.id = uv.user_id
+        where uv.id = $1 and uv.status = 'manual_review'
+          and {recipients_sql(admin.is_practice)}
         """,
         verification_id,
     )
@@ -197,7 +211,7 @@ async def approve_verification(
 ) -> VerificationResultResponse:
     """Approve a manual-review verification, awarding the National ID +50%."""
     settings = get_settings()
-    await _discard_photos(db, storage, verification_id)
+    await _discard_photos(db, storage, verification_id, admin)
     row = await db.fetchrow(
         """
         update public.user_verifications
@@ -242,7 +256,7 @@ async def reject_verification(
     storage: StorageClientDep,
 ) -> VerificationResultResponse:
     """Reject a manual-review verification (awards nothing)."""
-    await _discard_photos(db, storage, verification_id)
+    await _discard_photos(db, storage, verification_id, admin)
     row = await db.fetchrow(
         """
         update public.user_verifications

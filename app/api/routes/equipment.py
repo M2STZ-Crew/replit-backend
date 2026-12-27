@@ -2,6 +2,8 @@
 
 Reads are open to staff for their own organization (admin: any). Writes require a
 sub-admin of that organization, or admin. Equipment is owned by exactly one org.
+Whoever may reach any organization's reaches those of their own kind, testing or
+real (v1.12.66).
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from app.core.logging import get_logger
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.equipment import EquipmentCreate, EquipmentResponse, EquipmentUpdate
 from app.services.access import ALL_ORGANIZATIONS, admin_access
+from app.services.practice import assert_same_kind_organization, org_kind_sql
 
 log = get_logger(__name__)
 
@@ -57,13 +60,16 @@ async def list_equipment(
     if organization_id is not None:
         if not _can_view_org(user, organization_id):
             raise ForbiddenError("You may only view your own organization's equipment.")
+        await assert_same_kind_organization(db, organization_id, user)
         rows = await db.fetch(
             f"select {_COLS} from public.equipment where organization_id = $1 order by name",
             organization_id,
         )
     elif (access := admin_access(user)) is not None and access.can(ALL_ORGANIZATIONS):
         rows = await db.fetch(
-            f"select {_COLS} from public.equipment order by organization_id, name"
+            f"select {_COLS} from public.equipment e where exists ("
+            "select 1 from public.organizations o where o.id = e.organization_id "
+            f"and {org_kind_sql(user.is_practice)}) order by organization_id, name"
         )
     elif user.primary_org_id is not None:
         rows = await db.fetch(
@@ -89,6 +95,7 @@ async def get_equipment(
         raise NotFoundError("Equipment not found.")
     if not _can_view_org(user, row["organization_id"]):
         raise ForbiddenError("This equipment belongs to another organization.")
+    await assert_same_kind_organization(db, row["organization_id"], user)
     return EquipmentResponse.model_validate(dict(row))
 
 
@@ -104,11 +111,7 @@ async def create_equipment(
     """Add an equipment item to an organization (admin, or that org's sub-admin)."""
     if not _can_manage_org(user, payload.organization_id):
         raise ForbiddenError("You may only add equipment to your own organization.")
-    org = await db.fetchval(
-        "select 1 from public.organizations where id = $1", payload.organization_id
-    )
-    if org is None:
-        raise NotFoundError("Organization not found.")
+    await assert_same_kind_organization(db, payload.organization_id, user)
     row = await db.fetchrow(
         f"""
         insert into public.equipment
@@ -151,6 +154,7 @@ async def update_equipment(
         raise NotFoundError("Equipment not found.")
     if not _can_manage_org(user, org_id):
         raise ForbiddenError("You may only edit your own organization's equipment.")
+    await assert_same_kind_organization(db, org_id, user)
 
     fields = payload.model_dump(exclude_unset=True)
     if not fields:
@@ -188,6 +192,7 @@ async def delete_equipment(
         raise NotFoundError("Equipment not found.")
     if not _can_manage_org(user, org_id):
         raise ForbiddenError("You may only delete your own organization's equipment.")
+    await assert_same_kind_organization(db, org_id, user)
     await db.execute("delete from public.equipment where id = $1", equipment_id)
     log.info("equipment_deleted", equipment_id=str(equipment_id), by=str(user.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
