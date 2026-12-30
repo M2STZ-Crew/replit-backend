@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { api } from '../../api/client.js';
-import { PERM, acknowledgedByUs, actsOn, can, routedWord } from '../../lib/access.js';
+import { PERM, acknowledgedByUs, actsOn, askBlocked, can, routedWord } from '../../lib/access.js';
 import { cityWords } from '../../lib/cities.js';
 import { AGENCY_LABEL, OFF_FEED, alarmLabel, fireTypeText, statusLabel } from '../../lib/status.js';
 import { nextStep, stepText } from '../../lib/strikes.js';
@@ -30,14 +30,14 @@ import Mark from '../ui/Mark.jsx';
  * checks it again): acknowledge an Area routed to its organisation — first,
  * or adding its organisation to one already acknowledged — or follow one
  * routed elsewhere, view only (A25), without the reporters' details. A Fire
- * Volunteer Admin may ask BFP to raise the alarm on scene (A45).
+ * Volunteer Admin may ask BFP to raise the alarm on scene (A45), once somebody
+ * of its organisation is going; the central hub asks without (v1.12.70).
  *
  * On scene it also shows what the residents within 100 m answered, as counts
  * alone, and every request for help on this fire (A26).
  *
- * What is drawn is what the server returns, with the street looked up by
- * the console beside the degrees (components/Place.jsx) until the server
- * stores it. */
+ * What is drawn is what the server returns. The title says the place, in
+ * full; everything under it gives the degrees alone (v1.12.70). */
 
 const CLOCK = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 const CLOCK_S = new Intl.DateTimeFormat('en-PH', {
@@ -77,7 +77,7 @@ function alertedWords(step, own) {
 function timelineOf(d, evidence, rollCall) {
   const items = [];
   const push = (at, title, sub, tone) => at && items.push({ at, title, sub, tone });
-  push(d.reported_at, t('Incident created'), <>{t('First report,')}{' '}<Place lat={d.centroid_lat} lng={d.centroid_lng} /></>, 'live');
+  push(d.reported_at, t('Incident created'), <>{t('First report,')}{' '}<Place lat={d.centroid_lat} lng={d.centroid_lng} named /></>, 'live');
   (d.alerts ?? []).forEach((step) => {
     const { title, sub } = alertedWords(step, d.city);
     push(step.alerted_at, title, sub, 'neutral');
@@ -354,8 +354,9 @@ function Units({ active, arrived }) {
 }
 
 /* On scene (A26): the roll call, the requests for help on this fire, and, for
- * a Fire Volunteer Admin, asking BFP to raise the alarm. */
-function OnScene({ d, units, rollCall, requests, onOpenRequest, onAskAlarm }) {
+ * a Fire Volunteer Admin, asking BFP to raise the alarm: `notYet` says why it
+ * can't, where it can't. */
+function OnScene({ d, units, rollCall, requests, onOpenRequest, onAskAlarm, notYet = null }) {
   const pending = requests.some((i) => i.type === 'alarm' && i.open);
   // Passed on, a request shows where that stands: its copy would say it twice.
   const lines = requests.filter((i) => !(i.r.passes_on && requests.some((o) => o.r.id === i.r.passes_on)));
@@ -369,10 +370,17 @@ function OnScene({ d, units, rollCall, requests, onOpenRequest, onAskAlarm }) {
       {rollCall && <RollCall counts={rollCall} />}
       {lines.map((item) => <RequestLine key={item.key} item={item} onOpen={onOpenRequest} />)}
       {onAskAlarm && (
-        <button type="button" className="rpl-button rpl-button--secondary" onClick={onAskAlarm} disabled={pending}>
+        <button
+          type="button"
+          className="rpl-button rpl-button--secondary"
+          onClick={onAskAlarm}
+          disabled={pending || Boolean(notYet)}
+          aria-describedby={!pending && notYet ? 'rpl-ask-not-yet' : undefined}
+        >
           {pending ? t('Waiting for BFP to answer') : t('Ask BFP to raise the alarm')}
         </button>
       )}
+      {onAskAlarm && !pending && notYet && <p className="rpl-decision-note" id="rpl-ask-not-yet">{notYet}</p>}
     </section>
   );
 }
@@ -442,7 +450,7 @@ export default function IncidentDetail({
       : t('{confidence} ({count} reports)', { confidence: confidenceOf(d), count: d.report_count })],
     ...(d.fire_type ? [[t('Fire type'), [fireTypeText(d), d.fire_type_org_name].filter(Boolean).join(' · ')]] : []),
     ...(onScene && routed ? [[t('Units'), active.length ? <Units active={active} arrived={d.status === 'arrived'} /> : t('None assigned')]] : []),
-    [t('Location'), <Place lat={d.centroid_lat} lng={d.centroid_lng} stacked />],
+    [t('Location'), <Place lat={d.centroid_lat} lng={d.centroid_lng} named stacked />],
     [t('First report'), `${clock(d.reported_at)}${firstReport ? t(' · {percent}% verified reporter', { percent: firstReport.user_verified_percent ?? 0 }) : ''}`],
     [t('Organizations involved'), involved(d)],
   ];
@@ -452,9 +460,9 @@ export default function IncidentDetail({
     fireTypeText(d),
     d.report_count === 1 ? t('{count} report', { count: d.report_count }) : t('{count} reports', { count: d.report_count }),
   ].filter(Boolean).join(' · ');
-  const eyebrow = routed
-    ? `${fireName(d.designation)} · ${statusLabel(d)}`
-    : t('{designation} · {label} · not routed to {orgName}', { designation: fireName(d.designation), label: statusLabel(d), orgName });
+  const eyebrow = [
+    t('Incident'), statusLabel(d), !routed && t('not routed to {orgName}', { orgName }),
+  ].filter(Boolean).join(' · ');
 
   return (
     <div className="rpl-page rpl-incident">
@@ -525,13 +533,14 @@ export default function IncidentDetail({
                   requests={requests}
                   onOpenRequest={onOpenRequest}
                   onAskAlarm={mayAskAlarm ? onAskAlarm : null}
+                  notYet={askBlocked(access, d)}
                 />
               )}
             </>
           )}
 
           {live && can(access, PERM.PRESS_CODES) && (
-            <FireCodesPanel d={d} declares={routed} onPressed={onEvidenceChanged} />
+            <FireCodesPanel d={d} access={access} onPressed={onEvidenceChanged} />
           )}
 
           {(d.status === 'post_incident_report' || reports.length > 0) && (
@@ -599,7 +608,7 @@ export default function IncidentDetail({
                       {clock(r.created_at)} · {r.user_verified_percent ?? 0}{t('% verified')}{r.gps_discrepancy_flag ? t(' · photo GPS disagrees with the phone') : ''}
                       {!r.has_exif ? t(' · no photo GPS') : ''}
                     </span>
-                    <span className="rpl-cell-meta"><Place lat={r.device_lat} lng={r.device_lng} /></span>
+                    <span className="rpl-cell-meta"><Place lat={r.device_lat} lng={r.device_lng} named /></span>
                     {r.notes && <span className="rpl-evidence-note">“{r.notes}”</span>}
                     {(r.strike_id || r.reporter_strikes > 0 || (canMark && r.reporter_id)) && (
                       <span className="rpl-evidence-strike">

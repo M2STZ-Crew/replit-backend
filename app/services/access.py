@@ -30,7 +30,9 @@ The rules are REPLIT (MAIN) pass 6, A00 "Four permission variants":
   not separated admin, fire, medic and barangay; it is all in one"). It has
   everything the system account has, and asks BFP to raise the alarm (only
   BFP sets levels, 26 Nov 2026); its acknowledgements are recorded under
-  Barangay, its own agency. It
+  Barangay, its own agency. It asks, and presses fire codes, without going to
+  the fire: a hub has no crews (28 Dec 2026; app/services/incident.py,
+  ``assert_org_going``). It
   signs in as barangay76.admin@replit.com. Until then it was a Barangay Admin
   that also reviewed affiliates and IDs and looked after the map layers.
 

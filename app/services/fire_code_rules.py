@@ -13,7 +13,9 @@ crews outside the fire service only ask for more units or report a casualty.
 
 Coordinators and Admins are decided in the route: Fire Volunteer and BFP
 coordinators, and Admins with ``codes.press``. The app mirrors this
-(lib/models/fire_code_rules.dart).
+(lib/models/fire_code_rules.dart). Their organization must be going (v1.12.53),
+except the central hub's Admin, who has no crews to send (v1.12.70). FC-3 says
+that the fire is out: only those at the fire press it, the hub too.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from app.db.session import Database
 from app.schemas.auth import AuthenticatedUser
 from app.services.access import FIRE_AGENCIES
 
+FIRE_OUT_CODE = "FC-3"
 CALL_FOR_HELP = frozenset({"FC-7", "FC-8"})
 AFTER_FIRE = frozenset({"FC-4", "FC-5"})
 

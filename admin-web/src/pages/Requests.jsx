@@ -12,7 +12,7 @@ import {
   EmptyState, Icon, Mark, PageHeader, Pager, SearchBox, Select, StatePanel, StatusChip, Tabs, usePager,
 } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
-import { PERM, can, concerns, mayWithdraw } from '../lib/access.js';
+import { PERM, askBlocked, can, concerns, governsAll, mayWithdraw } from '../lib/access.js';
 import { fireAt, fireName } from '../lib/place.js';
 import {
   askable, asksOthers, dayOrClock, decidesAlarms, fromTo, itemIcon, itemTitle, requestItems,
@@ -126,6 +126,9 @@ export default function Requests({
     () => incidents.filter((i) => ['verified', 'en_route', 'arrived'].includes(i.status) && concerns(access, i)),
     [incidents, access],
   );
+  // Those BFP can be asked to raise: this organisation is going, or it is the
+  // central hub, and somebody has said what is burning (v1.12.70).
+  const raisable = useMemo(() => live.filter((i) => !askBlocked(access, i)), [live, access]);
   const others = useMemo(() => askable(organizations, access), [organizations, access]);
   const items = useMemo(() => (lists ? requestItems(access, me, lists) : []), [access, me, lists]);
 
@@ -197,6 +200,9 @@ export default function Requests({
         areas={passing ? [{ id: passing.area_id, designation: passing.area_designation }] : live}
         organizations={others}
         onAskBfp={!asking?.passesOn && can(access, PERM.REQUEST_ALARM) ? () => setAsking('alarm') : null}
+        bfpNotYet={raisable.length ? null : governsAll(access)
+          ? t('Only once a fire’s type is known')
+          : t('Only for a fire you are going to, once its type is known')}
         onClose={() => setAsking(null)}
         onSend={async (request) => {
           const sent = await api.askOrganizations(request);
@@ -210,7 +216,7 @@ export default function Requests({
       />
       <AlarmEscalationDialog
         open={asking === 'alarm'}
-        areas={live}
+        areas={raisable}
         bfpName="BFP"
         onClose={() => setAsking(null)}
         onSend={async ({ areaId, level, justification }) => {
@@ -387,7 +393,7 @@ export default function Requests({
                             <span className="rpl-cell-title">{title}</span>
                             <span className="rpl-cell-meta">
                               {mixed
-                                ? requestPlace({ ...r, place_line: r.place_line ?? area?.place_line })
+                                ? requestPlace(r)
                                 : [fireName(r.area_designation) || t('Location not recorded'), now && statusOf(now).label].filter(Boolean).join(' · ')}
                             </span>
                           </span>

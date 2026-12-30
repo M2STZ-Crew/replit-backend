@@ -198,7 +198,7 @@ export default function HelpDetail({ request: r, onBack, onOpenIncident, onAsk, 
           ? t('To {organization} · {time}', { organization: r.to_organization_name, time: clock(r.created_at) })
           : [from, whose, clock(r.created_at)].filter(Boolean).join(' · ')}
         title={title}
-        description={t('For {area} · {urgency} urgency', { area: requestPlace(r, ', '), urgency })}
+        description={t('For {area} · {urgency} urgency', { area: requestPlace(r), urgency })}
       />
 
       <div className="rpl-incident-grid">
@@ -282,7 +282,7 @@ export default function HelpDetail({ request: r, onBack, onOpenIncident, onAsk, 
         open={asking === 'accepted'}
         eyebrow={from}
         title={t('Accept this request?')}
-        description={`${title} · ${requestPlace(r, ', ')}`}
+        description={`${title} · ${requestPlace(r)}`}
         confirmLabel={t('Accept')}
         onClose={() => setAsking(null)}
         onConfirm={async () => { await answer('accepted', note.trim()); setAsking(null); }}

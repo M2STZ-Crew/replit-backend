@@ -11,7 +11,7 @@ import {
 import { t } from '../i18n/i18n.jsx';
 import { useLiveEvents } from '../live/socket.js';
 import { momentText, useCiar } from '../lib/ciar.js';
-import { fireAt, fireName, placeTitle } from '../lib/place.js';
+import { fireAt, fireName } from '../lib/place.js';
 import { fireTypeText } from '../lib/status.js';
 import SearchBox from '../components/ui/SearchBox.jsx';
 import BackButton from '../components/ui/BackButton.jsx';
@@ -163,8 +163,8 @@ function ReportView({
       <BackButton onClick={onBack}>{t('All reports')}</BackButton>
       <PageHeader
         className="rpl-report-header"
-        eyebrow={[report.reference, fireName(report.area_designation), fireTypeText(report)].filter(Boolean).join(' · ')}
-        title={placeTitle({ place_line: report.place_line, designation: report.area_designation })}
+        eyebrow={[report.reference || t('Report'), fireTypeText(report)].filter(Boolean).join(' · ')}
+        title={fireName(report.place_line || report.area_designation)}
         description={sub}
         actions={(
           <button type="button" className="rpl-button rpl-button--secondary" onClick={download} disabled={pdf.busy}>

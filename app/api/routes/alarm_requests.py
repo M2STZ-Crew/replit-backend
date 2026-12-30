@@ -7,7 +7,8 @@ incident's WebSocket channel.
 
 In the Admin console (PRD v14 §3.4, §4.7; pass 6 A45, A46): a Fire Volunteer
 organisation's Admin asks BFP to raise the alarm on an incident routed to it,
-and the BFP Admin decides — the same acts as their Coordinators on mobile.
+and the BFP Admin decides — the same acts as their Coordinators on mobile. Who
+asks must be going to the fire (v1.12.53), except the central hub (v1.12.70).
 
 A request still waiting can be cancelled, and any request BFP did not approve
 can be deleted, by whoever asked, an Admin of their organisation, or the
@@ -270,7 +271,10 @@ async def create_alarm_request(
             "Coordinators, may ask for an alarm escalation."
         )
     await assert_admin_routed(db, payload.area_id, user, "ask BFP to raise its alarm")
-    await assert_org_going(db, payload.area_id, user, "ask BFP to raise its alarm")
+    # The central hub asks without going (v1.12.70).
+    await assert_org_going(
+        db, payload.area_id, user, "ask BFP to raise its alarm", hub_may=True
+    )
     level = payload.requested_alarm_level
     # A refusal in words rather than a 422: an older app still offers this level.
     if level == INITIAL_ALARM_LEVEL:
