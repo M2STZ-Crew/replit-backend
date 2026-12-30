@@ -61,15 +61,33 @@ test('one that has, or a server that can’t tell, is as it always was', () => {
 test('another city’s fire rings here from when it alerts this station, once', () => {
   const quiet = fire({ alerted: false });
   const known = new Set();
-  assert.deepEqual(newIn([quiet], known, new Set()), [quiet], 'new on the list');
+  assert.deepEqual(newIn(VOLUNTEERS, [quiet], known, new Set()), [quiet], 'new on the list');
   assert.equal(waitsForUs(VOLUNTEERS, quiet), false, 'without a sound');
   known.add(quiet.id);
   const wasQuiet = new Set([quiet.id]);
-  assert.deepEqual(newIn([quiet], known, wasQuiet), []);
+  assert.deepEqual(newIn(VOLUNTEERS, [quiet], known, wasQuiet), []);
   const called = { ...quiet, alerted: true, alerted_at: '2026-12-27T10:03:00Z' };
-  assert.deepEqual(newIn([called], known, wasQuiet), [called]);
+  assert.deepEqual(newIn(VOLUNTEERS, [called], known, wasQuiet), [called]);
   assert.ok(waitsForUs(VOLUNTEERS, called));
-  assert.deepEqual(newIn([called], known, new Set()), [], 'and not again at the next poll');
+  assert.deepEqual(newIn(VOLUNTEERS, [called], known, new Set()), [], 'and not again at the next poll');
+});
+
+test('a fire that asks for this agency only since a later report rings from then, once', () => {
+  const others = fire({ alerted: true });
+  const known = new Set([others.id]);
+  const wasQuiet = new Set([others.id]);
+  assert.equal(waitsForUs(POLICE, others), false);
+  assert.deepEqual(newIn(POLICE, [others], known, wasQuiet), [], 'still for others only');
+  const asked = {
+    ...others, requested_agencies: ['bfp', 'fire_volunteer', 'police'], alerted_at: '2026-12-27T10:06:00Z',
+  };
+  assert.deepEqual(newIn(POLICE, [asked], known, wasQuiet), [asked]);
+  assert.ok(waitsForUs(POLICE, asked));
+  assert.deepEqual(newIn(POLICE, [asked], known, new Set()), [], 'and not again at the next poll');
+  // Asked for in another city: listed as before, without a sound.
+  assert.deepEqual(newIn(POLICE, [{ ...asked, alerted: false }], known, wasQuiet), []);
+  // Who acts for every agency has had it since its first report.
+  assert.equal(concerns(HUB, others), true);
 });
 
 test('a poll that can’t tell calls nobody', () => {
@@ -78,7 +96,7 @@ test('a poll that can’t tell calls nobody', () => {
   const [kept, other] = keptQuiet([untold, fire({ id: 'fire-2', alerted: null })], wasQuiet);
   assert.equal(kept.alerted, false);
   assert.equal(other.alerted, null, 'one that was never quiet stays as it is');
-  assert.deepEqual(newIn([kept], new Set(['fire-1']), wasQuiet), []);
+  assert.deepEqual(newIn(VOLUNTEERS, [kept], new Set(['fire-1']), wasQuiet), []);
 });
 
 test('a console opened later goes by when the fire called it, not by its report', () => {
@@ -113,6 +131,10 @@ test('an organization away from its console is missed only on a fire that alerte
   assert.deepEqual(missed(fire({ alerts: [first] }), orgs), ['hub', 'makati', 'nowhere', 'pasay']);
   const all = { reach: 3, everyone: true, cities: [] };
   assert.deepEqual(missed(fire({ alerts: [first, all] }), orgs), ['hub', 'makati', 'nowhere', 'pasay', 'taguig']);
+  // What police were called to, asked for later, is not BFP's (v1.12.71).
+  const police = { reach: 1, everyone: false, cities: ['Makati', 'Taguig'], agencies: ['police'] };
+  assert.deepEqual(missed(fire({ alerts: [first, police] }), orgs), ['hub', 'makati', 'nowhere', 'pasay']);
+  assert.ok(alertedOrg(fire({ alerts: [first, police] }), org('taguig', 'Taguig', { agency_type: 'police' })));
   // From before v1.12.69, or outside Metro Manila: everyone was.
   assert.ok(alertedOrg(fire({ alerts: [] }), org('taguig', 'Taguig')));
   assert.ok(alertedOrg(fire(), org('taguig', 'Taguig')));

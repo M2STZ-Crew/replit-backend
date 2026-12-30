@@ -1842,6 +1842,10 @@ export const TAGALOG = {
   'The alarm was raised': 'Itinaas ang alarma',
   'More units were asked for': 'Humingi ng dagdag na unit',
   'Backup was asked for': 'Humingi ng backup',
+  // v1.12.71: an agency that only a later report asks for.
+  'Alerted {teams} in {cities}': 'Inalerto ang {teams} sa {cities}',
+  'Alerted {teams} in all of Metro Manila': 'Inalerto ang {teams} sa buong Metro Manila',
+  'Asked for after the first report': 'Hiningi pagkatapos ng unang report',
   'Which city is {org} in?': 'Saang lungsod ang {org}?',
   'Which city is it in?': 'Saang lungsod ito?',
   'Until you choose, every fire in Metro Manila alerts it.': 'Hangga’t hindi ka pumipili, inaalerto ito sa bawat sunog sa Metro Manila.',

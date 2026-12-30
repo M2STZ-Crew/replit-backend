@@ -83,6 +83,8 @@ class _OverlapDb:
     def __init__(self, keep: UUID, drop: UUID) -> None:
         self.keep, self.drop = keep, drop
         self.audits: list[tuple[str, UUID | None, UUID | None, dict[str, Any]]] = []
+        self.carried: list[tuple[Any, ...]] = []
+        self.carries = True
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
         q = " ".join(query.split())
@@ -105,6 +107,10 @@ class _OverlapDb:
     async def execute(self, query: str, *args: Any) -> str:
         if " ".join(query.split()).startswith("insert into public.audit_logs"):
             self.audits.append((args[3], args[5], args[6], json.loads(args[9])))
+        if "insert into public.area_alerts" in query:
+            self.carried.append(args)
+            if not self.carries:
+                raise RuntimeError("the database did not answer")
         return "UPDATE 1"
 
 
@@ -128,6 +134,20 @@ async def test_a_merge_is_kept_against_the_area_that_lives_on(overlap: _OverlapD
     assert area_id == overlap.keep
     assert meta["merged_designation"] == "Area 7.3"
     assert meta["kept_designation"] == "Area 7.1"
+
+
+@pytest.mark.parametrize("carries", [True, False])
+async def test_whom_the_merged_fire_alerted_counts_for_the_one_that_lives_on(
+    overlap: _OverlapDb, carries: bool
+) -> None:
+    """Or the next report would ring them again (v1.12.71); the merge stands
+    either way."""
+    overlap.carries = carries
+    await areas_route.merge_areas(
+        uuid4(), None, _user("sub_admin"), overlap  # type: ignore[arg-type]
+    )
+    assert overlap.carried == [(overlap.keep, overlap.drop)]
+    assert len(overlap.audits) == 1
 
 
 async def test_keeping_them_separate_is_kept_too(overlap: _OverlapDb) -> None:

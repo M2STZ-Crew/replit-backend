@@ -532,7 +532,9 @@ one of two Android channels the app creates:
   Since *v1.12.69* a new fire alerts the stations of its own city and of any
   city less than 1 km away; the neighbouring cities, then all of Metro Manila,
   join when help is needed, and see it without a sound until then
-  (`app/services/alert_reach.py`).
+  (`app/services/alert_reach.py`). Since *v1.12.71* an agency that only a later
+  report asks for, or the reporter with "Need more help?", is alerted then, by
+  the same rule.
 - **Updates**: the phone's own tone. Used for everything else (a resident's
   report progress).
 

@@ -15,11 +15,15 @@ the asked agencies, wherever in Metro Manila. 27 December 2026, answered:
   sound, and may go and help;
 - a station without a city, and the central hub: every fire at once, as before.
 
+An agency that only a later report asks for, or the reporter with "Need more
+help?", is alerted by the same rules from then on (v1.12.71). It heard nothing
+before: only a fire's first report sounded an alarm.
+
 What was alerted is kept in public.area_alerts, a row for each agency and step
 (migration 20261229090000). Whoever adds the row sends the alert, so a step goes
 out once. A fire without a row alerted everyone: one from before v1.12.69, or
-one whose look-up failed. A fire outside Metro Manila has no city, so it alerts
-everyone too. Practice fires and stations follow the same rules among
+one whose steps could not be written. A fire outside Metro Manila has no city, so
+it alerts everyone too. Practice fires and stations follow the same rules among
 themselves.
 
 The rules are plain functions here; app/services/incident_notify.py sends, and
@@ -177,21 +181,32 @@ class Alerted:
     def reach_of(self, agency: str) -> int:
         return max((s.reach for s in self.steps if s.agency == agency), default=0)
 
+    @property
+    def later(self) -> frozenset[str]:
+        """The agencies that were asked for only after the fire's first alert."""
+        first: dict[str, datetime] = {}
+        for s in self.steps:
+            if s.alerted_at is not None:
+                first[s.agency] = min(s.alerted_at, first.get(s.agency, s.alerted_at))
+        start = min(first.values(), default=None)
+        return frozenset(agency for agency, at in first.items() if at != start)
+
     def cities_of(self, agency: str) -> frozenset[str]:
         """The cities where this agency was alerted, by name."""
         return frozenset(c for s in self.steps if s.agency == agency for c in s.cities or ())
 
-    def steps_for(self, agency: str | None, city: str) -> list[Step]:
-        """The steps that alerted this agency's stations in this city.
+    def steps_for(self, agency: str | None, city: str | None) -> list[Step]:
+        """The steps that alerted this agency's stations in this city; without a
+        city, all of the agency's.
 
-        An agency only a later report asked for has no step of its own (nobody
-        is alerted then): for it, whether the fire's first alert went there.
+        An agency that nobody asked for has no step of its own, but an Admin's
+        console lists every fire: for it, whether the first alert went there.
         """
         steps = [s for s in self.steps if s.agency == agency]
         if not steps:
             first = min((s.reach for s in self.steps), default=0)
             steps = [s for s in self.steps if s.reach == first]
-        return [s for s in steps if s.cities is None or city in s.cities]
+        return [s for s in steps if city is None or s.cities is None or city in s.cities]
 
     def includes(self, agency: str | None, city: str | None) -> bool:
         """Whether this agency's stations in this city were alerted."""
@@ -338,6 +353,22 @@ on conflict (area_id, agency, reach) do nothing
 returning agency::text as agency
 """
 
+# What the fire $2 alerted was alerted for $1, which it was merged into. One
+# that has no step alerted everyone, and stays so.
+_CARRY_OVER_SQL = """
+insert into public.area_alerts as kept (area_id, agency, reach, cities, reason, alerted_at)
+select $1, al.agency, al.reach, al.cities, al.reason, al.alerted_at
+  from public.area_alerts al
+ where al.area_id = $2
+   and exists (select 1 from public.area_alerts k where k.area_id = $1)
+on conflict (area_id, agency, reach) do update
+   set cities = case when kept.cities is null or excluded.cities is null then null
+                     else array(select distinct c
+                                  from unnest(kept.cities || excluded.cities) as c
+                                 order by c) end,
+       alerted_at = least(kept.alerted_at, excluded.alerted_at)
+"""
+
 # Whether an account ($user), or anyone of its organization ($org), has
 # acknowledged the fire ($area) or is going or went to it.
 _ON_IT_SQL = """
@@ -427,6 +458,12 @@ async def record(
         ),
     )
     return {r["agency"] for r in rows}
+
+
+async def carry_over(db: Database, kept: UUID, merged: UUID) -> None:
+    """Whom a fire alerted counts for the one it was merged into: they do not
+    hear it again there, and hear of it when it needs more help (v1.12.71)."""
+    await db.execute(_CARRY_OVER_SQL, kept, merged)
 
 
 async def who_hears(db: Database, area_id: UUID, ids: Iterable[UUID]) -> set[UUID]:
@@ -524,31 +561,44 @@ def _for_station(
     hub's and one without a city hear every fire."""
     if user is None:
         return None, None
-    city = None if user.org_is_central_hub else user.org_city
-    agency = acting_agency(user)
-    if city is None:
+    if user.org_is_central_hub:
         return True, None
+    agency, city = acting_agency(user), user.org_city
     times = [s.alerted_at for s in alerted.steps_for(agency, city) if s.alerted_at is not None]
     return alerted.includes(agency, city), min(times, default=None)
 
 
+# Why an agency's first step was: the fire is new to it, or has no city.
+_FIRST = ("new", "no_place")
+
+
 def _by_step(alerted: Alerted, own: str | None) -> list[dict[str, Any]]:
     """Each step once, its agencies' cities together and the fire's own first. A
-    step that found nobody else to alert is left out."""
+    step that found nobody else to alert is left out. The agencies asked for
+    after the first alert have steps of their own, which name them."""
+    later = alerted.later
+    together: dict[tuple[int, datetime | None], list[Step]] = {}
+    for s in alerted.steps:
+        when = s.alerted_at if s.agency in later else None
+        together.setdefault((s.reach, when), []).append(s)
     steps = []
-    for reach in sorted({s.reach for s in alerted.steps}):
-        rows = [s for s in alerted.steps if s.reach == reach]
+    for reach, when in sorted(together, key=lambda k: (k[1] is not None, k[0], k[1])):
+        rows = together[reach, when]
         everyone = any(s.cities is None for s in rows)
         cities = sorted({c for s in rows for c in s.cities or ()}, key=lambda c: (c != own, c))
         if not everyone and not cities:
             continue
         times = [s.alerted_at for s in rows if s.alerted_at is not None]
+        reason = rows[0].reason
+        if when is not None and reason in _FIRST:
+            reason = "asked"
         steps.append(
             {
                 "reach": reach,
                 "everyone": everyone,
                 "cities": [] if everyone else cities,
-                "reason": rows[0].reason,
+                "agencies": [] if when is None else sorted({s.agency for s in rows}),
+                "reason": reason,
                 "alerted_at": min(times) if times else None,
             }
         )

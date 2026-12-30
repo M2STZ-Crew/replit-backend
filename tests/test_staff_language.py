@@ -8,6 +8,7 @@ differently for English staff.
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -67,6 +68,8 @@ class _StaffDb:
             ]
         if "role = 'sub_admin'" in query:
             return [{"id": u} for u in self.people]
+        if "insert into public.area_alerts" in query:
+            return [{"agency": row["agency"]} for row in json.loads(args[3])]
         return []
 
     async def execute(self, query: str, *args: Any) -> str:
