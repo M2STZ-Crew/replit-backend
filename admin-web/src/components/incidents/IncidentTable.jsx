@@ -20,9 +20,8 @@ import { AlarmBadge } from './AlarmStatus.jsx';
  * caller passes `yourOrg(inc)` — for an Admin that acts on some Areas only
  * (lib/access.js); for one that acts on every Area it would say the same on
  * every row. A fire of another city that hasn't alerted this station says "In
- * Makati" there (v1.12.69). The address line is the street, looked up by the
- * console until the server stores resolved_address (PRD v13 §4.10), beside the
- * degrees.
+ * Makati" there (v1.12.69). Under its name, which says the street and the
+ * barangay, are its degrees.
  *
  * Below 1280 px, beside the rail, the rows stack as cards (A85).
  *
@@ -93,7 +92,7 @@ function IncidentCards({
                   {fireName(inc.designation)}
                   {unread && <span className="web-sr-only">{t(', new since you last looked')}</span>}
                 </span>
-                <span className="rpl-cell-meta"><Place lat={inc.centroid_lat} lng={inc.centroid_lng} /> · {agenciesOf(inc)}</span>
+                <span className="rpl-cell-meta"><Place lat={inc.centroid_lat} lng={inc.centroid_lng} named /> · {agenciesOf(inc)}</span>
               </span>
             </div>
             <dl className="rpl-incident-card-stats">
@@ -170,7 +169,7 @@ export default function IncidentTable({
                         {fireName(inc.designation)}
                         {unread && <span className="web-sr-only">{t(', new since you last looked')}</span>}
                       </span>
-                      <span className="rpl-cell-meta"><Place lat={inc.centroid_lat} lng={inc.centroid_lng} /></span>
+                      <span className="rpl-cell-meta"><Place lat={inc.centroid_lat} lng={inc.centroid_lng} named /></span>
                     </span>
                   </span>
                 </th>

@@ -477,16 +477,20 @@ async def org_is_going(db: Database, area_id: UUID, user: AuthenticatedUser) -> 
 
 
 async def assert_org_going(
-    db: Database, area_id: UUID, user: AuthenticatedUser, act: str
+    db: Database, area_id: UUID, user: AuthenticatedUser, act: str, *, hub_may: bool = False
 ) -> None:
     """Only an organization going to the fire acts on it (26 Nov 2026: "the org
     can't mark fire out an incident if they're not going on that incident").
-    A 409 ``not_going``. The system account belongs to no organization."""
+    A 409 ``not_going``. The system account belongs to no organization.
+
+    ``hub_may``: what the central hub's Admin does without going, for the hub
+    has no crews to send (v1.12.70; 28 Dec 2026, "Yes, let it"): fire codes, and
+    asking BFP to raise the alarm. Fire out stays with those at the fire."""
     access = admin_access(user)
-    if access is not None and access.is_system:
+    if access is not None and (access.is_system or (hub_may and access.governs_all)):
         return
     if not await org_is_going(db, area_id, user):
-        raise ConflictError(
-            f"Tap I am going first: only an organization going to this fire can {act}.",
-            error_code="not_going",
-        )
+        rule = f"only an organization going to this fire can {act}."
+        # "I am going" is a Coordinator's button in the app; the console has none.
+        message = f"Tap I am going first: {rule}" if access is None else rule[0].upper() + rule[1:]
+        raise ConflictError(message, error_code="not_going")

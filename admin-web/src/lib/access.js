@@ -117,6 +117,42 @@ export function acknowledgedByUs(access, incident) {
   return (incident?.acceptances ?? []).some((a) => a.organization_id === orgId);
 }
 
+/// Whether this Admin's organisation has somebody on the way to a fire or at
+/// it (server v1.12.70). An older server doesn't say; it refuses by itself.
+export function isGoing(access, incident) {
+  const going = incident?.going_organization_ids;
+  if (!going || access?.variant === 'system') return true;
+  return going.includes(access?.organization?.id);
+}
+
+/// Whether this Admin acts on a fire from its desk: its organisation is going,
+/// or it is the central hub, which has no crews to send (v1.12.70).
+export function actsFromHere(access, incident) {
+  return governsAll(access) || isGoing(access, incident);
+}
+
+/// Why this Admin can't press a fire code on a live fire, or null. The server
+/// refuses the same (assert_org_going, under_control.assert_may_declare).
+export function codeBlocked(access, incident, code) {
+  if (!actsFromHere(access, incident)) return t('Only an organization going to this fire can press codes.');
+  // "Fire Out", which the hub too says only from the fire.
+  if (code === 'FC-3' && !isGoing(access, incident)) return t('Only those at the fire can say it is out.');
+  // FC-2 declares it under control (v1.12.49).
+  if (code === 'FC-2' && (!actsOn(access, incident) || incident?.status === 'reported')) {
+    return t('Only on an acknowledged fire routed to your organization.');
+  }
+  return null;
+}
+
+/// Why this Admin can't ask BFP to raise a fire's alarm yet, or null: nobody
+/// of its own is going, or nobody has said what is burning. The server refuses
+/// both (alarm_requests.py).
+export function askBlocked(access, incident) {
+  if (!actsFromHere(access, incident)) return t('Only an organization going to this fire can ask BFP.');
+  if (!incident?.fire_type) return t('You can ask once a fire team on scene says what is burning.');
+  return null;
+}
+
 /// The "Your org" chip of an incident row (A21, A22): routed and still to
 /// acknowledge, routed and acknowledged, or someone else's (view only). The
 /// first says "To acknowledge" since v1.12.50: the filter's and the

@@ -85,7 +85,9 @@ async def test_the_system_account_belongs_to_no_organization() -> None:
     ],
 )
 def test_fire_out_codes_and_asking_all_need_going(route: Any, act: str) -> None:
-    assert "assert_org_going(db, " in inspect.getsource(route)
+    # The central hub's Admin sends codes and asks without going since v1.12.70
+    # (test_hub_without_going.py); everybody else as before.
+    assert "assert_org_going(" in inspect.getsource(route)
     assert act in inspect.getsource(route)
 
 

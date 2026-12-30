@@ -1534,7 +1534,9 @@
   text-align: left;
   cursor: pointer;
 }
-.rpl-option:is(.is-off, :disabled) { cursor: not-allowed; opacity: 0.5; }
+/* Its help stays readable: it says why the option is off. */
+.rpl-option:is(.is-off, :disabled) { cursor: not-allowed; }
+.rpl-option:is(.is-off, :disabled) :is(.rpl-plate, .rpl-option-title, .rpl-option-go, .rpl-option-mark) { opacity: 0.5; }
 .rpl-option.is-on { padding: 6.5px 14.5px 6.5px 6.5px; border: 1.5px solid var(--focus); background: var(--accent-soft); }
 .rpl-option:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .rpl-option-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }

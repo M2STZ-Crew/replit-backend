@@ -147,7 +147,7 @@ export const TAGALOG = {
   'First report {clock}': 'Unang report {clock}',
   '{count} report': '{count} report',
   '{count} reports': '{count} report',
-  '{designation} · {label} · not routed to {orgName}': '{designation} · {label} · hindi ipinasa sa {orgName}',
+  'not routed to {orgName}': 'hindi ipinasa sa {orgName}',
   'Post-incident report': 'Post-incident report',
   'Timeline': 'Timeline',
   'What happened': 'Ano ang nangyari',
@@ -1180,7 +1180,7 @@ export const TAGALOG = {
   'Fire codes': 'Mga fire code',
   'Pressing a code records it and alerts whoever it is for. It does not change the incident’s status.': 'Kapag pinindot ang isang code, itatala ito at aabisuhan ang mga para rito. Hindi nito binabago ang status ng insidente.',
   'Press {name} on {fire}?': 'Pindutin ang {name} sa {fire}?',
-  'It goes on the incident’s timeline, and alerts the people it asks for with the fire alarm.': 'Lalabas ito sa timeline ng insidente, at aabisuhan ang mga hinihingan nito gamit ang fire alarm.',
+  'It goes on the incident’s timeline, and rings for the people it asks for.': 'Lalabas ito sa timeline ng insidente, at tutunog sa mga hinihingan nito.',
   'It goes on the incident’s timeline. Its crews and coordinators are told without a sound.': 'Lalabas ito sa timeline ng insidente. Sasabihan nang walang tunog ang mga crew at coordinator nito.',
   'Press code': 'Pindutin ang code',
   'Could not load the fire codes.': 'Hindi ma-load ang mga fire code.',
@@ -1859,4 +1859,13 @@ export const TAGALOG = {
   'No city yet': 'Wala pang lungsod',
   '{org} is in {city}': 'Nasa {city} ang {org}',
   'Set an organization’s city': 'Itinakda ang lungsod ng isang organisasyon',
+
+  // Fire codes and asking BFP: whoever is going, and the central hub (v1.12.70).
+  'Only an organization going to this fire can press codes.': 'Ang organisasyong papunta sa sunog na ito lang ang makakapindot ng code.',
+  'FC-3 is for those at the fire.': 'Ang FC-3 ay para sa mga nasa sunog.',
+  'Only those at the fire can say it is out.': 'Ang mga nasa sunog lang ang makakapagsabing patay na ito.',
+  'Only an organization going to this fire can ask BFP.': 'Ang organisasyong papunta sa sunog na ito lang ang makakahiling sa BFP.',
+  'You can ask once a fire team on scene says what is burning.': 'Makakahiling ka kapag sinabi na ng fire team na nasa lugar kung ano ang nasusunog.',
+  'Only once a fire’s type is known': 'Kapag alam na ang uri ng sunog',
+  'Only for a fire you are going to, once its type is known': 'Para sa sunog na pupuntahan ninyo, kapag alam na ang uri nito',
 };
