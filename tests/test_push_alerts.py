@@ -182,6 +182,8 @@ class _NotifyDb:
             return [
                 {"user_id": i, "fcm_token": f"tok-{n}"} for n, (i, _, _) in enumerate(self.staff)
             ]
+        if "insert into public.area_alerts" in query:
+            return [{"agency": row["agency"]} for row in json.loads(args[3])]
         return []
 
     async def execute(self, query: str, *args: Any) -> str:
@@ -263,7 +265,7 @@ async def test_staff_without_a_phone_still_get_the_inbox_row(
 
 
 # --------------------------------------------------------------------------- #
-# Only the first report of a fire alerts staff
+# The first report of a fire alerts staff; a later one, whom it adds (v1.12.71)
 # --------------------------------------------------------------------------- #
 @pytest.fixture
 def client() -> Iterator[TestClient]:
@@ -282,31 +284,39 @@ class _JoinedDb(_SubmitDb):
         return row
 
 
-@pytest.mark.parametrize(("db_class", "alerted"), [(_SubmitDb, True), (_JoinedDb, False)])
-def test_only_the_report_that_makes_the_incident_alerts_staff(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, db_class: type, alerted: bool
+ALERTS = ("notify_staff_new_incident", "alert_agencies_asked_later")
+
+
+@pytest.mark.parametrize(("db_class", "alert"), zip((_SubmitDb, _JoinedDb), ALERTS, strict=True))
+def test_the_report_that_makes_the_incident_alerts_staff_a_later_one_whom_it_adds(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, db_class: type, alert: str
 ) -> None:
     _wire(db_class(None), _Storage(), monkeypatch)
-    called: list[UUID] = []
+    called: list[str] = []
 
-    async def record(db: Any, area_id: UUID, *, reported_by: UUID) -> int:
-        called.append(area_id)
-        return 1
+    def record(name: str) -> Any:
+        async def alerted(db: Any, area_id: UUID, *, reported_by: UUID) -> int:
+            called.append(name)
+            return 1
 
-    monkeypatch.setattr(reports, "notify_staff_new_incident", record)
+        return alerted
+
+    for name in ALERTS:
+        monkeypatch.setattr(reports, name, record(name))
     assert _submit(client).status_code == 201
-    assert bool(called) is alerted
+    assert called == [alert]
 
 
+@pytest.mark.parametrize(("db_class", "alert"), zip((_SubmitDb, _JoinedDb), ALERTS, strict=True))
 def test_a_failed_staff_alert_does_not_fail_the_report(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, db_class: type, alert: str
 ) -> None:
-    _wire(_SubmitDb(None), _Storage(), monkeypatch)
+    _wire(db_class(None), _Storage(), monkeypatch)
 
     async def broken(*_: Any, **__: Any) -> int:
         raise RuntimeError("FCM down")
 
-    monkeypatch.setattr(reports, "notify_staff_new_incident", broken)
+    monkeypatch.setattr(reports, alert, broken)
     assert _submit(client).status_code == 201
 
 

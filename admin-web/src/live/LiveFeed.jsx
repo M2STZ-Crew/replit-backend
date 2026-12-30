@@ -61,6 +61,9 @@ import { isFollowed, openLiveSocket, useLiveEvents } from './socket.js';
 /// city is listed without ringing, counting or being told of. It rings like a
 /// new one from the moment it alerts this station: nobody there answered, its
 /// alarm went up, or someone asked for more units.
+///
+/// v1.12.71: so does one that asked for other agencies, once a later report or
+/// its reporter asks for this Admin's. It was in the list, and nothing rang.
 
 const POLL_MS = 12_000;
 const JUST_IN_MS = 4000;
@@ -122,8 +125,10 @@ export function LiveFeedProvider({ children }) {
   // Incidents ringing until acknowledged, newest first.
   const [alarmIds, setAlarmIds] = useState([]);
   const known = useRef(null);
-  // The fires of other cities that hadn't alerted this station at the last poll.
+  // The fires that weren't this Admin's business at the last poll, and those of
+  // them that are another city's, which had not alerted this station.
   const quiet = useRef(new Set());
+  const elsewhere = useRef(new Set());
   // When each incident came in while this console was open.
   const cameIn = useRef(new Map());
   const justIn = useCallback((id) => Date.now() - (cameIn.current.get(id) ?? 0) < JUST_IN_MS, []);
@@ -161,11 +166,11 @@ export function LiveFeedProvider({ children }) {
       });
     }
     let ring = [];
-    const list = rows && keptQuiet(rows, quiet.current);
+    const list = rows && keptQuiet(rows, elsewhere.current);
     if (list) {
       const ours = (inc) => concerns(accessRef.current, inc);
       if (known.current) {
-        const fresh = newIn(list, known.current, quiet.current);
+        const fresh = newIn(accessRef.current, list, known.current, quiet.current);
         fresh.forEach((inc) => cameIn.current.set(inc.id, Date.now()));
         ring = fresh.filter((inc) => !isAcknowledged(inc.id) && waitsForUs(accessRef.current, inc));
         notifyDesktop(ring);
@@ -176,8 +181,8 @@ export function LiveFeedProvider({ children }) {
           && now - calledAt(inc) < CATCH_UP_MS);
       }
       list.forEach((inc) => known.current.add(inc.id));
-      // BFP raised the alarm on one of ours since the last poll. One that called
-      // this station by it is a new incident here.
+      // BFP raised the alarm on one of ours since the last poll. One that is ours
+      // only since then is a new incident here.
       const raised = list.filter((inc) => {
         if (!levels.current.has(inc.id) || quiet.current.has(inc.id)) return false;
         const before = levels.current.get(inc.id);
@@ -187,7 +192,8 @@ export function LiveFeedProvider({ children }) {
           && ours(inc);
       });
       levels.current = new Map(list.map((inc) => [inc.id, inc.alarm_level]));
-      quiet.current = new Set(list.filter((inc) => inc.alerted === false).map((inc) => inc.id));
+      quiet.current = new Set(list.filter((inc) => !ours(inc)).map((inc) => inc.id));
+      elsewhere.current = new Set(list.filter((inc) => inc.alerted === false).map((inc) => inc.id));
       if (raised.length) {
         lines.current.push({ voice: 'alarm_raised', categories: raised.flatMap(categoriesOf) });
         notifyDesktopRaised(raised);
@@ -270,7 +276,7 @@ export function LiveFeedProvider({ children }) {
   }, []);
 
   const acknowledge = useCallback((ids) => {
-    // Looking at another city's fire answers nothing: it may still call here.
+    // Looking at a fire that isn't ours answers nothing: it may still call here.
     const list = [ids].flat().filter((id) => !quiet.current.has(id));
     if (!list.length) return;
     recordAcknowledged(list);

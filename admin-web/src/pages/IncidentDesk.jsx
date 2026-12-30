@@ -66,7 +66,9 @@ const ENDED = ['closed', 'rejected', 'declined', 'merged'];
 const OTHER_LISTS = ['post_incident_report', 'closed'];
 
 // What of an incident's row says that its page is to be read again.
-const stamp = (inc) => JSON.stringify([inc.updated_at, inc.status, inc.accepted_agencies, inc.alerted]);
+const stamp = (inc) => JSON.stringify([
+  inc.updated_at, inc.status, inc.requested_agencies, inc.accepted_agencies, inc.alerted,
+]);
 
 // Report due is another list's, read when it is picked: nothing to test here.
 function hasStatus(access, inc, key) {

@@ -31,7 +31,10 @@ from app.services.clustering import cluster_report
 from app.services.exif import extract_gps, validate_image
 from app.services.geo import haversine_m
 from app.services.incident import active_area_sql, status_for_citizen_app
-from app.services.incident_notify import notify_staff_new_incident
+from app.services.incident_notify import (
+    alert_agencies_asked_later,
+    notify_staff_new_incident,
+)
 from app.services.map_feed import publish_area_change
 from app.workers.neighborhood import notify_area_neighbors
 
@@ -289,13 +292,16 @@ async def submit_report(
     except Exception:
         log.error("immediate_neighbor_notify_failed", area_id=str(area_id), exc_info=True)
     # The first report makes the incident: tell the staff who can see it, with
-    # the fire alarm (v1.12.6). A report joining a known fire is news on the
-    # dashboard, not another alarm.
-    if area["report_count"] == 1:
-        try:
-            await notify_staff_new_incident(db, area_id, reported_by=user.id)
-        except Exception:
-            log.error("staff_new_incident_notify_failed", area_id=str(area_id), exc_info=True)
+    # the fire alarm (v1.12.6). A report joining a known fire alerts only the
+    # agencies nobody asked for before (v1.12.71); to the others it is news on
+    # the dashboard, not another alarm.
+    alert = (
+        notify_staff_new_incident if area["report_count"] == 1 else alert_agencies_asked_later
+    )
+    try:
+        await alert(db, area_id, reported_by=user.id)
+    except Exception:
+        log.error("staff_new_incident_notify_failed", area_id=str(area_id), exc_info=True)
     await publish_area_change(db, area_id)
     if own_ack is not None:
         # The same broadcast an Accept makes: dashboards move it to Verified and

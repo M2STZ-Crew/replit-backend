@@ -58,7 +58,8 @@ def new_fire(language: Language, designation: str | None) -> tuple[str, str]:
     )
 
 
-# Why stations of another city are alerted (area_alerts.reason, v1.12.69).
+# Why stations are alerted after a fire's first alert (area_alerts.reason,
+# v1.12.69); "asked", those of an agency that is asked for only now (v1.12.71).
 _WHY: dict[str, dict[Language, str]] = {
     "unacknowledged": {
         "en": "No fire station has acknowledged this fire yet.",
@@ -76,15 +77,20 @@ _WHY: dict[str, dict[Language, str]] = {
         "en": "More units are needed at this fire.",
         "tl": "Kailangan pa ng mga unit sa sunog na ito.",
     },
+    "asked": {
+        "en": "Your team is now needed at this fire.",
+        "tl": "Kailangan na rin ang team mo sa sunog na ito.",
+    },
 }
 
 
 def help_needed(
     language: Language, designation: str | None, reason: str, level: str
 ) -> tuple[str, str]:
-    """A fire that needs more help, to the stations of the next cities, for whom
-    it is a new incident (v1.12.69, app/services/alert_reach.py). [level] is
-    BFP's own label ("2nd alarm")."""
+    """A fire that needs more help, to stations for whom it is a new incident:
+    those of the next cities (v1.12.69, app/services/alert_reach.py), or of an
+    agency asked for after the first alert (v1.12.71). [level] is BFP's own
+    label ("2nd alarm")."""
     name = in_language(designation, language)
     why = _WHY.get(reason, _WHY["more_units"])[language].format(level=level)
     if language == "tl":

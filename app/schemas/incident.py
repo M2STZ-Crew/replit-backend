@@ -86,7 +86,10 @@ class IncidentAlertStep(BaseModel):
     # All of Metro Manila; otherwise the cities, the fire's own first.
     everyone: bool = False
     cities: list[str] = Field(default_factory=list)
-    # new, no_place, unacknowledged, nobody_going, alarm, more_units or backup.
+    # Only of agencies asked for after the first alert: which (v1.12.71).
+    agencies: list[str] = Field(default_factory=list)
+    # new, no_place, unacknowledged, nobody_going, alarm, more_units or backup;
+    # asked, the first of such agencies'.
     reason: str
     alerted_at: datetime | None = None
 

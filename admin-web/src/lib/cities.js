@@ -23,9 +23,11 @@ export function otherCity(incident, org) {
 
 /// Whether a fire alerted [org]'s stations, by the steps it tells (`alerts`).
 /// Its own city's always; the central hub and one without a city by every fire;
-/// and everyone by a fire that tells of no step, as before v1.12.69.
+/// and everyone by a fire that tells of no step, as before v1.12.69. A step that
+/// names agencies, those asked for later, is theirs alone (v1.12.71).
 export function alertedOrg(incident, org) {
   if (org.is_central_hub || !org.city || org.city === incident.city) return true;
   const steps = incident.alerts ?? [];
-  return !steps.length || steps.some((step) => step.everyone || step.cities.includes(org.city));
+  return !steps.length || steps.some((step) => (step.everyone || step.cities.includes(org.city))
+    && (!step.agencies?.length || step.agencies.includes(org.agency_type)));
 }

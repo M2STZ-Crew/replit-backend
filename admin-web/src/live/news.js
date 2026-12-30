@@ -28,19 +28,20 @@ export function waitsForUs(access, incident) {
 }
 
 /// Those of [list] that are new here since the last look: not [known] yet, or
-/// [quiet] until now, a fire of another city that has called this station.
-export function newIn(list, known, quiet) {
-  return list.filter((inc) => !known.has(inc.id) || (quiet.has(inc.id) && inc.alerted !== false));
+/// [quiet] until now: another city's, which has called this station, or one that
+/// asks for this Admin's agency only since a later report (v1.12.71).
+export function newIn(access, list, known, quiet) {
+  return list.filter((inc) => !known.has(inc.id) || (quiet.has(inc.id) && concerns(access, inc)));
 }
 
-/// [list] with each [quiet] fire still quiet where the server couldn't tell this
-/// time (null): not knowing is no call.
-export function keptQuiet(list, quiet) {
-  return list.map((inc) => (inc.alerted == null && quiet.has(inc.id) ? { ...inc, alerted: false } : inc));
+/// [list] with each fire [elsewhere] still so where the server couldn't tell
+/// this time (null): not knowing is no call.
+export function keptQuiet(list, elsewhere) {
+  return list.map((inc) => (inc.alerted == null && elsewhere.has(inc.id) ? { ...inc, alerted: false } : inc));
 }
 
-/// When a fire called this station: with its report, or later if it was
-/// another city's.
+/// When a fire called this station: with its report, or later if it was another
+/// city's or didn't ask for its agency at first.
 export function calledAt(incident) {
   return new Date(incident.alerted_at ?? incident.reported_at).getTime();
 }

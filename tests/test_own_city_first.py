@@ -11,6 +11,9 @@ station of the asked agencies, wherever in Metro Manila. Answered:
 - until then the others see it without a sound;
 - a station without a city, and the central hub, hear every fire.
 
+v1.12.71: an agency that only a later report asks for, or its reporter with
+"Need more help?", heard nothing. It is alerted then, by the same rules.
+
 What these pin runs on a small Metro Manila that answers the server's own
 questions. The questions themselves were asked of the real database, in a
 transaction that was rolled back.
@@ -34,6 +37,7 @@ from pydantic import ValidationError
 from app.api import deps
 from app.api.routes import (
     alarm_requests,
+    areas,
     auth,
     field_requests,
     fire_codes,
@@ -44,6 +48,7 @@ from app.core.exceptions import ForbiddenError, NotFoundError
 from app.integrations.fcm import PushResult
 from app.main import app
 from app.schemas.alarm import AlarmLevel
+from app.schemas.area import RequestAgenciesRequest
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.field_request import OrganizationRequestCreate
 from app.schemas.organization import CityUpdate
@@ -70,6 +75,7 @@ from app.services.alert_reach import (
     who_hears,
 )
 from app.services.citizen_copy import REPORTER_MESSAGES
+from app.services.incident import active_area_sql
 from app.services.staff_copy import help_needed
 from app.workers import coordinator_pings, station_alerts
 from tests import test_affiliation as application
@@ -108,9 +114,14 @@ class _World:
         on_it: Iterable[Person] = (),
         level: str | None = None,
         live: bool = True,
+        asked: Iterable[str] = ("fire_volunteer", "police"),
+        recent: bool = True,
         broken: str | None = None,
     ) -> None:
         self.people = list(people)
+        self.asked = list(asked)
+        self.recent = recent
+        self.now = NOW
         self.metres = FROM_PASAY if metres is None else metres
         self.consoles = list(consoles)
         self.steps = {(s.agency, s.reach): s for s in alerted}
@@ -139,7 +150,7 @@ class _World:
                 if (row["agency"], reach) not in self.steps:
                     cities = None if row["cities"] is None else frozenset(row["cities"])
                     self.steps[row["agency"], reach] = Step(
-                        row["agency"], reach, cities, reason, NOW
+                        row["agency"], reach, cities, reason, self.now
                     )
                     added.append({"agency": row["agency"]})
             return added
@@ -177,8 +188,8 @@ class _World:
         if "from public.areas a" in query:
             return {
                 "designation": "Near F. Victor Street", "is_practice": False,
-                "asked": ["fire_volunteer", "police"], "alarm_level": self.level,
-            } if self.live else None
+                "asked": self.asked, "alarm_level": self.level, "recent": self.recent,
+            } if self.live or active_area_sql("a") not in query else None
         raise AssertionError(f"not expected: {query}")
 
     async def execute(self, query: str, *args: Any) -> str:
@@ -391,7 +402,180 @@ async def test_what_cannot_be_worked_out_rings_everyone(
     pasay, qc = someone("Pasay"), someone("Quezon City")
     db = _World(pasay, qc, broken=broken)
     assert await incident_notify.notify_staff_new_incident(db, AREA) == 2  # type: ignore[arg-type]
-    assert heard(rung) == ids(pasay, qc) and not db.steps
+    assert heard(rung) == ids(pasay, qc)
+    # Written down where that works, or its next report would ring them again.
+    everyone = {("fire_volunteer", EVERYONE), ("bfp", EVERYONE), ("police", EVERYONE)}
+    assert set(db.steps) == (set() if "insert" in broken else everyone)
+    if not db.steps:
+        return
+    assert all(step.cities is None for step in db.steps.values())
+    assert await incident_notify.alert_agencies_asked_later(db, AREA) == 0  # type: ignore[arg-type]
+    assert heard(rung) == ids(pasay, qc) and len(rung) == 1
+
+
+async def test_two_reports_at_once_ring_each_agency_once(rung: list[dict[str, Any]]) -> None:
+    """Whichever writes a step down first alerts it."""
+    db = _World(someone("Pasay"), someone("Pasay", "police"), alerted=FIRST)
+    assert await incident_notify.notify_staff_new_incident(db, AREA) == 0  # type: ignore[arg-type]
+    assert rung == []
+
+
+# --------------------------------------------------------------------------- #
+# An agency asked for later (v1.12.71)
+# --------------------------------------------------------------------------- #
+WITH_MEDICAL = ("fire_volunteer", "medical", "police")
+
+
+async def test_an_agency_a_later_report_asks_for_rings_then(
+    rung: list[dict[str, Any]], shown: list[str]
+) -> None:
+    fire, police = someone("Pasay"), someone("Pasay", "police")
+    captain, makati = someone("Pasay", "medical", "sub_admin"), someone("Makati", "medical")
+    taguig = someone("Taguig", "medical")
+    db = _World(fire, police, captain, makati, taguig, alerted=FIRST, asked=WITH_MEDICAL)
+    later = incident_notify.alert_agencies_asked_later
+    assert await later(db, AREA) == 2  # type: ignore[arg-type]
+    # Its own city and the one across the street, as at a first alert; nobody
+    # who heard of the fire then hears it again.
+    assert heard(rung) == ids(captain, makati)
+    assert db.steps["medical", OWN_CITY].cities == {"Pasay", "Makati"}
+    [push] = rung
+    assert push["title"] == "Help needed: Near F. Victor Street"
+    assert push["body"] == "Your team is now needed at this fire. Open it to respond."
+    # A new incident to them, with their own alarm and reminders.
+    assert push["data"]["type"] == "incident_new" and push["sound"] == "medical"
+    assert db.pings == [(AREA, [captain.id])]
+    # Open screens read it again: medical's consoles ring from it.
+    assert shown == ["stations_alerted"]
+    # The next report asks for them too: they know.
+    assert await later(db, AREA) == 0  # type: ignore[arg-type]
+    assert len(rung) == 1 and shown == ["stations_alerted"]
+
+
+async def test_the_nearest_station_and_those_without_a_city_ring_too(
+    rung: list[dict[str, Any]],
+) -> None:
+    near, far = someone("Manila", "medical"), someone("Quezon City", "medical")
+    unplaced = someone(None, "medical")
+    db = _World(near, far, unplaced, alerted=FIRST, asked=WITH_MEDICAL)
+    await incident_notify.alert_agencies_asked_later(db, AREA)  # type: ignore[arg-type]
+    assert heard(rung) == ids(near, unplaced)
+
+
+async def test_only_who_is_not_on_it_already(rung: list[dict[str, Any]]) -> None:
+    """Among them a medic who reported it, and asked for their own team."""
+    there, asleep = someone("Pasay", "medical"), someone("Pasay", "medical")
+    db = _World(there, asleep, alerted=FIRST, asked=WITH_MEDICAL, on_it=[there])
+    await incident_notify.alert_agencies_asked_later(
+        db, AREA, reported_by=there.id  # type: ignore[arg-type]
+    )
+    assert heard(rung) == ids(asleep)
+
+
+async def test_a_console_without_a_crew_is_told_as_well(
+    rung: list[dict[str, Any]], shown: list[str]
+) -> None:
+    db = _World(alerted=FIRST, asked=WITH_MEDICAL, consoles=[("medical", "Pasay")])
+    await incident_notify.alert_agencies_asked_later(db, AREA)  # type: ignore[arg-type]
+    assert rung == [] and shown == ["stations_alerted"]
+    assert db.steps["medical", OWN_CITY].cities == {"Pasay"}
+
+
+async def test_of_two_that_ask_at_once_one_alerts(
+    rung: list[dict[str, Any]], shown: list[str]
+) -> None:
+    class _Late(_World):
+        async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+            if "insert into public.area_alerts" in query:
+                self.steps["medical", OWN_CITY] = Step("medical", OWN_CITY, frozenset({"Pasay"}))
+            return await super().fetch(query, *args)
+
+    db = _Late(someone("Pasay", "medical"), alerted=FIRST, asked=WITH_MEDICAL)
+    assert await incident_notify.alert_agencies_asked_later(db, AREA) == 0  # type: ignore[arg-type]
+    assert rung == [] and shown == []
+
+
+async def test_a_fire_that_alerted_nobody_yet_rings_as_a_new_one(
+    rung: list[dict[str, Any]],
+) -> None:
+    """Its first two reports came at one moment, and each took the other for the
+    first."""
+    fire, medic, me = someone("Pasay"), someone("Pasay", "medical"), someone("Pasay")
+    db = _World(fire, medic, me, someone("Quezon City"), asked=WITH_MEDICAL)
+    for reporter in (me.id, uuid4()):
+        await incident_notify.alert_agencies_asked_later(
+            db, AREA, reported_by=reporter  # type: ignore[arg-type]
+        )
+    assert heard(rung) == ids(fire, medic) and len(rung) == 2, "once, by the first of the two"
+    assert {push["title"] for push in rung} == {"Fire reported: Near F. Victor Street"}
+
+
+async def test_a_fire_from_before_the_steps_or_over_rings_nobody(
+    rung: list[dict[str, Any]], shown: list[str]
+) -> None:
+    medic = someone("Pasay", "medical")
+    for db in (
+        _World(medic, asked=WITH_MEDICAL, recent=False),
+        _World(medic, asked=WITH_MEDICAL, alerted=FIRST, live=False),
+    ):
+        assert await incident_notify.alert_agencies_asked_later(db, AREA) == 0  # type: ignore[arg-type]
+    assert rung == [] and shown == []
+
+
+@pytest.mark.parametrize("broken", ["from public.area_alerts al", "cross join fire", "insert into"])
+async def test_a_later_one_that_cannot_be_worked_out_rings_nobody(
+    broken: str, rung: list[dict[str, Any]]
+) -> None:
+    """Unlike a first alert: everyone may have heard of the fire already."""
+    db = _World(someone("Pasay", "medical"), alerted=FIRST, asked=WITH_MEDICAL, broken=broken)
+    with pytest.raises(RuntimeError):  # the report route logs it
+        await incident_notify.alert_agencies_asked_later(db, AREA)  # type: ignore[arg-type]
+    assert rung == []
+
+
+def test_what_they_are_told_in_both_languages() -> None:
+    assert help_needed("tl", "Near F. Victor Street", "asked", "") == (
+        "Kailangan ng tulong: Malapit sa F. Victor Street",
+        "Kailangan na rin ang team mo sa sunog na ito. Buksan ito para tumugon.",
+    )
+
+
+async def test_need_more_help_alerts_the_agency_it_adds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app said "Added: Medical." and nobody at medical was told."""
+    me = AuthenticatedUser(id=uuid4(), role="general_user")
+    order: list[str] = []
+    calls = _Calls()
+
+    async def alert(_db: Any, area_id: UUID, *, reported_by: UUID) -> int:
+        assert (area_id, reported_by) == (AREA, me.id)
+        order.append("alerted")
+        return 1
+
+    class _Db:
+        reports = [{"id": uuid4(), "selected_agencies": ["fire_volunteer"]}]
+
+        async def fetch(self, *_: Any) -> list[dict[str, Any]]:
+            return self.reports
+
+        async def execute(self, query: str, *args: Any) -> str:
+            assert args[1] == ["fire_volunteer", "medical"]
+            order.append("asked for")
+            return "UPDATE 1"
+
+    monkeypatch.setattr(areas, "alert_agencies_asked_later", alert)
+    monkeypatch.setattr(areas.fire_broadcast, "spawn", calls.spawn)
+    db: Any = _Db()
+    added = RequestAgenciesRequest(agencies=["medical"])
+    assert (await areas.request_area_agencies(AREA, added, me, db)).agencies == [
+        "fire_volunteer", "medical",
+    ]
+    await calls.run()
+    assert order == ["asked for", "alerted"]
+    # Not someone else's fire.
+    db.reports = []
+    with pytest.raises(NotFoundError):
+        await areas.request_area_agencies(AREA, added, me, db)
+    assert calls.jobs == []
 
 
 # --------------------------------------------------------------------------- #
@@ -622,10 +806,17 @@ async def test_codes_and_raises_ask_who_hears(monkeypatch: pytest.MonkeyPatch) -
 # --------------------------------------------------------------------------- #
 # The clock, and what else calls the next cities
 # --------------------------------------------------------------------------- #
-def _waiting(**changes: Any) -> dict[str, Any]:
+def _waiting(
+    reach: int = OWN_CITY, others: dict[str, int] | None = None, **changes: Any
+) -> dict[str, Any]:
+    """A fire as the clock reads it: the fire service was alerted up to `reach`,
+    each of the `others` as far as said."""
+    far = {"bfp": reach, "fire_volunteer": reach, **(others or {})}
+    steps = [(agency, step) for agency in sorted(far) for step in range(1, far[agency] + 1)]
     return {
-        "area_id": AREA, "alarm_level": None, "reach": OWN_CITY, "age": 200.0,
-        "since_neighbours": None, "acknowledged": [], "going": [], **changes,
+        "area_id": AREA, "alarm_level": None, "age": 200.0, "since_neighbours": None,
+        "agencies": [agency for agency, _ in steps], "reaches": [step for _, step in steps],
+        "acknowledged": [], "going": [], "more_units": False, **changes,
     }
 
 
@@ -653,6 +844,44 @@ def _waiting(**changes: Any) -> dict[str, Any]:
         ),
         (_waiting(alarm_level="fifth_alarm"), (EVERYONE, "alarm", set())),
         (_waiting(reach=NEIGHBOURS, age=9000.0, alarm_level="second_alarm"), None),
+        # Medical was asked for only after the neighbours were called: its own
+        # are needed as well, whatever they were called for (v1.12.71).
+        (
+            _waiting(NEIGHBOURS, {"medical": 1}, age=9000.0, alarm_level="second_alarm"),
+            (NEIGHBOURS, "alarm", set()),
+        ),
+        (
+            _waiting(NEIGHBOURS, {"medical": 1}, age=9000.0, more_units=True),
+            (NEIGHBOURS, "more_units", set()),
+        ),
+        (
+            _waiting(NEIGHBOURS, {"medical": 1}, age=300.0, since_neighbours=100.0),
+            (NEIGHBOURS, "unacknowledged", set()),
+        ),
+        (
+            _waiting(EVERYONE, {"medical": 1}, age=500.0, since_neighbours=300.0),
+            (EVERYONE, "unacknowledged", set()),
+        ),
+        # A crew is there by now, or nobody has asked for more: its own city's.
+        (_waiting(NEIGHBOURS, {"medical": 1}, age=900.0, going=["bfp"]), None),
+        (_waiting(NEIGHBOURS, {"medical": 1}, age=9000.0), None),
+        # Police that have answered are not asked about at every tick.
+        (
+            _waiting(
+                NEIGHBOURS, {"police": 1}, age=300.0, since_neighbours=100.0,
+                acknowledged=["police"],
+            ),
+            None,
+        ),
+        # An alarm calls their neighbours too.
+        (
+            _waiting(
+                NEIGHBOURS, {"police": 1}, alarm_level="third_alarm", acknowledged=["police"]
+            ),
+            (NEIGHBOURS, "alarm", set()),
+        ),
+        # Backup from one agency is no call for the others.
+        (_waiting(NEIGHBOURS, {"medical": 1}, age=100.0), None),
     ],
 )
 async def test_each_tick(
@@ -669,13 +898,38 @@ async def test_each_tick(
 
     class _Db:
         async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
-            assert args == (["bfp", "fire_volunteer"],)
+            assert args == (["bfp", "fire_volunteer"], "FC-7")
             return [fire]
 
     monkeypatch.setattr(station_alerts, "alert_more_stations", alert)
     told = await station_alerts.run_station_alerts(_Db())  # type: ignore[arg-type]
     assert calls == ([] if called is None else [called])
     assert told == (0 if called is None else 4)
+
+
+async def test_an_alarm_and_the_clock_each_call_whom_they_concern(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At a 2nd alarm nobody has acknowledged for long: police, who have, are
+    needed from the next cities; the fire service from everywhere."""
+    calls: list[tuple[int, str, set[str]]] = []
+
+    async def alert(_db: Any, _area: UUID, reach: int, reason: str, **kw: Any) -> int:
+        calls.append((reach, reason, set(kw["leave_out"])))
+        return 1
+
+    class _Db:
+        async def fetch(self, *_: Any) -> list[dict[str, Any]]:
+            return [
+                _waiting(
+                    NEIGHBOURS, {"police": 1}, age=400.0, since_neighbours=200.0,
+                    alarm_level="second_alarm", acknowledged=["police"],
+                )
+            ]
+
+    monkeypatch.setattr(station_alerts, "alert_more_stations", alert)
+    assert await station_alerts.run_station_alerts(_Db()) == 2  # type: ignore[arg-type]
+    assert calls == [(NEIGHBOURS, "alarm", set()), (EVERYONE, "unacknowledged", {"police"})]
 
 
 async def test_one_fire_that_fails_does_not_stop_the_others(
@@ -881,8 +1135,13 @@ async def test_a_fire_says_when_it_called_the_readers_station() -> None:
     assert await since(_account("Marikina")) == later + timedelta(minutes=5)
     # Not called, or called by no step: its report's time is the one to go by.
     assert await since(_account("Marikina", "fire_volunteer")) is None
-    assert await since(_account(None)) is None and await since(None) is None
+    assert await since(None) is None
     assert await since(_account("Taguig", org_is_central_hub=True)) is None
+    # One without a city hears every fire, and medical from when it was asked for.
+    assert await since(_account(None)) == NOW
+    db.steps["medical", OWN_CITY] = Step("medical", OWN_CITY, frozenset({"Pasay"}), "new", later)
+    assert await since(_account("Pasay", "medical")) == later
+    assert await since(_account(None, "medical")) == later
 
 
 async def test_the_steps_are_told_as_one_line_each() -> None:
@@ -902,6 +1161,35 @@ async def test_the_steps_are_told_as_one_line_each() -> None:
     assert len((await seen_by(quiet, None, [AREA]))[AREA].alerts) == 1
 
 
+async def test_an_agency_asked_for_later_is_a_step_of_its_own() -> None:
+    """Not one more city of the first alert, which it wasn't in."""
+    then, after = NOW + timedelta(minutes=6), NOW + timedelta(minutes=7)
+    db: Any = _World(alerted=[
+        *FIRST,
+        Step("fire_volunteer", NEIGHBOURS, frozenset({"Taguig"}), "alarm", NOW),
+        Step("barangay", OWN_CITY, frozenset({"Pasay"}), "new", then),
+        Step("medical", OWN_CITY, frozenset({"Pasay", "Makati"}), "new", then),
+        Step("medical", NEIGHBOURS, frozenset({"Manila"}), "alarm", after),
+    ])
+    alerts = (await seen_by(db, None, [AREA]))[AREA].alerts
+    assert [(a["agencies"], a["cities"], a["reason"], a["alerted_at"]) for a in alerts] == [
+        ([], ["Pasay", "Makati"], "new", NOW),
+        ([], ["Taguig"], "alarm", NOW),
+        (["barangay", "medical"], ["Pasay", "Makati"], "asked", then),
+        (["medical"], ["Manila"], "alarm", after),
+    ]
+    # Everywhere at once, where the fire has no city.
+    outside: Any = _World(alerted=[
+        Step("fire_volunteer", EVERYONE, None, "no_place", NOW),
+        Step("medical", EVERYONE, None, "no_place", then),
+    ])
+    [first, medical] = (await seen_by(outside, None, [AREA]))[AREA].alerts
+    assert (first["reason"], first["agencies"]) == ("no_place", [])
+    assert (medical["reason"], medical["agencies"], medical["everyone"]) == (
+        "asked", ["medical"], True,
+    )
+
+
 async def test_a_fire_from_before_is_everyones_and_an_unread_one_says_nothing() -> None:
     before: Any = _World()
     seen = (await seen_by(before, _account("Valenzuela"), [AREA]))[AREA]
@@ -911,7 +1199,8 @@ async def test_a_fire_from_before_is_everyones_and_an_unread_one_says_nothing() 
     assert await seen_by(before, _account("Pasay"), []) == {}
 
 
-def test_an_agency_only_a_later_report_asked_for_follows_the_first_alert() -> None:
+def test_an_agency_nobody_asked_for_follows_the_first_alert() -> None:
+    """An Admin's console lists every fire, also those not for its agency."""
     alerted = Alerted((
         *FIRST, Step("fire_volunteer", NEIGHBOURS, frozenset({"Taguig"}), "alarm"),
     ))

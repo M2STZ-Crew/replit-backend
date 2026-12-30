@@ -34,7 +34,7 @@ from app.schemas.roll_call import (
     FireOutVoteState,
 )
 from app.schemas.tracking import TrackingSnapshot
-from app.services import alarm_status
+from app.services import alarm_status, alert_reach, fire_broadcast
 from app.services.access import DECIDE_OVERLAPS, admin_access
 from app.services.audit import record_audit
 from app.services.clustering import recompute_area
@@ -45,6 +45,7 @@ from app.services.incident import (
     requested_sql,
     status_for_citizen_app,
 )
+from app.services.incident_notify import alert_agencies_asked_later
 from app.services.map_feed import AREA_SUMMARY_COLS, publish_area_change
 from app.services.practice import is_same_kind, same_world_sql
 from app.services.tracking import build_tracking_snapshot, can_track
@@ -253,7 +254,8 @@ async def request_area_agencies(
     user: CurrentUser,
     db: DatabaseDep,
 ) -> AreaAgenciesResponse:
-    """Append agencies to the caller's own report(s) in this area (no new report)."""
+    """Append agencies to the caller's own report(s) in this area (no new
+    report). Those the fire has not alerted yet hear of it now (v1.12.71)."""
     invalid = [a for a in payload.agencies if a not in _VALID_AGENCIES]
     if invalid:
         raise BadRequestError(f"Invalid agency selection: {', '.join(invalid)}.")
@@ -287,6 +289,7 @@ async def request_area_agencies(
         "area_agencies_added", area_id=str(area_id), user_id=str(user.id),
         added=payload.agencies,
     )
+    fire_broadcast.spawn(alert_agencies_asked_later(db, area_id, reported_by=user.id))
     return AreaAgenciesResponse(
         area_id=area_id,
         agencies=sorted(merged_all),
@@ -447,6 +450,11 @@ async def merge_areas(
         drop_id,
     )
     await db.execute("delete from public.area_reports where area_id = $1", drop_id)
+    # Best-effort: at worst someone hears of the fire a second time.
+    try:
+        await alert_reach.carry_over(db, keep_id, drop_id)
+    except Exception:
+        log.error("merge_alerts_not_carried_over", area_id=str(keep_id), exc_info=True)
     # 'merged' is its own terminal status (Section 4.1) — recording it as
     # 'rejected' would count every dispatcher merge as a false report.
     await db.execute(

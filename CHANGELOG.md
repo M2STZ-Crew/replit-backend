@@ -7,6 +7,36 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.71 — 31 December 2026 — An agency asked for later is alerted too
+
+Server and Admin console. No migration, and the app stays as it is. Only a fire's first
+report sounded an alarm. Medical, police or a barangay that only a later report asked for
+had the fire in their list and heard nothing. "Need more help?" in the app did the same:
+it answered "Added: Medical", and nobody at medical was told. (Every report asks for the
+fire service, so it always heard.)
+
+**Server**
+
+- **A later report alerts the agencies it adds, and so does "Need more help?".** Their
+  stations in the fire's own city, and in any city less than 1 km away, hear it first, by
+  the rule of a new fire (v1.12.69). The neighbouring cities' join when help is needed; if
+  it already is, at a 2nd alarm for example, within 20 seconds.
+- To them it is a new fire, with their own recording and the reason: "Help needed: Near F.
+  Victor Street. Your team is now needed at this fire. Open it to respond."
+- **Once.** Whoever asks for them next, they don't hear it again, and neither does anyone
+  who reported the fire or is on it already.
+- **Two reports in the same second** could each take the other for the first, and the fire
+  alerted nobody. Now one of them does.
+- When two incidents are merged, whoever the one alerted counts as alerted for the other,
+  so its next report doesn't alert them again.
+
+**Admin console**
+
+- It rings for such a fire as for a new one, also if the Admin had looked at it before.
+  An open page changes from "View only" to "Acknowledge" by itself.
+- An incident's timeline says it: "Alerted Medical in Pasay and Makati", "Asked for after
+  the first report".
+
 ## v1.12.69 — 27 December 2026 — A fire alerts its own city's stations first
 
 Server and Admin console. **Migration `20261229090000_own_city_first.sql` first.** Goes

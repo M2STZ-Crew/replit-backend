@@ -9,8 +9,10 @@ Only the fire service counts: police who saw it cannot put it out. A police,
 medical or barangay team that has already answered is left alone, though: it is
 not the one that is missing.
 
-A raised alarm alerts the others at once (app/api/routes/alarm_requests.py). The
-tick looks at the level as well, for a raise whose server stopped in between.
+A raised alarm alerts the others at once (app/api/routes/alarm_requests.py), and
+so does a call for more units (app/api/routes/fire_codes.py). The tick looks at
+both as well: for one whose server stopped in between, and for an agency that
+was asked for only after it (v1.12.71), whose neighbours are needed too.
 
 The tick runs every 20 s. A free-tier host that sleeps skips ticks while asleep;
 a new report wakes it, and it then stays awake long enough for this
@@ -18,6 +20,9 @@ a new report wakes it, and it then stays awake long enough for this
 """
 
 from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
@@ -27,10 +32,10 @@ from app.services.alert_reach import (
     CLOCK_STOPS_S,
     EVERYONE,
     NEIGHBOURS,
-    OWN_CITY,
     reach_by_alarm,
     reach_by_clock,
 )
+from app.services.fire_code_notify import MORE_UNITS
 from app.services.incident import COORDINATING_AGENCIES, active_area_sql
 from app.services.incident_notify import alert_more_stations
 
@@ -39,13 +44,21 @@ log = get_logger(__name__)
 _TICK_SECONDS = 20
 _scheduler: AsyncIOScheduler | None = None
 
-# The live fires that have not alerted everyone, by what the fire service was
-# told (every fire asks for it) and who has answered.
+# The live fires that have an agency they have not alerted everywhere: how far
+# each was alerted, when the fire service was (every fire asks for it), who has
+# answered, and whether anyone asked for more units.
 _WAITING_SQL = f"""
-select a.id as area_id, a.alarm_level::text as alarm_level, max(al.reach) as reach,
-       extract(epoch from now() - min(al.alerted_at)) as age,
-       extract(epoch from now() - min(al.alerted_at) filter (where al.reach = {NEIGHBOURS}))
+select a.id as area_id, a.alarm_level::text as alarm_level,
+       array_agg(al.agency::text order by al.agency, al.reach) as agencies,
+       array_agg(al.reach order by al.agency, al.reach) as reaches,
+       coalesce(extract(epoch from now() - min(al.alerted_at)
+         filter (where al.agency::text = any($1::text[]))), 0) as age,
+       extract(epoch from now() - min(al.alerted_at)
+         filter (where al.agency::text = any($1::text[]) and al.reach = {NEIGHBOURS}))
          as since_neighbours,
+       exists (select 1 from public.fire_code_events e
+                 join public.fire_codes fc on fc.id = e.fire_code_id
+                where e.area_id = a.id and fc.code_number = $2) as more_units,
        array(select distinct aa.agency::text from public.area_acceptances aa
               where aa.area_id = a.id and aa.agency is not null) as acknowledged,
        array(select distinct u.agency_type::text
@@ -53,41 +66,52 @@ select a.id as area_id, a.alarm_level::text as alarm_level, max(al.reach) as rea
               where d.area_id = a.id and d.status <> 'withdrawn'
                 and u.agency_type is not null) as going
   from public.areas a
-  join public.area_alerts al on al.area_id = a.id and al.agency::text = any($1::text[])
+  join public.area_alerts al on al.area_id = a.id
  where {active_area_sql("a")}
  group by a.id
-having max(al.reach) < {EVERYONE}
+having count(*) filter (where al.reach = {EVERYONE}) < count(distinct al.agency)
 """
+
+
+def _due(row: Mapping[str, Any]) -> list[tuple[int, str, set[str]]]:
+    """How far a fire is to be alerted by now, why, and which agencies that
+    leaves out: first what its alarm or a call for more units asks of every
+    agency, then what the clock does of those that have not answered."""
+    reach, reason = reach_by_alarm(row["alarm_level"]), "alarm"
+    if reach < NEIGHBOURS and row["more_units"]:
+        reach, reason = NEIGHBOURS, "more_units"
+    due: list[tuple[int, str, set[str]]] = [(reach, reason, set())]
+    if float(row["age"]) <= CLOCK_STOPS_S:
+        fire = set(COORDINATING_AGENCIES)
+        acknowledged, going = set(row["acknowledged"]), set(row["going"])
+        since = row["since_neighbours"]
+        by_clock, why = reach_by_clock(
+            float(row["age"]),
+            None if since is None else float(since),
+            acknowledged=bool(acknowledged & fire),
+            going=bool(going & fire),
+        )
+        if by_clock > reach:
+            due.append((by_clock, why, (acknowledged | going) - fire))
+    return due
 
 
 async def run_station_alerts(db: Database) -> int:
     """One pass: alert the next stations to each fire that needs them. Returns
     how many people were alerted."""
-    fire = set(COORDINATING_AGENCIES)
     told = 0
-    for row in await db.fetch(_WAITING_SQL, sorted(fire)):
-        acknowledged, going = set(row["acknowledged"]), set(row["going"])
-        reach, reason = OWN_CITY, "new"
-        if float(row["age"]) <= CLOCK_STOPS_S:
-            since = row["since_neighbours"]
-            reach, reason = reach_by_clock(
-                float(row["age"]),
-                None if since is None else float(since),
-                acknowledged=bool(acknowledged & fire),
-                going=bool(going & fire),
-            )
-        answered = (acknowledged | going) - fire
-        by_alarm = reach_by_alarm(row["alarm_level"])
-        if by_alarm > max(reach, int(row["reach"])):
-            reach, reason, answered = by_alarm, "alarm", set()
-        if reach <= int(row["reach"]):
-            continue
-        try:
-            told += await alert_more_stations(
-                db, row["area_id"], reach, reason, leave_out=answered
-            )
-        except Exception:
-            log.error("station_alert_failed", area_id=str(row["area_id"]), exc_info=True)
+    for row in await db.fetch(_WAITING_SQL, sorted(COORDINATING_AGENCIES), MORE_UNITS):
+        # How far each agency was alerted: the reaches come in order.
+        alerted = dict(zip(row["agencies"], row["reaches"], strict=True))
+        for reach, reason, spared in _due(row):
+            if all(alerted[agency] >= reach for agency in alerted.keys() - spared):
+                continue
+            try:
+                told += await alert_more_stations(
+                    db, row["area_id"], reach, reason, leave_out=spared
+                )
+            except Exception:
+                log.error("station_alert_failed", area_id=str(row["area_id"]), exc_info=True)
     return told
 
 

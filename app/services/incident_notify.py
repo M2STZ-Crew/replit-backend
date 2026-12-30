@@ -22,6 +22,9 @@ BFP's no have none, so they only vibrate.
 v1.12.69: a new fire alerts its own city's stations first, and others when help
 is needed (:func:`alert_more_stations`). Which ones, and when, is
 app/services/alert_reach.py's to say.
+
+v1.12.71: an agency that only a later report asks for, or its reporter with
+"Need more help?", is alerted then (:func:`alert_agencies_asked_later`).
 """
 
 from __future__ import annotations
@@ -43,6 +46,7 @@ from app.integrations.fcm import (
 from app.schemas.alarm import AlarmRequestResponse, alarm_label
 from app.services import staff_copy
 from app.services.alert_reach import (
+    CLOCK_STOPS_S,
     EVERYONE,
     OWN_CITY,
     Person,
@@ -97,6 +101,15 @@ def staff_agencies_for(asked: list[str]) -> list[str]:
     ]
 
 
+# A fire (a), its kind, and the agencies its reports ask for.
+_ASKED_COLS = """
+        a.designation, a.is_practice,
+        array(select distinct unnest(r.selected_agencies)::text
+              from public.area_reports ar
+              join public.reports r on r.id = ar.report_id
+              where ar.area_id = a.id) as asked
+"""
+
 # Who is on the fire already: whoever reported or acknowledged it, or is going.
 _ON_IT_SQL = """
 select aa.user_id from public.area_acceptances aa where aa.area_id = $1
@@ -137,25 +150,29 @@ def _in_step(cities: Mapping[str, frozenset[str] | None], person: Person) -> boo
     return person.city is None or names is None or person.city in names
 
 
-async def _first_alerted(
+async def _first_step(
     db: Database, area_id: UUID, agencies: list[str], people: list[Person], practice: bool
-) -> list[Person]:
-    """Whom of these people a new fire alerts, and write down which cities: its
-    own and those close to it. Outside Metro Manila, or if this cannot be worked
-    out, everyone: better one station too many than none."""
+) -> tuple[set[str], list[Person]]:
+    """Write down a fire's first alert to these agencies, in its own city and
+    those close to it, or everywhere if it is outside Metro Manila. Which of
+    them this call is the one to alert, and whom of these people: of two reports
+    at once, each agency is alerted by one."""
+    place = await place_of(db, area_id)
+    cities = step_cities(
+        OWN_CITY, agencies, people, await consoles_of(db, practice) if place else (), place
+    )
+    reach, reason = (OWN_CITY, "new") if place else (EVERYONE, "no_place")
+    ours = await record(db, area_id, reach, reason, cities)
+    return ours, [p for p in people if p.agency in ours and _in_step(cities, p)]
+
+
+async def _write_everyone(db: Database, area_id: UUID, agencies: list[str]) -> None:
+    """Write down that a fire alerted everyone, or its next report would alert
+    them all again."""
     try:
-        place = await place_of(db, area_id)
-        cities = step_cities(
-            OWN_CITY, agencies, people, await consoles_of(db, practice) if place else (), place
-        )
-        if place:
-            await record(db, area_id, OWN_CITY, "new", cities)
-        else:
-            await record(db, area_id, EVERYONE, "no_place", cities)
+        await record(db, area_id, EVERYONE, "no_place", dict.fromkeys(agencies))
     except Exception:
-        log.error("first_alert_reach_failed", area_id=str(area_id), exc_info=True)
-        return people
-    return [p for p in people if _in_step(cities, p)]
+        log.error("everyone_alerted_unwritten", area_id=str(area_id), exc_info=True)
 
 
 async def _alert_stations(
@@ -231,16 +248,7 @@ async def notify_staff_new_incident(
     number of staff notified.
     """
     area = await db.fetchrow(
-        """
-        select a.designation, a.is_practice,
-               array(select distinct unnest(r.selected_agencies)::text
-                     from public.area_reports ar
-                     join public.reports r on r.id = ar.report_id
-                     where ar.area_id = a.id) as asked
-        from public.areas a
-        where a.id = $1
-        """,
-        area_id,
+        f"select {_ASKED_COLS} from public.areas a where a.id = $1", area_id
     )
     if area is None:
         return 0
@@ -249,11 +257,14 @@ async def notify_staff_new_incident(
         return 0
     practice = is_practice(area)
     people = await _stations(db, agencies, practice)
-    first = [
-        p
-        for p in await _first_alerted(db, area_id, agencies, people, practice)
-        if p.id != reported_by
-    ]
+    try:
+        _, first = await _first_step(db, area_id, agencies, people, practice)
+    except Exception:
+        # Everyone: better one station too many than none.
+        log.error("first_alert_reach_failed", area_id=str(area_id), exc_info=True)
+        await _write_everyone(db, area_id, agencies)
+        first = people
+    first = [p for p in first if p.id != reported_by]
     if not first:
         return 0
     devices = await _alert_stations(
@@ -267,6 +278,71 @@ async def notify_staff_new_incident(
         devices=devices,
     )
     return len(first)
+
+
+async def alert_agencies_asked_later(
+    db: Database, area_id: UUID, *, reported_by: UUID | None = None
+) -> int:
+    """Alert the agencies a live fire asks for and has not alerted (v1.12.71).
+
+    Only a fire's first report alerted anyone: medical, police or a barangay
+    that a later one asked for, or its reporter with "Need more help?", had the
+    fire in their list and heard nothing. To them it is a new incident, by the
+    rule of any other (:func:`_first_step`); the cities around follow if it needs
+    more help (app/workers/station_alerts.py). An agency is alerted once, whoever
+    asks for it next, and nobody who is on the fire already. Returns how many
+    people were alerted.
+    """
+    area = await db.fetchrow(
+        f"""
+        select {_ASKED_COLS},
+               a.reported_at > now() - interval '{CLOCK_STOPS_S} seconds' as recent
+        from public.areas a
+        where a.id = $1 and {active_area_sql("a")}
+        """,
+        area_id,
+    )
+    if area is None:
+        return 0
+    alerted = (await alerted_by(db, [area_id])).get(area_id)
+    if alerted is None:
+        # Two reports made this fire at the same moment, and each took the other
+        # for the first: nobody was alerted. An older fire alerted everyone.
+        if not area["recent"]:
+            return 0
+        return await notify_staff_new_incident(db, area_id, reported_by=reported_by)
+    agencies = [
+        agency
+        for agency in staff_agencies_for(list(area["asked"] or []))
+        if not alerted.reach_of(agency)
+    ]
+    if not agencies:
+        return 0
+    practice = is_practice(area)
+    people = await _stations(db, agencies, practice)
+    ours, first = await _first_step(db, area_id, agencies, people, practice)
+    if not ours:
+        return 0
+    on_it = {r["user_id"] for r in await db.fetch(_ON_IT_SQL, area_id)}
+    fresh = [p for p in first if p.id not in on_it]
+    devices = 0
+    if fresh:
+        devices = await _alert_stations(
+            db,
+            area_id,
+            fresh,
+            lambda language: staff_copy.help_needed(language, area["designation"], "asked", ""),
+        )
+    await _show_alerted(db, area_id)
+    log.info(
+        "agencies_asked_later_alerted",
+        area_id=str(area_id),
+        agencies=sorted(ours),
+        staff=len(fresh),
+        elsewhere=len(people) - len(first),
+        devices=devices,
+    )
+    return len(fresh)
 
 
 async def alert_more_stations(

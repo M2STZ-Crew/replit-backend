@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { api } from '../../api/client.js';
 import { PERM, acknowledgedByUs, actsOn, can, routedWord } from '../../lib/access.js';
+import { agencyWords } from '../../lib/availability.js';
 import { cityWords } from '../../lib/cities.js';
 import { AGENCY_LABEL, OFF_FEED, alarmLabel, fireTypeText, statusLabel } from '../../lib/status.js';
 import { nextStep, stepText } from '../../lib/strikes.js';
@@ -58,12 +59,23 @@ const CALLED_FOR = {
   get alarm() { return t('The alarm was raised'); },
   get more_units() { return t('More units were asked for'); },
   get backup() { return t('Backup was asked for'); },
+  get asked() { return t('Asked for after the first report'); },
 };
 
 /* A step in which it alerted stations (v1.12.69): its own city and those close
- * to it, then the ones around it, then all of Metro Manila. */
+ * to it, then the ones around it, then all of Metro Manila. The agencies asked
+ * for after the first alert have steps of their own (v1.12.71). */
 function alertedWords(step, own) {
   const cities = cityWords(step.cities);
+  if (step.agencies?.length) {
+    const teams = agencyWords(step.agencies);
+    return {
+      title: step.everyone
+        ? t('Alerted {teams} in all of Metro Manila', { teams })
+        : t('Alerted {teams} in {cities}', { teams, cities }),
+      sub: CALLED_FOR[step.reason],
+    };
+  }
   if (step.everyone) return { title: t('Alerted all of Metro Manila'), sub: CALLED_FOR[step.reason] };
   if (step.reason !== 'new') return { title: t('Alerted {cities} too', { cities }), sub: CALLED_FOR[step.reason] };
   const close = step.cities.length > 1 ? t('Its own city and those close to it') : t('Its own city');
