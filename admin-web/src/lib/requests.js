@@ -286,21 +286,67 @@ export function senderOf(r) {
   return r.to_organization_id ? r.organization_name || t('Another organization') : askerOf(r);
 }
 
-/// Who asked and who was asked, from where this Admin sits.
+/// Who asked and who was asked, from where this Admin sits, and how the second
+/// is said aloud after the first: "Ana Cruz", "you", "asked you". A sentence of
+/// its own, because Tagalog's "you" is another word in it (v1.12.73).
 export function fromTo(access, me, { type, r }) {
   const us = ourId(access);
-  if (type === 'alarm') return [me?.id && r.requested_by === me.id ? t('You') : askerOf(r), 'BFP'];
+  const asked = (from, organization) => [from, organization, t('asked {organization}', { organization })];
+  const askedUs = (from) => [from, t('you'), t('asked you')];
+  if (type === 'alarm') return asked(me?.id && r.requested_by === me.id ? t('You') : askerOf(r), 'BFP');
   if (!r.to_organization_id) {
-    if (!us || r.organization_id !== us) return [askerOf(r), r.organization_name || t('Their Admin')];
-    const from = r.requested_by_role === 'sub_admin'
+    if (!us || r.organization_id !== us) return asked(askerOf(r), r.organization_name || t('Their Admin'));
+    return askedUs(r.requested_by_role === 'sub_admin'
       ? t('{name} (your Coordinator)', { name: askerOf(r) })
-      : t('{name} (your Responder)', { name: askerOf(r) });
-    return [from, t('you')];
+      : t('{name} (your Responder)', { name: askerOf(r) }));
   }
-  return [
-    us && r.organization_id === us ? t('You') : r.organization_name || t('Another organization'),
-    us && r.to_organization_id === us ? t('you') : r.to_organization_name || t('Another organization'),
-  ];
+  const from = us && r.organization_id === us ? t('You') : r.organization_name || t('Another organization');
+  return us && r.to_organization_id === us
+    ? askedUs(from)
+    : asked(from, r.to_organization_name || t('Another organization'));
+}
+
+/* What an incident's timeline says of its alarm escalations (v1.12.73): that
+ * BFP was asked, its no, and each level that was set before the one the
+ * incident has now, which has a line of its own. */
+export function alarmEntries(d, alarms) {
+  const who = (...names) => names.filter(Boolean).join(' · ') || null;
+  const level = (r) => alarmLabel(r.requested_alarm_level);
+  // BFP raising the alarm by itself is kept as a request it answered at once:
+  // nobody was asked.
+  const byItself = (r) => r.status === 'approved' && r.requested_by === r.reviewed_by
+    && r.created_at === r.executed_at;
+  // Asked for another level instead: that request says it.
+  const replaced = (r) => alarms.some((o) => o.requested_by === r.requested_by && o.created_at === r.reviewed_at);
+  // It meets the requests waiting for no more than that too, whose level was
+  // never set.
+  const wasSet = (r) => byItself(r) || !alarms.some((o) => byItself(o) && o.executed_at === r.executed_at);
+  return alarms.flatMap((r) => [
+    !byItself(r) && {
+      at: r.created_at,
+      title: t('Asked BFP for {level}', { level: level(r) }),
+      sub: who(r.requested_by_name, r.requested_by_organization_name),
+      tone: 'accent',
+    },
+    r.status === 'rejected' && {
+      at: r.reviewed_at,
+      title: t('BFP declined {level}', { level: level(r) }),
+      sub: who(r.reviewed_by_name, r.reviewed_by_organization_name, r.review_notes),
+      tone: 'neutral',
+    },
+    r.status === 'cancelled' && !replaced(r) && {
+      at: r.reviewed_at,
+      title: t('Request for {level} taken back', { level: level(r) }),
+      sub: who(r.reviewed_by_name, r.reviewed_by_organization_name, r.review_notes),
+      tone: 'neutral',
+    },
+    r.status === 'approved' && r.requested_alarm_level !== d.alarm_level && wasSet(r) && {
+      at: r.executed_at ?? r.reviewed_at,
+      title: t('Alarm set to {level}', { level: level(r) }),
+      sub: who(r.reviewed_by_name, r.reviewed_by_organization_name),
+      tone: 'live',
+    },
+  ]).filter(Boolean);
 }
 
 /* An answer already given, after who asked and when. */

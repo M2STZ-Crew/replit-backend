@@ -152,6 +152,7 @@ class _Db:
             "requested_alarm_level": r["level"], "justification": r["justification"],
             "status": r["status"], "reviewed_by": r["reviewed_by"],
             "reviewed_by_name": reviewer.get("full_name"), "reviewed_at": r["reviewed_at"],
+            "reviewed_by_organization_name": self.orgs.get(reviewer.get("org")),
             "review_notes": r["review_notes"], "executed_at": r["executed_at"],
             "created_at": r["created_at"], "updated_at": r["updated_at"],
         }
@@ -486,6 +487,24 @@ async def test_bfp_sets_the_level_and_the_asker_hears(told: _Told) -> None:
             "alarm_level": "second_alarm", "set_by": str(bfp.id)}) in told.sockets
     assert ("approved", str(rid)) in told.events
     assert [a.status for a in told.answers] == ["approved"]
+
+
+async def test_the_answer_says_which_station_it_came_from(told: _Told) -> None:
+    """The incident's timeline shows it beside the officer's name (v1.12.73)."""
+    db = _Db()
+    station = uuid4()
+    db.orgs[station] = "BFP Pasay"
+    officer = db.add(AuthenticatedUser(
+        id=uuid4(), role="sub_admin", agency_type="bfp", full_name="C. Reyes",
+        primary_org_id=station,
+    ))
+    got = await _execute(db, officer, db.seed(db.add(_fv_coordinator()), "second_alarm"))
+    assert got.requested_by_organization_name == "Hercules Fire & Rescue"
+    assert got.reviewed_by_organization_name == "BFP Pasay"
+    # The real query: the organization of whoever answered, not of whoever asked.
+    sql = " ".join(ar._DETAIL_SQL.split())
+    assert "ro.name as reviewed_by_organization_name" in sql
+    assert "left join public.organizations ro on ro.id = rv.primary_org_id" in sql
 
 
 async def test_a_request_answered_once_cannot_be_answered_again(told: _Told) -> None:

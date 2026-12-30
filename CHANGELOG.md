@@ -7,6 +7,20 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.73 — 31 December 2026 — The timeline says that BFP was asked
+
+Server and Admin console. No migration, and the app stays as it is.
+
+- **An incident's timeline says that BFP was asked to raise the alarm**: which level, who
+  asked, and BFP's no with its reason, or that the request was taken back. Of BFP's yes it
+  had the newest level only. A level raised further since has its own line now.
+- An alarm request says which organization answered it (`reviewed_by_organization_name`),
+  so the timeline names the station beside the officer.
+- **An incident loads its own alarm requests.** It looked for them among the newest 200 of
+  all incidents, so an older one's were missing.
+- **Tagalog, for screen readers:** the Requests page said "humiling sa ikaw". It says "ang
+  humiling sa iyo" now.
+
 ## v1.12.72 — 31 December 2026 — The Tagalog alert no longer sends anyone too early
 
 Server only; the console carries the number. When a report is accepted, its reporter is

@@ -15,11 +15,14 @@ export function Arrowed({ children }) {
   ));
 }
 
-/// Who asked, and who was asked.
-export function Parties({ from, to }) {
+/// Who asked, and who was asked (lib/requests.js fromTo): an arrow to see, and
+/// words for whoever hears it.
+export function Parties({ from, to, said }) {
   return (
     <>
-      {from}{' '}<Mark name="arrow" /><span className="web-sr-only">{t('asked')}</span>{' '}{to}
+      {from}{' '}
+      <span aria-hidden="true"><Mark name="arrow" />{' '}{to}</span>
+      <span className="web-sr-only">{said}</span>
     </>
   );
 }
