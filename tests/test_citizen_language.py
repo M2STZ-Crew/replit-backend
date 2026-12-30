@@ -58,6 +58,15 @@ def test_the_english_table_the_lifecycle_tests_read() -> None:
     )
 
 
+def test_acknowledged_never_says_that_anyone_was_sent() -> None:
+    """Nobody has left yet: "ipinapadala" said that responders were already
+    being sent, while the English said "being assigned" (v1.12.72)."""
+    _, body = citizen_copy.REPORTER_MESSAGES["incident_verified"]["tl"]
+    assert body == "Itinatalaga na ang mga responder."
+    named = citizen_copy.verified_by("tl", "Hercules Fire Brigade")
+    assert named == f"Na-acknowledge ito ng Hercules Fire Brigade. {body}"
+
+
 def test_the_tagalog_neighbour_alert_is_the_prd_alert() -> None:
     assert neighborhood._ALERT_TITLE == "Alerto sa Sunog"
     assert citizen_copy.NEIGHBOUR_ALERT["tl"][0] == "Alerto sa Sunog"

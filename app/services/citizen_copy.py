@@ -94,7 +94,7 @@ REPORTER_MESSAGES: dict[str, dict[Language, tuple[str, str]]] = {
         ),
         "tl": (
             "Na-acknowledge ang report mo",
-            "May mga responder nang ipinapadala.",
+            "Itinatalaga na ang mga responder.",
         ),
     },
     "incident_en_route": {
@@ -288,7 +288,7 @@ def strike_message(
 def verified_by(language: Language, team: str) -> str:
     """The acknowledged body naming the team that did — never the person."""
     if language == "tl":
-        return f"Na-acknowledge ito ng {team}. May mga responder nang ipinapadala."
+        return f"Na-acknowledge ito ng {team}. Itinatalaga na ang mga responder."
     return f"{team} acknowledged it. Responders are being assigned."
 
 
