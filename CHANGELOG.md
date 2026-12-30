@@ -7,6 +7,14 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.72 — 31 December 2026 — The Tagalog alert no longer sends anyone too early
+
+Server only; the console carries the number. When a report is accepted, its reporter is
+told "Responders are being assigned." In Tagalog it read "May mga responder nang
+ipinapadala": responders are already being sent, though nobody had left yet. It says
+"Itinatalaga na ang mga responder" now, with the team's name in front of it or without.
+The app's own page was corrected the same day (v2.0.15).
+
 ## v1.12.71 — 31 December 2026 — An agency asked for later is alerted too
 
 Server and Admin console. No migration, and the app stays as it is. Only a fire's first
