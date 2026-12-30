@@ -93,6 +93,8 @@ class AlarmRequestResponse(BaseModel):
     status: str
     reviewed_by: UUID | None = None
     reviewed_by_name: str | None = None
+    # Which BFP station answered, or whose Admin took it back (v1.12.73).
+    reviewed_by_organization_name: str | None = None
     reviewed_at: datetime | None = None
     review_notes: str | None = None
     executed_at: datetime | None = None

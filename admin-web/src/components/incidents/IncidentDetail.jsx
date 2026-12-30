@@ -16,7 +16,7 @@ import LifecycleChip from './LifecycleChip.jsx';
 import LifecycleProgress from './LifecycleProgress.jsx';
 import { t } from '../../i18n/i18n.jsx';
 import { fireAt, fireName } from '../../lib/place.js';
-import { itemIcon, itemTitle, requestState, senderOf } from '../../lib/requests.js';
+import { alarmEntries, itemIcon, itemTitle, requestState, senderOf } from '../../lib/requests.js';
 import FireCodesPanel, { codeEntries } from './FireCodesPanel.jsx';
 import { AlarmStatusBanner } from './AlarmStatus.jsx';
 import BackButton from '../ui/BackButton.jsx';
@@ -85,8 +85,9 @@ function alertedWords(step, own) {
   };
 }
 
-/* What happened, newest first, from the timestamps the Area carries. */
-function timelineOf(d, evidence, rollCall) {
+/* What happened, newest first, from the timestamps the Area carries and the
+ * alarm escalations on it. */
+function timelineOf(d, evidence, rollCall, requests) {
   const items = [];
   const push = (at, title, sub, tone) => at && items.push({ at, title, sub, tone });
   push(d.reported_at, t('Incident created'), <>{t('First report,')}{' '}<Place lat={d.centroid_lat} lng={d.centroid_lng} named /></>, 'live');
@@ -123,6 +124,9 @@ function timelineOf(d, evidence, rollCall) {
     [d.alarm_level_set_by_name, d.alarm_level_set_by_org].filter(Boolean).join(' · ') || null,
     'live',
   );
+  // BFP was asked to raise it, and what became of that (v1.12.73).
+  alarmEntries(d, requests.filter((i) => i.type === 'alarm').map((i) => i.r))
+    .forEach((a) => push(a.at, a.title, a.sub, a.tone));
   push(d.under_control_at, t('Under control'), [d.under_control_by_name, d.under_control_by_org].filter(Boolean).join(' · ') || null, 'ok');
   push(d.fire_type_set_at, t('Fire type: {label}', { label: fireTypeText(d) }), d.fire_type_org_name || t('The fire team on scene'), 'live');
   push(d.resolved_at, t('Fire out'), d.resolved_by_name ? t('Marked by {resolved_by_name}', { resolved_by_name: d.resolved_by_name }) : t('Marked on scene'), 'ok');
@@ -466,7 +470,7 @@ export default function IncidentDetail({
     [t('First report'), `${clock(d.reported_at)}${firstReport ? t(' · {percent}% verified reporter', { percent: firstReport.user_verified_percent ?? 0 }) : ''}`],
     [t('Organizations involved'), involved(d)],
   ];
-  const timeline = timelineOf(d, evidence, rollCall);
+  const timeline = timelineOf(d, evidence, rollCall, requests);
   const sub = [
     lastStage(d),
     fireTypeText(d),

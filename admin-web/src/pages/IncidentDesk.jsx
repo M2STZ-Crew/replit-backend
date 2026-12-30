@@ -201,7 +201,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
     const summary = liveRef.current.find((i) => i.id === id);
     const routed = !summary || actsOn(accessRef.current, summary);
     const [alarms, fields, answers] = await Promise.all([
-      api.alarmRequests().catch(() => null),
+      api.alarmRequests(null, { areaId: id }).catch(() => null),
       routed ? api.fieldRequests(EVERY_REQUEST, { areaId: id }).catch(() => null) : null,
       routed ? api.rollCall(id).catch(() => null) : null,
     ]);

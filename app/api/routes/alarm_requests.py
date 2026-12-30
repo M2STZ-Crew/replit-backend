@@ -91,8 +91,8 @@ router = APIRouter(prefix="/alarm-requests", tags=["alarm-requests"])
 _LADDER: tuple[str, ...] = get_args(AlarmLevel)
 
 # Everything a screen shows about one request: the Area it is for (where, how
-# far along, at what level now), who asked and for which organisation, and who
-# answered.
+# far along, at what level now), who asked and who answered, and for which
+# organisations.
 _DETAIL_SQL = """
 select a.id, a.area_id, ar.designation as area_designation,
        ar.status::text as area_status, ar.alarm_level::text as area_alarm_level,
@@ -102,6 +102,7 @@ select a.id, a.area_id, ar.designation as area_designation,
        o.name as requested_by_organization_name,
        a.requested_alarm_level::text as requested_alarm_level, a.justification,
        a.status::text as status, a.reviewed_by, rv.full_name as reviewed_by_name,
+       ro.name as reviewed_by_organization_name,
        a.reviewed_at, a.review_notes, a.executed_at, a.created_at, a.updated_at,
        coalesce(ar.is_practice, false) as is_practice
 from public.alarm_requests a
@@ -109,6 +110,7 @@ left join public.areas ar on ar.id = a.area_id
 left join public.users u on u.id = a.requested_by
 left join public.organizations o on o.id = u.primary_org_id
 left join public.users rv on rv.id = a.reviewed_by
+left join public.organizations ro on ro.id = rv.primary_org_id
 """
 
 

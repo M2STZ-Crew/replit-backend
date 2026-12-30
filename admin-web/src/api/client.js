@@ -358,8 +358,14 @@ export const api = {
   // organisation's Admin asks BFP to raise the alarm (A45), and the BFP
   // Admin sets the level or declines (A46, A46b) — as their Coordinators do
   // on mobile.
-  alarmRequests: (statusFilter) =>
-    request(`/alarm-requests${statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : ''}`),
+  /// The newest 200, those still waiting first; [areaId]: one incident's.
+  alarmRequests: (statusFilter, { areaId } = {}) => {
+    const q = new URLSearchParams();
+    if (statusFilter) q.set('status', statusFilter);
+    if (areaId) q.set('area_id', areaId);
+    const query = q.toString();
+    return request(`/alarm-requests${query ? `?${query}` : ''}`);
+  },
   alarmRequestCreate: ({ areaId, level, justification }) =>
     request('/alarm-requests', {
       method: 'POST',

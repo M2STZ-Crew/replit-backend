@@ -383,7 +383,7 @@ export default function Requests({
                   const area = areaById.get(r.area_id);
                   const now = area?.status ?? r.area_status;
                   const title = itemTitle(item);
-                  const [from, to] = fromTo(access, me, item);
+                  const [from, to, said] = fromTo(access, me, item);
                   return (
                     <tr key={item.key} className={`web-table-row${item.waiting ? ' is-unread' : ''}`}>
                       <th scope="row">
@@ -399,7 +399,7 @@ export default function Requests({
                           </span>
                         </span>
                       </th>
-                      <td className="rpl-cell-strong"><Parties from={from} to={to} /></td>
+                      <td className="rpl-cell-strong"><Parties from={from} to={to} said={said} /></td>
                       {mixed && <td><StatusChip {...urgencyOf(item.type === 'alarm' ? 'high' : r.urgency)} /></td>}
                       <td><StatusChip {...statusChip(item)} /></td>
                       <td className="rpl-cell-quiet" data-label={folder.key === 'sent' ? t('Sent') : t('Received')}>{dayOrClock(r.created_at)}</td>
