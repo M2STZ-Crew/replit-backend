@@ -5,9 +5,10 @@ import { currentLanguage, t } from '../i18n/i18n.jsx';
 
 /* Where a point is, in words: the street and barangay beside its coordinates.
  *
- * PRD v13 §4.10 has the server store a resolved address on each report; it
- * does not yet, so the console looks the street up itself with Mapbox reverse
- * geocoding and the public token it already uses for map tiles. Each point is
+ * The server names every fire (fireName below). Other points have no name of
+ * their own, such as a hydrant without an address, so the console looks the
+ * street up itself with Mapbox reverse geocoding and the public token it
+ * already uses for map tiles. Each point is
  * asked about once per browser — answers are kept, keyed to about a metre —
  * and at most four lookups run at a time, so a long list does not flood the
  * service. Without a token, or when a lookup fails, the coordinates stand on
@@ -48,22 +49,6 @@ export function fireAt(designation, { start = false } = {}) {
   }
   const phrase = text ? `the fire ${near ? 'near' : 'at'} ${rest}` : 'the incident';
   return start ? phrase[0].toUpperCase() + phrase.slice(1) : phrase;
-}
-
-/// The barangay out of the server's place line ("Near F. Victor Street,
-/// Barangay 76 Zone 10, Pasay City"): "Barangay 76", or null.
-export function barangayOf(placeLine) {
-  const barangay = String(placeLine ?? '').split(', ')[1];
-  return barangay ? barangay.replace(/ Zone \d+$/, '') : null;
-}
-
-/// "F. Victor Street, Barangay 76", for a page about that fire's record;
-/// without a place line, the fire's name.
-export function placeTitle({ place_line: line, designation }) {
-  const barangay = barangayOf(line);
-  if (!barangay) return fireName(designation);
-  const [street] = line.split(', ');
-  return `${street.startsWith(NEAR) ? street.slice(NEAR.length) : street}, ${barangay}`;
 }
 
 /// "14.5378° N, 121.0014° E".

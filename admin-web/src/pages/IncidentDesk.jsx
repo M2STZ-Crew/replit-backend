@@ -12,7 +12,7 @@ import { EmptyState, PageHeader, Pager, Select, StatePanel, Tabs, usePager } fro
 import { useLiveFeed, useSurfaceVisit } from '../live/LiveFeed.jsx';
 import { useIncidentNews, useLiveEvents } from '../live/socket.js';
 import { acknowledgedByUs, actsOn, concerns, overlapsToDecide, splitsIncidents, yourOrg } from '../lib/access.js';
-import { degrees, fireAt, knownAddress, fireName } from '../lib/place.js';
+import { degrees, fireAt, fireName } from '../lib/place.js';
 import { requestItems } from '../lib/requests.js';
 import { OFF_FEED } from '../lib/status.js';
 import { t as tr } from '../i18n/i18n.jsx';
@@ -68,6 +68,7 @@ const OTHER_LISTS = ['post_incident_report', 'closed'];
 // What of an incident's row says that its page is to be read again.
 const stamp = (inc) => JSON.stringify([
   inc.updated_at, inc.status, inc.requested_agencies, inc.accepted_agencies, inc.alerted,
+  inc.going_organization_ids,
 ]);
 
 // Report due is another list's, read when it is picked: nothing to test here.
@@ -164,7 +165,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
     if (tab === 'routed' && !concerns(access, inc)) return false;
     if (confidence !== 'any' && inc.confidence_band !== confidence) return false;
     const term = query.trim().toLowerCase();
-    return !term || `${inc.designation} ${fireName(inc.designation)} ${inc.city ?? ''} ${knownAddress(inc.centroid_lat, inc.centroid_lng) ?? ''} ${degrees(inc.centroid_lat, inc.centroid_lng)}`.toLowerCase().includes(term);
+    return !term || `${inc.designation} ${fireName(inc.designation)} ${inc.city ?? ''} ${inc.place_line ?? ''} ${degrees(inc.centroid_lat, inc.centroid_lng)}`.toLowerCase().includes(term);
   }, [tab, query, access]);
   const statusKey = tab === 'closed' ? 'all' : status;
   const rows = useMemo(

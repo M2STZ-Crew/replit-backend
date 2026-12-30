@@ -1,6 +1,6 @@
 import { t } from '../i18n/i18n.jsx';
 import { PERM, can, governsAll } from './access.js';
-import { barangayOf, distanceText, fireAt, fireName } from './place.js';
+import { distanceText, fireAt, fireName } from './place.js';
 import { OFF_FEED, ago, alarmLabel } from './status.js';
 import { WATER_STATUS, foundOf } from './water.js';
 
@@ -265,12 +265,10 @@ export function requestWhat(r) {
   return r.equipment || '—';
 }
 
-/// "Near F. Victor Street · Barangay 76": the fire, and its barangay out of the
-/// server's place line ("Near …, Barangay 76 Zone 10, Pasay").
-export function requestPlace(r, separator = ' · ') {
-  const name = fireName(r.area_designation);
-  if (!name) return t('Location not recorded');
-  return [name, barangayOf(r.place_line)].filter(Boolean).join(separator);
+/// "Near F. Victor St., Brgy 76, Pasay": the fire it is about. The name says
+/// its barangay and city since server v1.12.45.
+export function requestPlace(r) {
+  return fireName(r.area_designation) || t('Location not recorded');
 }
 
 const askerOf = (r) => r.requested_by_name || t('A Coordinator');

@@ -155,6 +155,13 @@ _SUMMARY_COLS = """
               from public.area_acceptances aa
               where aa.area_id = a.id and aa.organization_id is not null), '{}')
         as accepted_organization_ids,
+    -- Whose people are on the way or on scene (v1.12.70): who may press fire
+    -- codes on it and ask BFP to raise its alarm (assert_org_going).
+    coalesce((select array_agg(distinct d.organization_id)
+              from public.dispatch_logs d
+              where d.area_id = a.id and d.status = 'active'
+                and d.organization_id is not null), '{}')
+        as going_organization_ids,
     (select count(*) from public.area_routes rt where rt.area_id = a.id) as route_count,
     -- Read through to_jsonb so a deploy that lands before migration
     -- 20261112090000 still lists incidents: the fields read as null.

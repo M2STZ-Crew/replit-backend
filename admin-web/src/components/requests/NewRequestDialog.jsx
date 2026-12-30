@@ -21,6 +21,7 @@ import Select from '../ui/Select.jsx';
  *   organizations who could answer (lib/requests.js askable)
  *   onAskBfp      set when this Admin may ask BFP to raise the alarm: the
  *                 fourth choice, which has a dialog of its own (A45)
+ *   bfpNotYet     why there is no fire to ask it for now, or null
  *   onSend({ areaId, kind, amount?, equipment?, backupAgency?, urgency,
  *            toOrganizationId?, passesOn? }) -> Promise; a rejection shows its
  *                 message in the dialog. */
@@ -60,7 +61,7 @@ function Choice({ icon, label, help, children, ...props }) {
 }
 
 export default function NewRequestDialog({
-  open, start = null, areas = [], organizations = [], onAskBfp = null, onSend, onClose,
+  open, start = null, areas = [], organizations = [], onAskBfp = null, bfpNotYet = null, onSend, onClose,
 }) {
   const [kind, setKind] = useState(null);
   const [areaId, setAreaId] = useState('');
@@ -115,7 +116,13 @@ export default function NewRequestDialog({
             </Choice>
           ))}
           {onAskBfp && (
-            <Choice icon="escalate" label={t('A higher alarm level')} help={t('From BFP, which sets the alarm level')} onClick={onAskBfp}>
+            <Choice
+              icon="escalate"
+              label={t('A higher alarm level')}
+              help={bfpNotYet ?? t('From BFP, which sets the alarm level')}
+              disabled={Boolean(bfpNotYet)}
+              onClick={onAskBfp}
+            >
               <Icon name="chevron-right" className="rpl-option-go" />
             </Choice>
           )}

@@ -18,7 +18,7 @@ import { useConsole } from '../components/ConsoleShell.jsx';
 import { useLiveFeed } from '../live/LiveFeed.jsx';
 import { useLiveUnits } from '../live/useLiveUnits.js';
 import { PERM, can, governsAll, yourOrg } from '../lib/access.js';
-import { AGENCY_LABEL, statusOf } from '../lib/status.js';
+import { AGENCY_LABEL } from '../lib/status.js';
 import { foundOf, waterStatusOf } from '../lib/water.js';
 import BarangayLayer, { BARANGAY_ATTRIBUTION } from '../map/BarangayLayer.jsx';
 import BaseTiles, { useConsoleTheme } from '../map/BaseTiles.jsx';
@@ -143,7 +143,7 @@ function Selected({ inc, access, onClose, onOpen }) {
   const ours = yourOrg(access, inc);
   const first = (inc.accepted_agencies ?? []).map((a) => AGENCY_LABEL[a] ?? a);
   const facts = [
-    [t('Location'), <Place lat={inc.centroid_lat} lng={inc.centroid_lng} stacked />],
+    [t('Location'), <Place lat={inc.centroid_lat} lng={inc.centroid_lng} named stacked />],
     [t('Acknowledged'), inc.verified_at ? `${first.join(' · ') || t('Yes')} · ${CLOCK.format(new Date(inc.verified_at))}` : t('Not yet')],
     [t('Requested'), agenciesOf(inc)],
     [t('Reports'), `${inc.report_count} · ${confidenceOf(inc)}`],
@@ -152,7 +152,7 @@ function Selected({ inc, access, onClose, onOpen }) {
     <aside className="rpl-map-panel" aria-labelledby="rpl-map-panel-title">
       <div className="rpl-detail-head">
         <div>
-          <p className="rpl-eyebrow">{fireName(inc.designation)} · {statusOf(inc.status).label}</p>
+          <p className="rpl-eyebrow">{t('Incident')}</p>
           <h2 className="rpl-detail-title" id="rpl-map-panel-title">{fireName(inc.place_line || inc.designation)}</h2>
         </div>
         <button type="button" className="rpl-icon-button" onClick={onClose} aria-label={t('Close')}>

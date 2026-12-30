@@ -37,6 +37,27 @@ fire service, so it always heard.)
 - An incident's timeline says it: "Alerted Medical in Pasay and Makati", "Asked for after
   the first report".
 
+## v1.12.70 — 31 December 2026 — The central hub sends fire codes and asks BFP
+
+Server and Admin console, no migration. Since 26 November 2026 an organization that isn't
+going to a fire can't mark it out, send a fire code or ask BFP for an alarm. That shut the
+central hub out for good: it has no crews, though the console offered it the buttons. Asked
+on 28 December 2026, the user chose: only the central hub may do the last two, and "fire
+out" stays with those at the fire.
+
+- **The central hub's Admin sends fire codes and asks BFP without going.** Every code but
+  FC-3 "Fire Out", which stays with those at the fire. Nothing changes for any other
+  organization, nor for a coordinator of the hub's own.
+- **The console says when it can't be done, and why.** It offered the codes and "Ask BFP"
+  to everyone, and the server's no spoke of a button the console doesn't have. They are
+  switched off now, with the reason, and come on by themselves once the organization's crew
+  sets off or the crew on scene has said what is burning.
+- **A place is said once, in one spelling.** An incident's page had it twice, and once with
+  the street as another map spells it. The list, the live map's card, requests and reports
+  say it once too.
+- The window that sends a code no longer says it rings "with the fire alarm": since
+  v1.12.62 that is a recording of its own.
+
 ## v1.12.69 — 27 December 2026 — A fire alerts its own city's stations first
 
 Server and Admin console. **Migration `20261229090000_own_city_first.sql` first.** Goes
