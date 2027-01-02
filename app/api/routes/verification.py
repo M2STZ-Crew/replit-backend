@@ -28,6 +28,7 @@ from app.api.deps import (
     SessionUser,
     StorageClientDep,
 )
+from app.core import limits
 from app.core.config import get_settings
 from app.core.exceptions import (
     AppError,
@@ -108,12 +109,16 @@ async def verification_status(
 )
 async def request_phone_otp(
     payload: PhoneVerifyStartRequest,
+    request: Request,
     user: SessionUser,
     db: DatabaseDep,
     sms: SemaphoreDep,
 ) -> PhoneCodeRequestResponse:
     """Send a code, within the per-account cooldown and the daily caps."""
+    limits.check(limits.CODES_BY_SMS, limits.customer(request))
     outcome = await request_code(db, sms, user, payload.phone)
+    if outcome.sent:
+        limits.count(limits.CODES_BY_SMS, limits.customer(request))
     return PhoneCodeRequestResponse(
         message=outcome.message,
         phone=outcome.phone,
@@ -449,21 +454,33 @@ def _verification_email(full_name: str | None, link: str) -> RenderedEmail:
     )
 
 
+# Writes to the record of an address that isn't confirmed yet, and only there.
+_LINK_ASKED_FOR = """
+    insert into public.user_verifications as v (user_id, type, status, provider, metadata)
+    values ($1, 'email', 'pending', 'brevo', $2::jsonb)
+    on conflict (user_id, type) do update
+       set status = 'pending', provider = 'brevo', metadata = v.metadata || $2::jsonb,
+           submitted_at = now(), verified_at = null
+     where v.status <> 'verified'
+"""
+
+
 @router.post(
     "/email/request",
     response_model=EmailLinkResponse,
     summary="Send an email verification link (+10%)",
 )
 async def request_email_verification(
-    user: SessionUser, db: DatabaseDep, email: EmailClientDep
+    request: Request, user: SessionUser, db: DatabaseDep, email: EmailClientDep
 ) -> EmailLinkResponse:
     """Email a one-time link that confirms the user's address.
 
-    Runs under an advisory lock keyed on the account, so two taps cannot both
-    pass the wait between links. The email is sent inside the transaction: if
-    Brevo refuses, nothing is recorded, so a failed send spends neither the
-    wait nor the day's allowance. An address already confirmed gets no email
-    and stays confirmed; until v1.12.22 asking again set it back to pending.
+    The send is written down first, under an advisory lock keyed on the account,
+    so two taps cannot both pass the wait between links. If Brevo then refuses,
+    it is taken back, so a failed send spends neither the wait nor the day's
+    allowance, and the link before it goes on working. No database line is held
+    while the email goes out (v1.12.74). An address already confirmed gets no
+    email and stays confirmed; until v1.12.22 asking again set it back to pending.
     """
     settings = get_settings()
     if not user.email:
@@ -476,6 +493,7 @@ async def request_email_verification(
     )
     cooldown = timedelta(seconds=settings.email_link_resend_cooldown_seconds)
     now = datetime.now(UTC)
+    limits.check(limits.EMAILS_ASKED_FOR, limits.customer(request))
     async with db.acquire() as conn, conn.transaction():
         await conn.execute(
             "select pg_advisory_xact_lock(hashtextextended($1, 0))",
@@ -512,32 +530,47 @@ async def request_email_verification(
                 "sent, or ask for another tomorrow.",
                 details={"retry_after_seconds": wait},
             )
-        token = secrets.token_urlsafe(32)
-        pending = {
-            "token_hash": hashlib.sha256(token.encode()).hexdigest(),
-            "expires_at": (now + EMAIL_LINK_FOR).isoformat(),
-            "sends": [moment.isoformat() for moment in [*sends, now]],
-        }
         await conn.execute(
-            """
-            insert into public.user_verifications (user_id, type, status, provider, metadata)
-            values ($1, 'email', 'pending', 'brevo', $2::jsonb)
-            on conflict (user_id, type) do update
-               set status = 'pending', provider = 'brevo',
-                   metadata = public.user_verifications.metadata || $2::jsonb,
-                   submitted_at = now(), verified_at = null
-            """,
+            _LINK_ASKED_FOR,
             user.id,
-            json.dumps(pending),
+            json.dumps({"sends": [moment.isoformat() for moment in [*sends, now]]}),
         )
-        link = f"{settings.public_base_url.rstrip('/')}/verification/email/confirm?token={token}"
-        message = _verification_email(user.full_name, link)
+
+    token = secrets.token_urlsafe(32)
+    link = f"{settings.public_base_url.rstrip('/')}/verification/email/confirm?token={token}"
+    message = _verification_email(user.full_name, link)
+    try:
         await email.send(
             to=user.email,
             subject="Verify your RepLiT email",
             html=message.html,
             text=message.text,
         )
+    except Exception:
+        if row is None:
+            await db.execute(
+                "delete from public.user_verifications "
+                "where user_id = $1 and type = 'email' and status <> 'verified'",
+                user.id,
+            )
+        else:
+            await db.execute(
+                _LINK_ASKED_FOR,
+                user.id,
+                json.dumps({"sends": [moment.isoformat() for moment in sends]}),
+            )
+        raise
+    limits.count(limits.EMAILS_ASKED_FOR, limits.customer(request))
+    await db.execute(
+        _LINK_ASKED_FOR,
+        user.id,
+        json.dumps(
+            {
+                "token_hash": hashlib.sha256(token.encode()).hexdigest(),
+                "expires_at": (now + EMAIL_LINK_FOR).isoformat(),
+            }
+        ),
+    )
     log.info("email_verification_requested", user_id=str(user.id))
     return EmailLinkResponse(
         message="Verification email sent. Check your inbox.",

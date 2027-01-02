@@ -249,6 +249,9 @@ class _Db:
         q = " ".join(query.split())
         if "d.organization_id = $3" in q:
             return getattr(self, "going", True)  # the asker's organization is going
+        if q.startswith("select r.area_id from public.alarm_requests r"):
+            r = self.requests.get(args[0])
+            return None if r is None else r["area_id"]
         if q.startswith("insert into public.alarm_requests"):
             rid = uuid4()
             now = datetime.now(UTC)

@@ -101,6 +101,11 @@ class AdminResponder(TeamResponder):
     responding_area_id: UUID | None = None
     responding_to: str | None = None
     responding_since: datetime | None = None
+    phone: Literal["rings", "quiet", "none"] | None = Field(
+        default=None,
+        description="Whether a new incident would ring for them (v1.12.74): on a "
+        "signed-in phone, on none because its alerts are off, or they have none.",
+    )
 
 
 class AdminCoordinator(AdminResponder):

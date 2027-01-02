@@ -31,6 +31,7 @@ from app.api.deps import (
     EmailClientDep,
     StorageClientDep,
 )
+from app.core import limits
 from app.core.config import get_settings
 from app.core.exceptions import (
     AppError,
@@ -40,7 +41,9 @@ from app.core.exceptions import (
     NotFoundError,
 )
 from app.core.logging import get_logger
+from app.db.session import Database
 from app.integrations.brevo_email import BrevoEmailClient
+from app.integrations.supabase_storage import SupabaseStorageClient
 from app.schemas.affiliate import (
     AffiliateAcceptRequest,
     AffiliateAcceptResult,
@@ -111,6 +114,31 @@ async def _ensure_contact(email: str) -> None:
 # --------------------------------------------------------------------------- #
 # Applying
 # --------------------------------------------------------------------------- #
+# The form is public, and the hub answers every application by hand (v1.12.74).
+_APPLICATIONS_A_DAY = 100
+# Each contact is told that it arrived, for so many a day: the emails are shared with
+# everyone who confirms an address or resets a password. The rest are stored all the
+# same.
+_RECEIVED_EMAILS_A_DAY = 30
+
+
+async def _applications_today(db: Database) -> int:
+    """How many came in the last 24 hours. Raises a 429 when that is enough."""
+    today = int(
+        await db.fetchval(
+            "select count(*) from public.affiliate_requests "
+            "where created_at > now() - interval '1 day'"
+        )
+        or 0
+    )
+    if today >= _APPLICATIONS_A_DAY:
+        log.warning("affiliate_applications_full", today=today)
+        raise limits.LimitReachedError(
+            "RepLiT can't take more applications today. Try again tomorrow."
+        )
+    return today
+
+
 @router.post(
     "",
     response_model=AffiliateRequestResponse,
@@ -118,11 +146,15 @@ async def _ensure_contact(email: str) -> None:
     summary="Submit an affiliate (organization onboarding) request",
 )
 async def submit_affiliate_request(
-    payload: AffiliateRequestCreate, user: CurrentUser, db: DatabaseDep
+    payload: AffiliateRequestCreate, request: Request, user: CurrentUser, db: DatabaseDep
 ) -> AffiliateRequestResponse:
     """Submit a pending affiliation request for an organization."""
+    who = limits.customer(request)
+    limits.check(limits.APPLICATIONS, who)
     if payload.contact_email:
         await _ensure_contact(str(payload.contact_email))
+    await _applications_today(db)
+    limits.count(limits.APPLICATIONS, who)
     row = await db.fetchrow(
         f"""
         insert into public.affiliate_requests
@@ -166,9 +198,6 @@ def _received_email() -> RenderedEmail:
 # One acknowledgement per address in this window, however often the public
 # form is submitted with it.
 _RECEIVED_EMAIL_WINDOW_MIN = 10
-# And no more than this an hour in all: the form is public, and password resets
-# share the mail server's daily allowance. Applications are stored regardless.
-_RECEIVED_EMAILS_AN_HOUR = 30
 
 
 async def _send_received_email(email_client: BrevoEmailClient, to: str) -> None:
@@ -193,6 +222,7 @@ async def _send_received_email(email_client: BrevoEmailClient, to: str) -> None:
 )
 async def register_affiliate(
     payload: AffiliatePublicRegister,
+    request: Request,
     db: DatabaseDep,
     email_client: EmailClientDep,
     background: BackgroundTasks,
@@ -205,23 +235,21 @@ async def register_affiliate(
     that it arrived, and again with the Coordinator's sign-in when the hub
     accepts, so a contact email that takes no mail is refused.
     """
+    who = limits.customer(request)
+    limits.check(limits.APPLICATIONS, who)
     email = str(payload.contact_email)
     await _ensure_contact(email)
+    today = await _applications_today(db)
     first, last = payload.contact_first_name, payload.contact_last_name
     contact_name = ensure_valid_name(" ".join(p for p in (first, last) if p))
-    skip_email = await db.fetchval(
+    limits.count(limits.APPLICATIONS, who)
+    skip_email = today >= _RECEIVED_EMAILS_A_DAY or await db.fetchval(
         "select exists (select 1 from public.affiliate_requests "
         "where lower(contact_email) = lower($1) "
         "and created_at > now() - make_interval(mins => $2))",
         email,
         _RECEIVED_EMAIL_WINDOW_MIN,
     )
-    if not skip_email:
-        this_hour = await db.fetchval(
-            "select count(*) from public.affiliate_requests "
-            "where requested_by is null and created_at > now() - interval '1 hour'"
-        )
-        skip_email = int(this_hour or 0) >= _RECEIVED_EMAILS_AN_HOUR
     details = {
         "roster": [m.model_dump() for m in payload.roster],
         "equipment": [e.model_dump() for e in payload.equipment],
@@ -275,7 +303,10 @@ async def register_affiliate(
 # The SEC certificate (v1.12.53; answered "Real private upload")
 # --------------------------------------------------------------------------- #
 CERTIFICATE_BUCKET = "affiliate-documents"
-CERTIFICATE_MAX_BYTES = 10 * 1024 * 1024
+# The storage is shared with the photos of fires, so what strangers may put there is
+# little (v1.12.74): one file each, and so much for all who wait for an answer.
+CERTIFICATE_MAX_BYTES = 5 * 1024 * 1024
+_CERTIFICATES_WAITING_BYTES = 200 * 1024 * 1024
 # What a certificate may be, by its first bytes rather than what it claims.
 _CERTIFICATE_TYPES = (
     (b"%PDF", "application/pdf", "pdf"),
@@ -314,7 +345,7 @@ async def upload_certificate(
     data = await file.read(CERTIFICATE_MAX_BYTES + 1)
     if len(data) > CERTIFICATE_MAX_BYTES:
         raise BadRequestError(
-            "The certificate must be 10 MB or smaller.", error_code="too_large"
+            "The certificate must be 5 MB or smaller.", error_code="too_large"
         )
     kind = certificate_kind(data)
     if kind is None:
@@ -322,13 +353,26 @@ async def upload_certificate(
             "Upload the certificate as a PDF, JPEG or PNG.", error_code="unsupported_file"
         )
     content_type, extension = kind
-    state = await db.fetchval(
-        "select status::text from public.affiliate_requests where id = $1", request_id
+    application = await db.fetchrow(
+        """
+        select r.status::text as status, r.details->>'sec_certificate_path' as path,
+               (select coalesce(sum((w.details->>'sec_certificate_bytes')::bigint), 0)
+                  from public.affiliate_requests w where w.status = 'pending') as waiting
+          from public.affiliate_requests r where r.id = $1
+        """,
+        request_id,
     )
-    if state is None:
+    if application is None:
         raise NotFoundError("Affiliate request not found.")
-    if state != "pending":
+    if application["status"] != "pending":
         raise ConflictError("This application has already been reviewed.")
+    if application["path"]:
+        raise ConflictError("This application already has its certificate.")
+    if int(application["waiting"]) + len(data) > _CERTIFICATES_WAITING_BYTES:
+        log.warning("affiliate_certificates_full", request_id=str(request_id))
+        raise limits.LimitReachedError(
+            "RepLiT can't take more certificates right now. The central hub will ask you for it."
+        )
     path = f"{request_id}/certificate.{extension}"
     await storage.upload(
         bucket=CERTIFICATE_BUCKET, path=path, content=data, content_type=content_type
@@ -338,15 +382,33 @@ async def upload_certificate(
         update public.affiliate_requests
            set details = coalesce(details, '{}'::jsonb)
                          || jsonb_build_object('sec_certificate_path', $2::text,
-                                               'sec_certificate_type', $3::text)
+                                               'sec_certificate_type', $3::text,
+                                               'sec_certificate_bytes', $4::bigint)
          where id = $1
         """,
         request_id,
         path,
         content_type,
+        len(data),
     )
     log.info("affiliate_certificate_uploaded", request_id=str(request_id))
     return MessageResponse(message="Certificate received.")
+
+
+async def _delete_certificate(
+    db: Database, storage: SupabaseStorageClient, request_id: UUID, path: str
+) -> None:
+    """Best effort: one that stays can still be opened."""
+    try:
+        await storage.remove(bucket=CERTIFICATE_BUCKET, path=path)
+        await db.execute(
+            "update public.affiliate_requests set details = details - "
+            "array['sec_certificate_name', 'sec_certificate_path', 'sec_certificate_type', "
+            "'sec_certificate_bytes'] where id = $1",
+            request_id,
+        )
+    except AppError:
+        log.warning("affiliate_certificate_not_deleted", request_id=str(request_id))
 
 
 @router.get(
@@ -721,11 +783,13 @@ async def reject_affiliate_request(
     request: Request,
     admin: AffiliateReviewer,
     db: DatabaseDep,
+    storage: StorageClientDep,
     email_client: EmailClientDep,
     background: BackgroundTasks,
 ) -> AffiliateRequestResponse:
     """Reject a pending affiliation request (admin). The applicant is told, without
-    the reason (v1.12.53; answered "Polite email, no reason")."""
+    the reason (v1.12.53; answered "Polite email, no reason"). Its certificate is
+    deleted, as an ID's photos are once it is decided (v1.12.74)."""
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(
             f"""
@@ -751,6 +815,8 @@ async def reject_affiliate_request(
             entity_id=request_id,
             metadata={"organization": row["organization_name"], "notes": payload.notes},
         )
+    if path := (_decoded(row["details"]) or {}).get("sec_certificate_path"):
+        background.add_task(_delete_certificate, db, storage, request_id, str(path))
     if row["contact_email"]:
         background.add_task(_send_declined_email, email_client, str(row["contact_email"]))
     log.info("affiliate_request_rejected", request_id=str(request_id), by=str(admin.id))

@@ -276,7 +276,8 @@ async def test_the_central_hub_reviews_applications_of_its_kind(testing: bool) -
     for call in (
         affiliates.certificate_link(uuid4(), hub, db, None),  # type: ignore[arg-type]
         affiliates.reject_affiliate_request(
-            uuid4(), AffiliateReviewRequest(notes="No."), None, hub, db, None, None  # type: ignore
+            uuid4(), AffiliateReviewRequest(notes="No."),
+            None, hub, db, None, None, None,  # type: ignore[arg-type]
         ),
         applying._accept(_as_applying(db), admin=hub),
     ):
@@ -445,7 +446,7 @@ async def test_a_testing_yes_changes_nothing_on_the_map(
 ) -> None:
     applied: list[str] = []
 
-    async def apply(_: Any, layer: str, *__: Any) -> UUID:
+    async def apply(_db: Any, _request: Any, _admin: Any, layer: str, *__: Any) -> UUID:
         applied.append(layer)
         return uuid4()
 
@@ -460,7 +461,7 @@ async def test_a_testing_yes_changes_nothing_on_the_map(
     db = _Db({"select layer_type::text": _PROPOSED, "set status = 'approved'": {}})
     fire = _admin("fire_volunteer", testing=testing)
     await map_layer_requests.approve_request(
-        uuid4(), MapLayerReviewRequest(), fire, db  # type: ignore[arg-type]
+        uuid4(), MapLayerReviewRequest(), None, fire, db  # type: ignore[arg-type]
     )
     asked, answered = (q for q, _ in db.ran)
     assert practice.asked_by_kind_sql(testing, "requested_by") in asked
@@ -474,9 +475,16 @@ async def test_requests_for_the_map_are_answered_by_their_kind(testing: bool) ->
     bfp, db = _admin("bfp", testing=testing), _Db()
     await map_layer_requests.list_requests(bfp, db, None)  # type: ignore[arg-type]
     await map_layer_requests.list_requests(bfp, db, "pending")  # type: ignore[arg-type]
-    for answer in (map_layer_requests.approve_request, map_layer_requests.reject_request):
+    for answer in (
+        map_layer_requests.approve_request(
+            uuid4(), MapLayerReviewRequest(), None, bfp, db  # type: ignore[arg-type]
+        ),
+        map_layer_requests.reject_request(
+            uuid4(), MapLayerReviewRequest(), bfp, db  # type: ignore[arg-type]
+        ),
+    ):
         with pytest.raises(AppError):
-            await answer(uuid4(), MapLayerReviewRequest(), bfp, db)  # type: ignore[arg-type]
+            await answer
     assert len(db.ran) >= 4
     for query, _ in db.ran[:4]:
         assert want in query, query

@@ -40,6 +40,7 @@ from app.services.practice import (
     org_kind_sql,
     recipients_sql,
 )
+from app.services.push_tokens import PHONE
 
 log = get_logger(__name__)
 
@@ -260,8 +261,9 @@ async def list_org_personnel(
 # them: the account, its title on the roster, whether it can sign in, and who
 # made it. An Admin's own lists, which also say who is on a fire, are
 # app/services/staff_admin.py's (v1.12.51).
-PERSONNEL_SELECT = """
+PERSONNEL_SELECT = f"""
     select u.id,
+           {PHONE},
            coalesce(nullif(btrim(u.full_name), ''), split_part(u.email, '@', 1), 'Member')
                as full_name,
            u.role::text as role, u.agency_type::text as agency_type,

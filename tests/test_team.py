@@ -35,6 +35,7 @@ from app.api.deps import (
 from app.core.exceptions import BadRequestError, UnauthorizedError
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
+from app.services import crews
 from app.services.responder_accounts import (
     InvalidNameError,
     local_base,
@@ -44,6 +45,7 @@ from app.services.responder_accounts import (
 )
 
 ORG = uuid4()
+FIRE = uuid4()
 
 
 # --------------------------------------------------------------------------- #
@@ -204,13 +206,16 @@ class _Db:
                 for u in self.users.values()
                 if re.fullmatch(pattern, u["email"].lower())
             ]
+        if "from public.dispatch_logs d" in query and query.lstrip().startswith("select distinct"):
+            return [{"area_id": FIRE}] if self.users[args[1]]["responding"] else []
+        if "for no key update" in query:
+            return [{"id": FIRE, "status": "en_route"}]
         if "update public.dispatch_logs" in query:
-            uid = args[0]
-            if self.users[uid]["responding"]:
-                self.users[uid]["responding"] = False
-                self.dispatches_released += 1
-                return [{"area_id": uuid4()}]
-            return []
+            self.users[args[1]]["responding"] = False
+            self.dispatches_released += 1
+            return [{"area_id": FIRE}]
+        if "from public.areas a" in query:
+            return []  # somebody else is still going
         agency, org = args[0], args[1]
         return [self._row(u) for u in self.users.values() if self._in_scope(u, agency, org)]
 
@@ -502,7 +507,11 @@ def test_reset_password_gives_a_new_one_once(client: TestClient) -> None:
     assert auth.updates == [(str(rid), {"password": new})]
 
 
-def test_deactivate_bans_releases_and_keeps_the_account(client: TestClient) -> None:
+def test_deactivate_bans_releases_and_keeps_the_account(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told: list[Any] = []
+    monkeypatch.setattr(crews, "tell", lambda _db, left, **_: told.extend(left))
     db = _Db()
     rid = db.add("amine.barres@replit.com", responding=True)
     auth = _Auth(db)
@@ -512,7 +521,9 @@ def test_deactivate_bans_releases_and_keeps_the_account(client: TestClient) -> N
     assert resp.status_code == 200, resp.text
     assert resp.json()["is_active"] is False
     assert auth.updates[0][1]["ban_duration"] != "none"
+    # The fire they were going to goes on without them (tests/database/test_crews.py).
     assert db.audit == ["user.responder_deactivated"]
+    assert told == [crews.Left(FIRE, open_again=False)]
     assert db.dispatches_released == 1 and db.tokens_off == 1
     assert rid in db.users, "kept, with its history"
 

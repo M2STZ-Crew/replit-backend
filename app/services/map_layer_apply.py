@@ -3,20 +3,31 @@
 The proposed_data is validated against the layer's own create/update schema, then a
 generic INSERT/UPDATE is built (handling enum casts and GeoJSON geometry). DELETE
 removes the target row. Raises BadRequestError on invalid proposals.
+
+``change_row`` and ``delete_row`` are also what an Admin's own edits go through
+(map_layers_admin). Both write what was there into the audit log (v1.12.74).
 """
 
 from __future__ import annotations
 
-from collections.abc import Coroutine
+import json
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 import asyncpg
+from fastapi import Request
 from pydantic import BaseModel, ValidationError
 
-from app.core.exceptions import BadRequestError, MigrationPendingError, NotFoundError
+from app.core.exceptions import (
+    BadRequestError,
+    ForbiddenError,
+    MigrationPendingError,
+    NotFoundError,
+)
+from app.core.logging import get_logger
 from app.db.session import Database
+from app.schemas.auth import AuthenticatedUser
 from app.schemas.equipment import EquipmentCreate, EquipmentUpdate
 from app.schemas.map_layer import (
     BodyOfWaterCreate,
@@ -30,6 +41,11 @@ from app.schemas.map_layer import (
     RiskZoneCreate,
     RiskZoneUpdate,
 )
+from app.services.access import admin_access
+from app.services.audit import record_audit
+from app.services.place_names import find_barangay
+
+log = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -82,49 +98,130 @@ async def _do_create(db: Database, spec: LayerSpec, data: dict[str, Any]) -> UUI
         col, ph = _column_sql(key, params, value, spec.enum_casts)
         cols.append(col)
         placeholders.append(ph)
-    new_id = await db.fetchval(
-        f"insert into public.{spec.table} ({', '.join(cols)}) "
-        f"values ({', '.join(placeholders)}) returning id",
-        *params,
-    )
+    try:
+        new_id = await db.fetchval(
+            f"insert into public.{spec.table} ({', '.join(cols)}) "
+            f"values ({', '.join(placeholders)}) returning id",
+            *params,
+        )
+    except asyncpg.exceptions.UndefinedColumnError as exc:
+        raise MigrationPendingError() from exc
     return UUID(str(new_id))
 
 
-async def _do_update(
-    db: Database, spec: LayerSpec, target_id: UUID, data: dict[str, Any]
-) -> UUID:
-    """Update an existing layer row from validated (partial) data; return its id."""
-    if not data:
-        raise BadRequestError("Update request has no fields to apply.")
+def _what(table: str, row: dict[str, Any]) -> dict[str, Any]:
+    """Which one it is, for whoever reads the audit log."""
+    return {"table": table, "name": row.get("name") or row.get("code") or row.get("barangay")}
+
+
+async def change_row(
+    db: Database,
+    request: Request,
+    admin: AuthenticatedUser,
+    table: str,
+    row_id: UUID,
+    fields: dict[str, Any],
+    *,
+    returning: str = "id",
+    enum_casts: dict[str, str] | None = None,
+    not_found: str = "Target record not found.",
+) -> dict[str, Any]:
+    """Change some fields of one row and answer ``returning``. A column the database
+    does not have yet (switching water off before migration 20261120090000) is a 409."""
+    if not fields:
+        raise BadRequestError("No fields provided to update.")
     set_parts: list[str] = []
-    params: list[Any] = [target_id]
-    for key, value in data.items():
+    params: list[Any] = [row_id]
+    for key, value in fields.items():
         if key == "area_geojson" and value is None:
             set_parts.append("area_geom = null")
             continue
-        col, ph = _column_sql(key, params, value, spec.enum_casts)
+        col, ph = _column_sql(key, params, value, enum_casts or {})
         set_parts.append(f"{col} = {ph}")
-    result = await db.execute(
-        f"update public.{spec.table} set {', '.join(set_parts)} where id = $1",
-        *params,
-    )
-    if result.endswith(" 0"):
-        raise NotFoundError("Target record not found.")
-    return target_id
-
-
-async def _waiting_for_migration(change: Coroutine[Any, Any, UUID]) -> UUID:
-    """Run a change; one the database cannot hold yet (switching water off
-    before migration 20261120090000) stays pending with a 409 rather than
-    failing."""
     try:
-        return await change
+        async with db.acquire() as conn, conn.transaction():
+            kept = await conn.fetchval(
+                f"select to_jsonb(t)::text from public.{table} t where t.id = $1 for update",
+                row_id,
+            )
+            if kept is None:
+                raise NotFoundError(not_found)
+            changed = dict(
+                await conn.fetchrow(
+                    f"update public.{table} set {', '.join(set_parts)} where id = $1 "
+                    f"returning to_jsonb({table})::text as whole_row, {returning}",
+                    *params,
+                )
+            )
+            before, after = json.loads(kept), json.loads(changed.pop("whole_row"))
+            other = [k for k in after if k != "updated_at" and after[k] != before.get(k)]
+            await record_audit(
+                conn,
+                request,
+                admin,
+                action="map_layer.update",
+                entity_type="map_layer",
+                entity_id=row_id,
+                before_state={k: before.get(k) for k in other},
+                after_state={k: after[k] for k in other},
+                metadata=_what(table, before),
+            )
     except asyncpg.exceptions.UndefinedColumnError as exc:
+        log.warning("map_update_waits_for_migration", table=table, error=str(exc))
         raise MigrationPendingError() from exc
+    return changed
+
+
+async def delete_row(
+    db: Database,
+    request: Request,
+    admin: AuthenticatedUser,
+    table: str,
+    row_id: UUID,
+    not_found: str = "Target record not found.",
+) -> None:
+    """Delete one row for good. All of it goes into the audit log, so that it can be
+    put back, and what stands on the map only its own city's Admins and the central
+    hub delete."""
+    async with db.acquire() as conn, conn.transaction():
+        kept = await conn.fetchval(
+            f"delete from public.{table} t where t.id = $1 returning to_jsonb(t)::text", row_id
+        )
+        if kept is None:
+            raise NotFoundError(not_found)
+        row = json.loads(kept)
+        await _ensure_own_city(conn, admin, row)
+        await record_audit(
+            conn,
+            request,
+            admin,
+            action="map_layer.delete",
+            entity_type="map_layer",
+            entity_id=row_id,
+            before_state=row,
+            metadata=_what(table, row),
+        )
+
+
+async def _ensure_own_city(conn: Any, admin: AuthenticatedUser, row: dict[str, Any]) -> None:
+    lat = row.get("latitude", row.get("centroid_lat"))
+    lng = row.get("longitude", row.get("centroid_lng"))
+    access = admin_access(admin)
+    if lat is None or lng is None or (access is not None and access.governs_all):
+        return
+    barangay = await find_barangay(conn, float(lat), float(lng))
+    if barangay is None or barangay.city != admin.org_city:
+        where = f"This is in {barangay.city}" if barangay else "This is outside Metro Manila"
+        raise ForbiddenError(
+            f"{where}. Only Admins of its own city and the central hub can delete it.",
+            error_code="another_city",
+        )
 
 
 async def apply_map_layer_request(
     db: Database,
+    request: Request,
+    admin: AuthenticatedUser,
     layer_type: str,
     operation: str,
     target_id: UUID | None,
@@ -138,11 +235,7 @@ async def apply_map_layer_request(
     if operation == "delete":
         if target_id is None:
             raise BadRequestError("A delete request requires target_id.")
-        result = await db.execute(
-            f"delete from public.{spec.table} where id = $1", target_id
-        )
-        if result.endswith(" 0"):
-            raise NotFoundError("Target record not found.")
+        await delete_row(db, request, admin, spec.table, target_id)
         return target_id
 
     if operation == "create":
@@ -150,7 +243,7 @@ async def apply_map_layer_request(
             model = spec.create_model.model_validate(proposed_data)
         except ValidationError as exc:
             raise BadRequestError(f"Invalid proposed_data for create: {exc}") from exc
-        return await _waiting_for_migration(_do_create(db, spec, model.model_dump()))
+        return await _do_create(db, spec, model.model_dump())
 
     if operation == "update":
         if target_id is None:
@@ -159,8 +252,15 @@ async def apply_map_layer_request(
             model = spec.update_model.model_validate(proposed_data)
         except ValidationError as exc:
             raise BadRequestError(f"Invalid proposed_data for update: {exc}") from exc
-        return await _waiting_for_migration(
-            _do_update(db, spec, target_id, model.model_dump(exclude_unset=True))
+        await change_row(
+            db,
+            request,
+            admin,
+            spec.table,
+            target_id,
+            model.model_dump(exclude_unset=True),
+            enum_casts=spec.enum_casts,
         )
+        return target_id
 
     raise BadRequestError(f"Unsupported operation: {operation}.")

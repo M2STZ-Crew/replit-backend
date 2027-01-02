@@ -53,6 +53,15 @@ const asRows = (role, list) => (list ?? []).map((p) => ({
   ...p, role, org: p.organization_name, orgId: p.organization_id,
 }));
 
+/* Why a new incident would not ring for them, on any phone (server v1.12.74).
+ * None of the first 19 coordinators and responders had one signed in, and no
+ * page said so. */
+const UNHEARD = {
+  get none() { return t('No phone'); },
+  get quiet() { return t('Alerts off'); },
+};
+const hearsNothing = (p) => p.is_active !== false && p.phone in UNHEARD;
+
 function initials(name) {
   const parts = (name || '?').trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
@@ -147,6 +156,8 @@ export default function Accounts({ onOpenIncident }) {
     sub_admin: people.filter((p) => p.role === 'sub_admin').length,
     response_team: people.filter((p) => p.role === 'response_team').length,
   }), [people]);
+  const inUse = people.filter((p) => p.role === tab && p.is_active !== false);
+  const unheard = inUse.filter(hearsNothing).length;
   const { shown, pager } = usePager(rows, { key: 'accounts', reset: [tab, query] });
 
   async function create({ firstName, lastName, personalEmail, title, mobile, organizationId }) {
@@ -286,6 +297,15 @@ export default function Accounts({ onOpenIncident }) {
         </EmptyState>
       ) : (
         <>
+          {unheard > 0 && (
+            <div className="rpl-alert rpl-alert--warn">
+              <span className="rpl-alert-mark" aria-hidden="true">!</span>
+              <div className="rpl-alert-text">
+                <p className="rpl-alert-title">{t('{count} of {total} would not hear a new incident', { count: unheard, total: inUse.length })}</p>
+                <p className="rpl-alert-body">{t('They have no phone signed in to RepLiT, or its alerts are off.')}</p>
+              </div>
+            </div>
+          )}
           <div className="web-table-wrap">
             <table className="web-table">
               <caption className="web-sr-only">{coordinators ? t('Coordinators') : t('Responders')}</caption>
@@ -324,6 +344,7 @@ export default function Accounts({ onOpenIncident }) {
                           label={p.is_active === false ? t('Disabled') : p.responding ? t('On a fire') : t('Active')}
                           tone={p.is_active === false ? 'neutral' : p.responding ? 'danger' : 'ok'}
                         />
+                        {hearsNothing(p) && <StatusChip label={UNHEARD[p.phone]} tone="warn" />}
                         {p.responding && p.responding_area_id && onOpenIncident && (
                           <button type="button" className="rpl-text-button rpl-account-fire" onClick={() => onOpenIncident(p.responding_area_id)}>
                             {fireName(p.responding_to) || t('Open the incident')}

@@ -33,6 +33,7 @@ raises a clear error only if used without its credentials.
 ```powershell
 uv run uvicorn app.main:app --reload     # or: make dev
 uv run pytest                            # hermetic — no DB required
+uv run pytest tests/database             # on a real database: see its conftest.py
 uv run ruff check app tests
 uv run mypy app
 ```

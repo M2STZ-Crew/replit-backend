@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import UUID
 
 from asyncpg import Record
@@ -34,19 +33,12 @@ from app.schemas.roll_call import (
     FireOutVoteState,
 )
 from app.schemas.tracking import TrackingSnapshot
-from app.services import alarm_status, alert_reach, fire_broadcast
-from app.services.access import DECIDE_OVERLAPS, admin_access
-from app.services.audit import record_audit
-from app.services.clustering import recompute_area
+from app.services import alarm_status, fire_broadcast, merging
+from app.services.alert_reach import stations_reached
 from app.services.geo import haversine_m
-from app.services.incident import (
-    active_area_sql,
-    assert_transition,
-    requested_sql,
-    status_for_citizen_app,
-)
+from app.services.incident import active_area_sql, status_for_citizen_app
 from app.services.incident_notify import alert_agencies_asked_later
-from app.services.map_feed import AREA_SUMMARY_COLS, publish_area_change
+from app.services.map_feed import AREA_SUMMARY_COLS
 from app.services.practice import is_same_kind, same_world_sql
 from app.services.tracking import build_tracking_snapshot, can_track
 
@@ -145,6 +137,9 @@ async def get_area(area_id: UUID, user: CurrentUser, db: DatabaseDep) -> AreaDet
     )
     data = dict(area)
     data["reports"] = [dict(r) for r in reports]
+    # Whether anyone was there to hear it, while nobody has answered it.
+    if area["status"] == "reported":
+        data["stations_reached"] = (await stations_reached(db, [area_id])).get(area_id)
     # The report screen follows this: it must know every ending it is told.
     if user.role == "general_user":
         data["status"] = status_for_citizen_app(data["status"])
@@ -211,6 +206,7 @@ async def vote_fire_out(
             "Citizens near the fire say this; the team marks fire out itself.",
             error_code="not_a_resident",
         )
+    area_id = await merging.goes_on_as(db, area_id)
     row = await _fire_out_row(db, area_id, user)
     if row["status"] != "arrived":
         raise ConflictError(
@@ -259,6 +255,7 @@ async def request_area_agencies(
     invalid = [a for a in payload.agencies if a not in _VALID_AGENCIES]
     if invalid:
         raise BadRequestError(f"Invalid agency selection: {', '.join(invalid)}.")
+    area_id = await merging.goes_on_as(db, area_id)
 
     rows = await db.fetch(
         """
@@ -296,76 +293,17 @@ async def request_area_agencies(
         message="Responder agencies added to your incident.",
     )
 
+
 @router.get(
     "/overlaps/pending",
     response_model=list[AreaOverlapItem],
-    summary="List pending area overlaps (dispatcher)",
+    summary="Pairs of fires that may be one, and wait for my decision",
 )
 async def list_pending_overlaps(staff: StaffUser, db: DatabaseDep) -> list[AreaOverlapItem]:
-    """List undecided overlaps still within the 120 s decision window.
-
-    An organisation's Admin is shown only the overlaps it may decide: both
-    Areas routed to it (pass 6 A00, A27).
-    """
-    # Overlaps pair fires of one kind (clustering): the caller's kind only.
-    conditions = [
-        "o.decision is null",
-        "o.expires_at > now()",
-        same_world_sql(staff.is_practice, "a"),
-    ]
-    params: list[object] = []
-    access = admin_access(staff)
-    if access is not None and access.act_agencies is not None:
-        if not access.can(DECIDE_OVERLAPS) or not access.act_agencies:
-            return []
-        params.append(list(access.act_agencies))
-        conditions.append(requested_sql("o.area_a_id", 1))
-        conditions.append(requested_sql("o.area_b_id", 1))
-    rows = await db.fetch(
-        f"""
-        select o.id, o.area_a_id, o.area_b_id,
-               a.designation as area_a_designation, b.designation as area_b_designation,
-               o.distance_m, o.expires_at, o.created_at
-        from public.area_overlaps o
-        join public.areas a on a.id = o.area_a_id
-        join public.areas b on b.id = o.area_b_id
-        where {' and '.join(conditions)}
-        order by o.created_at asc
-        """,
-        *params,
-    )
-    return [AreaOverlapItem.model_validate(dict(r)) for r in rows]
-
-
-async def _assert_may_decide_overlap(
-    db: Database, overlap_id: UUID, staff: AuthenticatedUser
-) -> None:
-    """Raise 403 unless an organisation's Admin was routed both Areas.
-
-    Coordinators and the system Admin decide as before. Which Admin decides an
-    overlap is still open (pass 6 Q12); until it is settled the console's
-    assumption holds: the Admin of an organisation both Areas asked for.
-    """
-    access = admin_access(staff)
-    if access is None or access.act_agencies is None:
-        return
-    allowed = (
-        access.can(DECIDE_OVERLAPS)
-        and bool(access.act_agencies)
-        and await db.fetchval(
-            f"""
-            select {requested_sql("o.area_a_id", 2)} and {requested_sql("o.area_b_id", 2)}
-            from public.area_overlaps o where o.id = $1
-            """,
-            overlap_id,
-            list(access.act_agencies),
-        )
-    )
-    if not allowed:
-        raise ForbiddenError(
-            "You can merge or keep apart only Areas that were both routed to your "
-            "organization."
-        )
+    """The undecided pairs of the last two minutes that this account may decide:
+    both fires alerted its station (an Admin's: pass 6 A00, A27). ``area_a`` is
+    the fire that would stay, ``area_b`` the one that would join it."""
+    return [AreaOverlapItem.model_validate(o) for o in await merging.pending(db, staff)]
 
 
 @router.post(
@@ -377,32 +315,7 @@ async def keep_areas_separate(
     overlap_id: UUID, request: Request, staff: StaffUser, db: DatabaseDep
 ) -> MessageResponse:
     """Record an explicit Keep-Separate decision (the 120 s default outcome)."""
-    await _assert_may_decide_overlap(db, overlap_id, staff)
-    kept = await db.fetchrow(
-        """
-        update public.area_overlaps
-           set decision = 'keep_separate', decided_by = $2, decided_at = now()
-         where id = $1 and decision is null
-        returning area_a_id, area_b_id
-        """,
-        overlap_id,
-        staff.id,
-    )
-    if kept is None:
-        raise NotFoundError("No pending overlap found for that id.")
-    # On the newer Area, which is the one the decision was about. A
-    # coordinator's "My decisions" reads these rows back (GET /audit-logs).
-    await record_audit(
-        db,
-        request,
-        staff,
-        action="area.keep_separate",
-        entity_type="area_overlap",
-        entity_id=overlap_id,
-        area_id=kept["area_b_id"],
-        metadata={"other_area_id": str(kept["area_a_id"])},
-    )
-    log.info("overlap_kept_separate", overlap_id=str(overlap_id), staff_id=str(staff.id))
+    await merging.keep_apart(db, request, staff, overlap_id)
     return MessageResponse(message="Areas kept separate.")
 
 
@@ -414,94 +327,6 @@ async def keep_areas_separate(
 async def merge_areas(
     overlap_id: UUID, request: Request, staff: StaffUser, db: DatabaseDep
 ) -> MessageResponse:
-    """Merge area B into area A: move reports, recompute A, mark B merged (120 s window)."""
-    await _assert_may_decide_overlap(db, overlap_id, staff)
-    overlap = await db.fetchrow(
-        "select area_a_id, area_b_id, decision, expires_at from public.area_overlaps where id = $1",
-        overlap_id,
-    )
-    if overlap is None:
-        raise NotFoundError("Overlap not found.")
-    if overlap["decision"] is not None:
-        raise BadRequestError("This overlap was already decided.")
-    if overlap["expires_at"] < datetime.now(UTC):
-        raise BadRequestError("Decision window expired; the areas default to Keep Separate.")
-
-    keep_id = overlap["area_a_id"]
-    drop_id = overlap["area_b_id"]
-
-    # Merging is only legal before responders are committed — after dispatch it
-    # would orphan their assignments. 409 rather than silently absorbing.
-    drop_status = await db.fetchval(
-        "select status::text from public.areas where id = $1", drop_id
-    )
-    if drop_status is None:
-        raise NotFoundError("Area to merge no longer exists.")
-    assert_transition(str(drop_status), "merged")
-
-    await db.execute(
-        """
-        update public.area_reports
-           set area_id = $1
-         where area_id = $2
-           and report_id not in (select report_id from public.area_reports where area_id = $1)
-        """,
-        keep_id,
-        drop_id,
-    )
-    await db.execute("delete from public.area_reports where area_id = $1", drop_id)
-    # Best-effort: at worst someone hears of the fire a second time.
-    try:
-        await alert_reach.carry_over(db, keep_id, drop_id)
-    except Exception:
-        log.error("merge_alerts_not_carried_over", area_id=str(keep_id), exc_info=True)
-    # 'merged' is its own terminal status (Section 4.1) — recording it as
-    # 'rejected' would count every dispatcher merge as a false report.
-    await db.execute(
-        """
-        update public.areas
-           set status = 'merged', merged_at = now(), merged_by = $2,
-               merged_into_area_id = $3
-         where id = $1
-        """,
-        drop_id,
-        staff.id,
-        keep_id,
-    )
-    await db.execute(
-        """
-        update public.area_overlaps
-           set decision = 'merge', decided_by = $2, decided_at = now()
-         where id = $1
-        """,
-        overlap_id,
-        staff.id,
-    )
-    # Filed against the Area that lives on: the merged one has no reports left,
-    # so an agency-scoped read of the audit log would never find it there.
-    names = await db.fetchrow(
-        "select (select designation from public.areas where id = $1) as kept, "
-        "(select designation from public.areas where id = $2) as merged",
-        keep_id,
-        drop_id,
-    )
-    await record_audit(
-        db,
-        request,
-        staff,
-        action="area.merge",
-        entity_type="area",
-        entity_id=drop_id,
-        area_id=keep_id,
-        metadata={
-            "overlap_id": str(overlap_id),
-            "merged_area_id": str(drop_id),
-            "merged_designation": names.get("merged") if names else None,
-            "kept_designation": names.get("kept") if names else None,
-        },
-    )
-    await recompute_area(db, keep_id)
-    await publish_area_change(db, keep_id)
-    await publish_area_change(db, drop_id)
-    log.info("overlap_merged", keep=str(keep_id), dropped=str(drop_id), staff_id=str(staff.id))
+    """One fire of the two: the one further along stays (app/services/merging.py)."""
+    await merging.merge(db, request, staff, overlap_id)
     return MessageResponse(message="Areas merged.")

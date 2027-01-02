@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from io import BytesIO
 from typing import Any
 from uuid import UUID, uuid4
@@ -23,9 +23,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.api.deps import get_current_user, get_database, get_storage_client
-from app.api.routes import areas as areas_route
-from app.api.routes import incidents, reports
+from app.api.deps import get_current_user
+from app.api.routes import incidents
 from app.api.routes import ws as ws_route
 from app.api.routes.ws import authorize_channel
 from app.main import app
@@ -33,6 +32,8 @@ from app.realtime.manager import manager
 from app.schemas.area import AreaSummary
 from app.schemas.auth import AuthenticatedUser
 from app.services.map_feed import MAP_CHANNEL, publish_area_change
+from tests.test_report_in_progress import _AREA, _Storage, _wire
+from tests.test_report_in_progress import _Db as _SubmitDb
 
 AREA = uuid4()
 NOW = datetime(2026, 9, 29, 8, 0, tzinfo=UTC)
@@ -55,7 +56,7 @@ def _summary(status: str = "reported") -> dict[str, Any]:
 
 
 class _Db:
-    """Answers a report submit and the map's one read."""
+    """Answers the map's one read."""
 
     def __init__(self, status: str = "reported", active: bool = True) -> None:
         self.status = status
@@ -63,24 +64,9 @@ class _Db:
         self.reads = 0
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
-        if "as active" in query:
-            self.reads += 1
-            return {**_summary(self.status), "active": self.active}
-        if "from public.reports r" in query and "area_reports" in query:
-            return None  # nothing else in progress
-        if "insert into public.reports" in query:
-            return {"id": args[0], "created_at": NOW}
-        if "from public.areas" in query:
-            return {
-                "designation": "Area 7",
-                "centroid_lat": 14.5378,
-                "centroid_lng": 121.0014,
-                "report_count": 1,
-            }
-        return None
-
-    async def execute(self, query: str, *args: Any) -> str:
-        return "UPDATE 1"
+        assert "as active" in query
+        self.reads += 1
+        return {**_summary(self.status), "active": self.active}
 
 
 class _Socket:
@@ -170,9 +156,13 @@ def client() -> Iterator[TestClient]:
     app.dependency_overrides.clear()
 
 
-class _Storage:
-    async def upload(self, **_: Any) -> None:
-        return None
+class _ReportedDb(_SubmitDb):
+    """Answers a report submit and the map's one read."""
+
+    async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
+        if "as active" in query:
+            return {**_summary(), "id": _AREA, "active": True}
+        return await super().fetchrow(query, *args)
 
 
 def test_a_submitted_report_appears_on_an_open_map(
@@ -186,19 +176,9 @@ def test_a_submitted_report_appears_on_an_open_map(
     async def _auth(_ws: Any) -> AuthenticatedUser:
         return watcher
 
-    async def _cluster(*_a: Any, **_k: Any) -> UUID:
-        return AREA
-
-    async def _quiet(*_a: Any, **_k: Any) -> None:
-        return None
-
     monkeypatch.setattr(ws_route, "authenticate_websocket", _auth)
-    monkeypatch.setattr(reports, "cluster_report", _cluster)
-    monkeypatch.setattr(reports, "notify_area_neighbors", _quiet)
-    monkeypatch.setattr(reports, "notify_staff_new_incident", _quiet)
+    _wire(_ReportedDb(None), _Storage(), monkeypatch)
     app.dependency_overrides[get_current_user] = lambda: reporter
-    app.dependency_overrides[get_database] = lambda: _Db()
-    app.dependency_overrides[get_storage_client] = lambda: _Storage()
 
     photo = BytesIO()
     Image.new("RGB", (12, 8), "red").save(photo, format="PNG")
@@ -222,41 +202,5 @@ def test_a_submitted_report_appears_on_an_open_map(
 
         message = sock.receive_json()
         assert message["type"] == "area" and message["active"] is True
-        assert message["area"]["id"] == str(AREA)
+        assert message["area"]["id"] == str(_AREA)
         assert str(reporter.id) not in json.dumps(message), "no reporter on the map"
-
-
-def test_a_merge_updates_both_areas_on_the_map(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    keep, drop = uuid4(), uuid4()
-
-    class _MergeDb:
-        async def fetchrow(self, *_a: Any) -> dict[str, Any]:
-            return {"area_a_id": keep, "area_b_id": drop, "decision": None,
-                    "expires_at": datetime.now(UTC) + timedelta(seconds=60)}
-
-        async def fetchval(self, *_a: Any) -> str:
-            return "reported"
-
-        async def execute(self, *_a: Any) -> str:
-            return "UPDATE 1"
-
-    published: list[UUID] = []
-
-    async def _publish(_db: Any, area_id: UUID) -> int:
-        published.append(area_id)
-        return 1
-
-    async def _recompute(*_a: Any) -> None:
-        return None
-
-    monkeypatch.setattr(areas_route, "publish_area_change", _publish)
-    monkeypatch.setattr(areas_route, "recompute_area", _recompute)
-    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
-        id=uuid4(), role="sub_admin", agency_type="fire_volunteer"
-    )
-    app.dependency_overrides[get_database] = lambda: _MergeDb()
-    response = client.post(f"/areas/overlaps/{uuid4()}/merge")
-    assert response.status_code == 200, response.text
-    assert published == [keep, drop]

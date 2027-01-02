@@ -1657,6 +1657,14 @@ button.rpl-availability:focus-visible { outline: 2px solid var(--focus); outline
 .rpl-alert .rpl-text-button--inline { margin-left: 0; }
 .rpl-fact-line { display: block; }
 .rpl-fact-line + .rpl-fact-line { margin-top: 4px; }
+/* The teams whose report is still to come, each with the hub's way out. */
+.rpl-owed { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rpl-owed > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text); font-size: 14px; font-weight: 600; line-height: 20px; }
+.rpl-owed > li > .rpl-button { flex: none; }
+/* How far to rely on a place and a time (components/incidents/Cautions.jsx). */
+.rpl-cautions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; color: var(--warn); font-size: 13px; line-height: 18px; list-style: none; }
+.rpl-cautions > li { display: flex; align-items: flex-start; gap: 6px; }
+.rpl-cautions .rpl-icon { flex: none; margin-top: 1px; }
 .rpl-record-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rpl-record-actions > .rpl-button { flex: 1 1 auto; }
 

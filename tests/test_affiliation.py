@@ -29,6 +29,7 @@ from app.api.deps import get_auth_client, get_current_user, get_database, get_em
 from app.api.routes import affiliate_standing, affiliates, ws
 from app.core.exceptions import AppError, BadRequestError, ConflictError
 from app.main import app
+from app.realtime import manager as realtime
 from app.realtime.manager import ConnectionManager
 from app.schemas.affiliate import AffiliateAcceptRequest, AffiliatePublicRegister
 from app.schemas.auth import AuthenticatedUser
@@ -420,12 +421,12 @@ def test_an_unknown_status_is_refused_before_the_database(client: TestClient) ->
 
 
 class _Form:
-    def __init__(self, *, this_hour: int = 0) -> None:
-        self.this_hour = this_hour
+    def __init__(self, *, today: int = 0) -> None:
+        self.today = today
         self.saved: tuple[Any, ...] | None = None
 
     async def fetchval(self, query: str, *args: Any) -> Any:
-        return self.this_hour if "count(*)" in query else False
+        return self.today if "count(*)" in query else False
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
         self.saved = args
@@ -470,10 +471,28 @@ def test_an_older_page_without_a_name_still_applies(client: TestClient) -> None:
 
 
 def test_a_flood_is_stored_without_spending_the_mail_allowance(client: TestClient) -> None:
-    db = _Form(this_hour=30)
+    db = _Form(today=30)
     mail = _serve(db)
     assert client.post("/affiliates/register", json=_FORM).status_code == 201
     assert db.saved is not None and not mail.sent
+
+
+def test_a_hundred_applications_a_day_are_enough(client: TestClient) -> None:
+    db = _Form(today=100)
+    mail = _serve(db)
+    refused = client.post("/affiliates/register", json=_FORM)
+    assert (refused.status_code, refused.json()["error"]) == (429, "limit_reached")
+    assert db.saved is None and not mail.sent
+
+
+def test_one_address_applies_fifty_times_a_day(client: TestClient) -> None:
+    _serve(_Form())
+    phone = {"cf-connecting-ip": "203.0.113.7"}
+    for _ in range(50):
+        assert client.post("/affiliates/register", json=_FORM, headers=phone).status_code == 201
+    assert client.post("/affiliates/register", json=_FORM, headers=phone).status_code == 429
+    another = {"cf-connecting-ip": "203.0.113.8"}
+    assert client.post("/affiliates/register", json=_FORM, headers=another).status_code == 201
 
 
 @pytest.mark.parametrize(
@@ -558,6 +577,27 @@ async def test_freezing_drops_that_organization_s_open_sockets_only() -> None:
     assert others.closed is None and others.got
 
 
+async def test_a_phone_that_is_gone_holds_nobody_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its line takes most of a minute to end, and hears nothing meanwhile (v1.12.74)."""
+
+    class _Gone(_Socket):
+        async def close(self, code: int = 1000, reason: str | None = None) -> None:
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(realtime, "_CLOSES_WITHIN_S", 0.01)
+    live, gone, who = ConnectionManager(), _Gone(), uuid4()
+    line = live.connect(gone, AuthenticatedUser(id=who, role="sub_admin"))  # type: ignore[arg-type]
+    live.subscribe(line, "map")
+
+    assert await asyncio.wait_for(live.close_user(who), 5) == 1
+    live.subscribe(line, "map")
+    await live.broadcast("map", {"type": "x"})
+
+    assert not gone.got and not live.is_open(line) and live.channel_size("map") == 0
+    for task in live._closing:
+        task.cancel()
+
+
 @pytest.mark.parametrize(("to", "drops"), [("suspended", 1), ("revoked", 1), ("active", 0)])
 async def test_a_change_of_standing_drops_them(
     monkeypatch: pytest.MonkeyPatch, to: str, drops: int
@@ -576,6 +616,9 @@ async def test_a_change_of_standing_drops_them(
 
         async def execute(self, *_: Any) -> str:
             return "UPDATE 1"
+
+        async def fetch(self, *_: Any) -> list[dict[str, Any]]:
+            return []  # nobody is going
 
     async def locked(*_: Any) -> dict[str, Any]:
         return {

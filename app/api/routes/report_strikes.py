@@ -59,6 +59,12 @@ def _item(item: dict[str, object], reviewer: AuthenticatedUser) -> StrikeReviewI
     )
 
 
+def _decided(strike: strikes.Strike, reviewer: AuthenticatedUser) -> dict[str, object]:
+    """For the audit log: which step, and whether whoever gave it decided alone."""
+    alone = {"by_giver": True} if strike.given_by == reviewer.id else {}
+    return {"step": strike.step, **alone}
+
+
 # --------------------------------------------------------------------------- #
 # The resident
 # --------------------------------------------------------------------------- #
@@ -184,7 +190,7 @@ async def _check(
             conn, request, user,
             action="report_strike.confirm" if confirm else "report_strike.decline",
             entity_type="report_strike", entity_id=strike.id, area_id=strike.area_id,
-            metadata={"step": strike.step},
+            metadata=_decided(strike, user),
         )
     await strikes.tell(db, strike, "confirmed" if confirm else "declined")
     return _item(await strikes.review_item(db, strike.id), user)
@@ -241,7 +247,7 @@ async def decide_appeal(
             conn, request, user,
             action=f"report_strike.appeal_{payload.decision}",
             entity_type="report_strike", entity_id=strike.id, area_id=strike.area_id,
-            metadata={"step": strike.step},
+            metadata=_decided(strike, user),
         )
     await strikes.tell(db, strike, "overturned" if overturn else "upheld")
     return _item(await strikes.review_item(db, strike.id), user)

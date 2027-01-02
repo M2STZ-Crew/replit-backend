@@ -9,18 +9,20 @@ Hydrants, evacuation sites, cisterns, facilities and (v1.12.43) bodies of water
 can be switched off without deleting them. Every map reads the active ones;
 ``include_inactive`` is for the Admin who edits the map, who would otherwise lose
 sight of a row the moment they switched it off.
+
+The lists are kept in memory and answer 304 to whoever has them already
+(app/services/map_layer_cache.py, v1.12.74).
 """
 
 from __future__ import annotations
 
-import gzip
 import json
-import time
 from typing import Any
 from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel, TypeAdapter
 
 from app.api.deps import CurrentUser, DatabaseDep
 from app.core.exceptions import NotFoundError
@@ -35,6 +37,7 @@ from app.schemas.map_layer import (
     HydrantResponse,
     RiskZoneResponse,
 )
+from app.services import map_layer_cache
 from app.services.access import MANAGE_MAP, admin_access
 from app.services.fire_levels import level_of
 from app.services.water_status import CISTERN_COLS, HYDRANT_COLS
@@ -95,19 +98,54 @@ def _active_only(user: AuthenticatedUser, include_inactive: bool) -> str:
     return "where is_active"
 
 
+async def _list(
+    request: Request,
+    user: AuthenticatedUser,
+    db: Database,
+    model: type[BaseModel],
+    table: str,
+    query: str,
+    *,
+    before: str | None = None,
+) -> Response:
+    """One of the lists below. ``before`` is its query for a database without the
+    newest migration."""
+
+    async def build() -> bytes:
+        try:
+            rows = await db.fetch(query)
+        except asyncpg.exceptions.UndefinedColumnError:
+            if before is None:
+                raise
+            log.warning("map_layer_waits_for_migration", table=table)
+            rows = await db.fetch(before)
+        found = [model.model_validate(_for_resident(user, dict(r))) for r in rows]
+        return TypeAdapter(list[model]).dump_json(found)  # type: ignore[valid-type]
+
+    citizen = user.role == "general_user"
+    return await map_layer_cache.answer(
+        request,
+        db,
+        f"{'citizens' if citizen else 'staff'}: {query}",
+        [table],
+        build,
+        at_once=not citizen,
+    )
+
+
 # --------------------------------------------------------------------------- #
 # Hydrants
 # --------------------------------------------------------------------------- #
 @router.get("/hydrants", response_model=list[HydrantResponse], summary="List hydrants")
 async def list_hydrants(
-    user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
-) -> list[HydrantResponse]:
+    request: Request, user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
+) -> Response:
     """List active hydrants: Unverified, Functional or Non-functional."""
-    rows = await db.fetch(
+    return await _list(
+        request, user, db, HydrantResponse, "hydrants",
         f"select {HYDRANT_COLS} from public.hydrants "
-        f"{_active_only(user, include_inactive)} order by code nulls last"
+        f"{_active_only(user, include_inactive)} order by code nulls last, id",
     )
-    return [HydrantResponse.model_validate(_for_resident(user, dict(r))) for r in rows]
 
 
 @router.get(
@@ -134,14 +172,14 @@ async def get_hydrant(
     summary="List evacuation sites",
 )
 async def list_evacuation_sites(
-    user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
-) -> list[EvacuationSiteResponse]:
+    request: Request, user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
+) -> Response:
     """List active evacuation sites."""
-    rows = await db.fetch(
+    return await _list(
+        request, user, db, EvacuationSiteResponse, "evacuation_sites",
         f"select {_EVAC_COLS} from public.evacuation_sites "
-        f"{_active_only(user, include_inactive)} order by name"
+        f"{_active_only(user, include_inactive)} order by name, id",
     )
-    return [EvacuationSiteResponse.model_validate(dict(r)) for r in rows]
 
 
 @router.get(
@@ -170,24 +208,26 @@ async def get_evacuation_site(
     summary="List fire stations, police stations and hospitals",
 )
 async def list_facilities(
-    user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
-) -> list[FacilityResponse]:
+    request: Request, user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
+) -> Response:
     """List Metro Manila's active fire stations, police stations and hospitals."""
-    rows = await db.fetch(
+    return await _list(
+        request, user, db, FacilityResponse, "facilities",
         f"select {_FACILITY_COLS} from public.facilities "
-        f"{_active_only(user, include_inactive)} order by kind, name"
+        f"{_active_only(user, include_inactive)} order by kind, name, id",
     )
-    return [FacilityResponse.model_validate(dict(r)) for r in rows]
 
 
 # --------------------------------------------------------------------------- #
 # Risk zones
 # --------------------------------------------------------------------------- #
 @router.get("/risk-zones", response_model=list[RiskZoneResponse], summary="List risk zones")
-async def list_risk_zones(user: CurrentUser, db: DatabaseDep) -> list[RiskZoneResponse]:
+async def list_risk_zones(request: Request, user: CurrentUser, db: DatabaseDep) -> Response:
     """List BFP per-barangay risk zones."""
-    rows = await db.fetch(f"select {_RISK_COLS} from public.risk_zones order by barangay")
-    return [RiskZoneResponse.model_validate(dict(r)) for r in rows]
+    return await _list(
+        request, user, db, RiskZoneResponse, "risk_zones",
+        f"select {_RISK_COLS} from public.risk_zones order by barangay, id",
+    )
 
 
 @router.get(
@@ -214,21 +254,16 @@ async def get_risk_zone(
     summary="List bodies of water",
 )
 async def list_bodies_of_water(
-    user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
-) -> list[BodyOfWaterResponse]:
+    request: Request, user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
+) -> Response:
     """List bodies of water usable as firefighting water sources. One switched
     off (v1.12.43) leaves every map but the editor's, like a hydrant."""
-    try:
-        rows = await db.fetch(
-            f"select {_WATER_COLS} from public.bodies_of_water "
-            f"{_active_only(user, include_inactive)} order by name"
-        )
-    except asyncpg.exceptions.UndefinedColumnError:
-        log.warning("water_switch_off_waits_for_migration")
-        rows = await db.fetch(
-            f"select {_WATER_COLS_BEFORE_1_12_43} from public.bodies_of_water order by name"
-        )
-    return [BodyOfWaterResponse.model_validate(dict(r)) for r in rows]
+    return await _list(
+        request, user, db, BodyOfWaterResponse, "bodies_of_water",
+        f"select {_WATER_COLS} from public.bodies_of_water "
+        f"{_active_only(user, include_inactive)} order by name, id",
+        before=f"select {_WATER_COLS_BEFORE_1_12_43} from public.bodies_of_water order by name",
+    )
 
 
 @router.get(
@@ -264,14 +299,14 @@ async def get_body_of_water(
     summary="List underground cisterns",
 )
 async def list_cisterns(
-    user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
-) -> list[CisternResponse]:
+    request: Request, user: CurrentUser, db: DatabaseDep, include_inactive: bool = False
+) -> Response:
     """List active underground cisterns: Unverified, Functional or Non-functional."""
-    rows = await db.fetch(
+    return await _list(
+        request, user, db, CisternResponse, "underground_cisterns",
         f"select {CISTERN_COLS} from public.underground_cisterns "
-        f"{_active_only(user, include_inactive)} order by code nulls last"
+        f"{_active_only(user, include_inactive)} order by code nulls last, id",
     )
-    return [CisternResponse.model_validate(_for_resident(user, dict(r))) for r in rows]
 
 
 @router.get(
@@ -316,11 +351,6 @@ select b.pcode, b.name, b.kind, b.number, b.zone, b.district, b.city,
  order by b.pcode
 """
 
-# The layer changes only when scripts/load_barangays.py runs: built once,
-# kept for an hour, then built again.
-_LAYER_TTL_S = 3600.0
-_layer: dict[str, Any] = {"at": 0.0, "body": b"[]", "packed": gzip.compress(b"[]")}
-
 
 def _barangay_row(r: Any) -> dict[str, Any]:
     risk = None
@@ -362,24 +392,6 @@ def _barangay_row(r: Any) -> dict[str, Any]:
     }
 
 
-async def barangay_layer(db: Database) -> tuple[bytes, bytes]:
-    """The layer's JSON, plain and gzipped. Empty, and built again on the next
-    call, before migration 20261120150000 or before the barangays are loaded."""
-    if _layer["at"] and time.monotonic() - _layer["at"] < _LAYER_TTL_S:
-        return _layer["body"], _layer["packed"]
-    try:
-        rows = await db.fetch(_BARANGAY_LAYER_SQL)
-    except (asyncpg.exceptions.UndefinedTableError, asyncpg.exceptions.UndefinedColumnError):
-        log.info("barangay_layer_waits_for_migration")
-        return b"[]", gzip.compress(b"[]")
-    body = json.dumps([_barangay_row(r) for r in rows], separators=(",", ":")).encode()
-    packed = gzip.compress(body, compresslevel=6)
-    if rows:
-        _layer.update(at=time.monotonic(), body=body, packed=packed)
-    log.info("barangay_layer_built", barangays=len(rows), bytes=len(body), gzipped=len(packed))
-    return body, packed
-
-
 @router.get(
     "/barangays",
     summary="Metro Manila's barangay outlines, with their fire risk",
@@ -402,12 +414,21 @@ async def list_barangays(request: Request, user: CurrentUser, db: DatabaseDep) -
     risk in Metro Manila (v1.12.60), else null.
     About 1.3 MB, sent gzipped to any client that accepts it.
     """
-    body, packed = await barangay_layer(db)
-    headers = {"Vary": "Accept-Encoding", "Cache-Control": "private, max-age=3600"}
-    if "gzip" in request.headers.get("accept-encoding", "").lower():
-        return Response(
-            packed,
-            media_type="application/json",
-            headers={**headers, "Content-Encoding": "gzip"},
+
+    async def build() -> bytes:
+        rows = await db.fetch(_BARANGAY_LAYER_SQL)
+        return json.dumps([_barangay_row(r) for r in rows], separators=(",", ":")).encode()
+
+    try:
+        return await map_layer_cache.answer(
+            request,
+            db,
+            "barangays",
+            ["barangays", "fire_risk_barangays", "fire_risk_estimates"],
+            build,
+            at_once=False,
         )
-    return Response(body, media_type="application/json", headers=headers)
+    except (asyncpg.exceptions.UndefinedTableError, asyncpg.exceptions.UndefinedColumnError):
+        # Before migration 20261120150000.
+        log.info("barangay_layer_waits_for_migration")
+        return Response(b"[]", media_type="application/json")

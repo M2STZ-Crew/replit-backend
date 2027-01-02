@@ -61,6 +61,8 @@ class _Db:
         # Simulate a same-person race the pre-check cannot see: the insert
         # meets the partial unique index instead.
         self.blind_precheck = False
+        # The fire's reports, and whether one came in the last seconds.
+        self.reports, self.just_in = 1, True
 
     # -- connection surface -------------------------------------------------
     @asynccontextmanager
@@ -94,6 +96,12 @@ class _Db:
             return any(a["user_id"] == args[1] for a in s.acceptances)
         if "from public.area_acceptances where area_id = $1 and is_first" in q:
             return any(a["is_first"] for a in s.acceptances)
+        if q.startswith("select is_active from public.users"):
+            return True  # still switched on
+        if q.startswith("select exists (select 1 from public.dispatch_logs where area_id"):
+            return any(d["status"] == "active" for d in s.dispatches)
+        if q.startswith("select exists ( select 1 from public.dispatch_logs d"):
+            return any(d["responder_id"] == args[1] for d in s.dispatches)
         if q.startswith("insert into public.dispatch_logs"):
             if any(
                 d["responder_id"] == args[1] and d["status"] == "active"
@@ -105,9 +113,31 @@ class _Db:
             return d["id"]
         raise AssertionError(f"unexpected fetchval: {q[:100]}")
 
+    async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
+        q = " ".join(query.split())
+        if q.startswith("select count(*)::int as reports"):
+            return {"reports": self.reports, "just_in": self.just_in}
+        raise AssertionError(f"unexpected fetchrow: {q[:100]}")
+
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         q = " ".join(query.split())
         s = self.state
+        if q.startswith("select area_id from public.dispatch_logs where responder_id"):
+            if self.blind_precheck:
+                return []
+            return [
+                {"area_id": AREA}
+                for d in s.dispatches
+                if d["responder_id"] == args[0] and d["status"] == "active"
+            ]
+        if q.startswith("select distinct d.area_id from public.dispatch_logs d"):
+            return []  # at no other fire
+        if q.startswith("select id, status::text as status from public.areas"):
+            return [{"id": AREA, "status": s.status}]
+        if q.startswith("select al.area_id"):
+            return []  # it alerted every station
+        if q.startswith("select a.id, b.city"):
+            return [{"id": AREA, "city": "Pasay", "on_it": False}]
         if q.startswith("update public.dispatch_logs set status = 'withdrawn'"):
             out = []
             for d in s.dispatches:
@@ -162,10 +192,9 @@ async def _respond(db: _Db, user: AuthenticatedUser) -> Any:
     )
 
 
-async def _reject(db: _Db, user: AuthenticatedUser) -> Any:
-    return await incidents.reject_incident(
-        AREA, IncidentRejectRequest(reason="misclicked verify"), None, user, db  # type: ignore[arg-type]
-    )
+async def _reject(db: _Db, user: AuthenticatedUser, seen: int | None = None) -> Any:
+    payload = IncidentRejectRequest(reason="misclicked verify", reports_seen=seen)
+    return await incidents.reject_incident(AREA, payload, None, user, db)  # type: ignore[arg-type]
 
 
 # --------------------------------------------------------------------------- #
@@ -291,11 +320,41 @@ async def test_rejecting_while_on_the_way_releases_the_responders(
     events: list[str],
 ) -> None:
     db = _Db("verified")
+    captain = _user("sub_admin", "bfp")
     await _respond(db, _user("response_team"))
-    await _respond(db, _user("sub_admin", "bfp"))
-    await _reject(db, _user("sub_admin"))
+    await _respond(db, captain)
+    # Not by a station that nobody of is going (v1.12.74).
+    with pytest.raises(ConflictError) as err:
+        await _reject(db, _user("sub_admin"))
+    assert err.value.error_code == "not_going" and db.state.status == "en_route"
+    await _reject(db, captain)
     assert db.state.status == "rejected"
     assert {d["status"] for d in db.state.dispatches} == {"withdrawn"}
+
+
+@pytest.mark.parametrize(
+    ("reports", "just_in", "seen", "rejected"),
+    [
+        (2, True, 2, True),  # the page showed both
+        (2, False, 1, False),  # the neighbour's report came in after it was read
+        (1, True, None, True),  # an app before v2.0.17 does not say; the only one
+        (2, True, None, False),  # ... and can't have shown one of the last seconds
+        (2, False, None, True),
+    ],
+)
+async def test_a_report_nobody_has_seen_is_not_rejected_with_the_others(
+    events: list[str], reports: int, just_in: bool, seen: int | None, rejected: bool
+) -> None:
+    db = _Db("reported")
+    db.reports, db.just_in = reports, just_in
+    if rejected:
+        await _reject(db, _user("sub_admin"), seen)
+        assert db.state.status == "rejected"
+        return
+    with pytest.raises(ConflictError) as err:
+        await _reject(db, _user("sub_admin"), seen)
+    assert err.value.error_code == "new_report" and err.value.details == {"reports": reports}
+    assert db.state.status == "reported" and events == []
 
 
 async def test_once_on_scene_it_is_fire_out_not_reject() -> None:

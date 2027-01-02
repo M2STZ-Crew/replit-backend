@@ -159,6 +159,8 @@ class _Db:
     async def fetchval(self, query: str, *args: Any) -> Any:
         if "selected_agencies" in query:
             return ["fire_volunteer"]
+        if "citizen_news" in query:
+            return False  # Not everybody heard of this fire.
         return "Near F. Victor Street"
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:

@@ -8,7 +8,9 @@ team files twice; and each captain's tray lists what their own team still owes.
 Since v1.12.27 (12 Nov 2026): only a fire team that joined the incident files;
 the incident stays at "To file" until every joined team has, so one team's
 report no longer clears it for the others, and only the last one starts the
-CIAR. With no fire team joined, the first report is the last.
+CIAR. With no fire team joined, the first report is the last. A team that went is
+what joined means since v1.12.74, and one that never files is let off
+(tests/database/test_reports.py).
 
 Since v1.12.57 (24 Dec 2026) the CIAR closes the incident when it is attached
 (tests/test_ciar.py). With no AI key there is none to wait for, so the last
@@ -61,6 +63,7 @@ class _State:
         self.joined: list[UUID] = joined or []  # the fire teams that joined
         self.teams: list[UUID] = []  # who has filed, in order
         self.closes = 0
+        self.locked = False  # closed with its CIAR
         self.inserted: tuple[Any, ...] = ()  # the last report, as it was stored
 
 
@@ -92,11 +95,14 @@ class _Conn:
         return None
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
-        if "with expected as" in query:  # app/services/pir_queue.py
+        if "with joined as" in query:  # app/services/pir_queue.py
+            waiting = [t for t in self.s.joined if t not in self.s.teams]
             return {
                 "expected": list(self.s.joined),
                 "filed": list(self.s.teams),
-                "waiting_names": [f"Team {t}" for t in self.s.joined if t not in self.s.teams],
+                "let_off": [],
+                "waiting_ids": waiting,
+                "waiting_names": [f"Team {t}" for t in waiting],
             }
         return None
 
@@ -130,6 +136,8 @@ class _Db:
         q = " ".join(query.split())
         if q.startswith("select status::text from public.areas"):
             return self.s.status
+        if "join public.ai_summaries s" in q:
+            return self.s.locked
         return True  # visible to the caller's agency
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
@@ -277,15 +285,17 @@ def test_the_last_report_leaves_the_closing_to_the_ciar(
     assert ai_events[1:] == ["post_incident_report_added", "summary_scheduled"]
 
 
+@pytest.mark.parametrize("locked", [False, True])
 def test_a_report_after_it_closed_keeps_it_closed(
-    client: TestClient, ai_events: list[str]
+    client: TestClient, ai_events: list[str], locked: bool
 ) -> None:
     state = _State("closed", joined=[_HERCULES, _BFP])
-    state.teams = [_HERCULES]
+    state.teams, state.locked = [_HERCULES], locked
     _as(_captain(_BFP, "bfp"), _Db(state))
     assert _file(client).status_code == 201
     assert state.status == "closed" and state.closes == 0
-    assert ai_events == ["post_incident_report_added", "summary_scheduled"]
+    # A locked CIAR is never written again: the report is on record beside it.
+    assert ai_events == ["post_incident_report_added"] + ["summary_scheduled"] * (not locked)
 
 
 def test_a_team_that_did_not_join_cannot_file(client: TestClient, events: list[str]) -> None:
@@ -373,22 +383,21 @@ def test_the_tray_is_what_my_team_still_owes(client: TestClient) -> None:
     assert client.get("/post-incident-reports/owed").status_code == 200
 
     query, args = db.fetches[0]
-    # To file: every fire team that joined owes one until it files; with none
-    # joined, anyone who can see it may. Closed before v1.12.27 by another
-    # team: only a team that actually responded still owes one. Never one
-    # already filed.
+    # To file: every fire team that went owes one until it files or is let off;
+    # with none, anyone who can see it may. Closed before v1.12.27 by another
+    # team: only a team that actually responded still owes one, and not once the
+    # CIAR is locked. Never one already filed.
     assert "a.status = 'post_incident_report'" in query
-    assert "from public.area_acceptances x" in query and "e.team = $2" in query
+    assert " ".join(pir_queue.expected_teams_sql("a.id").split()) in query
+    assert "e.team = $2" in query
     assert "a.status = 'closed' and exists ( select 1 from public.dispatch_logs d" in query
-    assert "d.status <> 'withdrawn'" in query
+    assert "d.status <> 'withdrawn'" in query and "public.report_releases" in query
+    assert "not exists (select 1 from public.ai_summaries s" in query
     assert "not exists ( select 1 from public.post_incident_reports p" in query
     assert args == (["fire_volunteer", "bfp"], _BFP, captain.id)
     # One nobody joined needs one report. With it in, the incident only waits
     # for its CIAR, and no captain is asked for another.
-    assert (
-        "and not exists ( select 1 from public.post_incident_reports p2 "
-        "where p2.area_id = a.id )"
-    ) in query.replace("-- One report is enough: it waits only for its CIAR now. ", "")
+    assert " ".join(pir_queue.nobody_joined_sql("a.id").split()) in query
 
 
 @pytest.mark.parametrize(
@@ -428,16 +437,16 @@ def test_one_that_waits_only_for_its_ciar_is_not_a_report_due(
 
     assert response.status_code == 200 and response.json()["pending_reports"] == 3
     due = " ".join(pir_queue.report_due_sql("a").split())
-    assert due.startswith("(a.status = 'post_incident_report' and not (exists (select 1 from")
+    assert due.startswith("(a.status = 'post_incident_report' and not ( (select count(*) from")
     assert len([q for q in asked if due in q]) == 1
     assert not [q for q in asked if "a.status = 'post_incident_report'" in q and due not in q]
 
 
 def test_a_list_says_which_incidents_wait_only_for_their_ciar() -> None:
     summary = " ".join(incidents._SUMMARY_COLS.split())
-    assert summary.endswith("else false end as ciar_pending")
+    assert "else false end as ciar_pending," in summary
     # Only worked out where it can be true: the lists carry hundreds of others.
-    assert "case when a.status = 'post_incident_report' then (exists" in summary
+    assert "case when a.status = 'post_incident_report' then ( (select count(*)" in summary
     # A row without it (nothing written before v1.12.57 has it) reads as no.
     assert IncidentSummary.model_fields["ciar_pending"].default is False
 

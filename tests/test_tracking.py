@@ -32,6 +32,7 @@ from app.api.routes import ws as ws_route
 from app.core.config import get_settings
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
+from app.schemas.incident import ResponderLocationCreate
 from app.services import tracking
 from app.services.tracking import (
     Fix,
@@ -57,6 +58,7 @@ def _settings(monkeypatch: pytest.MonkeyPatch) -> None:
 NOW = datetime(2026, 9, 29, 8, 0, tzinfo=UTC)
 FIRE = (14.5378, 121.0014)  # an Area centroid in Pasay
 AREA = uuid4()
+_HERCULES = uuid4()
 
 
 def _north_of(metres: float) -> tuple[float, float]:
@@ -130,6 +132,7 @@ def _row(
     unit_no: int,
     *,
     vehicle: str | None = None,
+    org: UUID = _HERCULES,
     fix_age_s: float | None = 5,
     metres: float = 400,
 ) -> dict[str, Any]:
@@ -138,7 +141,8 @@ def _row(
     return {
         "unit_no": unit_no,
         "vehicle_name": vehicle,
-        "org_name": "Hercules Fire Brigade",
+        "org_id": org,
+        "org_name": "Hercules Fire Brigade" if org == _HERCULES else "BFP Pasay",
         "agency": "fire_volunteer",
         "lat": None if received is None else lat,
         "lng": None if received is None else lng,
@@ -158,6 +162,24 @@ def test_a_trucks_crew_is_one_marker_at_the_freshest_fix() -> None:
     units = units_from_rows(rows, now=NOW, stale_after_s=60)
     assert [(u.key, u.label) for u in units] == [("unit-1", "apollo"), ("unit-3", "Unit 3")]
     assert units[0].lat == pytest.approx(_north_of(450)[0], abs=1e-6)
+
+
+def test_two_brigades_with_a_tanker_1_are_two_trucks() -> None:
+    rows = [_row(1, vehicle="Tanker 1"), _row(2, vehicle="Tanker 1", org=uuid4(), metres=3000)]
+    units = units_from_rows(rows, now=NOW, stale_after_s=60)
+    assert [(u.label, u.organization) for u in units] == [
+        ("Tanker 1", "Hercules Fire Brigade"), ("Tanker 1", "BFP Pasay"),
+    ]
+
+
+def test_a_phones_clock_that_runs_ahead_counts_as_now() -> None:
+    ahead = ResponderLocationCreate(lat=14.5, lng=121, captured_at="2030-01-01T00:00:00Z")
+    assert ahead.captured_at <= datetime.now(UTC)
+    behind = ResponderLocationCreate(lat=14.5, lng=121, captured_at="2026-01-01T08:00:00+08:00")
+    assert behind.captured_at == datetime(2026, 1, 1, tzinfo=UTC)
+    # Without a zone it is taken as UTC, which is what the app sends.
+    bare = ResponderLocationCreate(lat=14.5, lng=121, captured_at="2026-01-01T00:00:00")
+    assert bare.captured_at == datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def test_silence_is_shown_as_stale_not_hidden() -> None:

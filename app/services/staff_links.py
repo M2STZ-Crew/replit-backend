@@ -9,7 +9,8 @@ needs goes to their own email instead, ``users.personal_email``:
   personal email, then opens the set-password page with a fresh Supabase
   recovery link, so a mail scanner that opened it first has spent nothing.
 * **verify**: a personal email added from Profile (three days). Opening it
-  confirms the address.
+  confirms the address. Where another one was confirmed before, that one stays
+  until then (v1.12.74), and the link names it.
 
 Each link carries a signed token: whose account, the address it was sent to,
 what it does, and until when. A link sent to an address the account no longer
@@ -66,20 +67,21 @@ def make_token(
     purpose: Purpose,
     lasts: timedelta,
     *,
+    instead_of: str | None = None,
     now: float | None = None,
 ) -> str:
-    """A token for ``purpose`` on ``user_id``'s account, sent to ``email``."""
+    """A token for ``purpose`` on ``user_id``'s account, sent to ``email``, which is to
+    take the place of the address ``instead_of``."""
     at = time.time() if now is None else now
-    body = json.dumps(
-        {
-            "u": str(user_id),
-            "e": email.strip().lower(),
-            "p": purpose,
-            "x": int(at + lasts.total_seconds()),
-        },
-        separators=(",", ":"),
-    ).encode()
-    payload = _b64(body)
+    says = {
+        "u": str(user_id),
+        "e": email.strip().lower(),
+        "p": purpose,
+        "x": int(at + lasts.total_seconds()),
+    }
+    if instead_of:
+        says["o"] = instead_of.strip().lower()
+    payload = _b64(json.dumps(says, separators=(",", ":")).encode())
     sig = _b64(hmac.new(_key(), payload.encode(), hashlib.sha256).digest())
     return f"{payload}.{sig}"
 
@@ -105,6 +107,13 @@ def read_token(token: str, purpose: Purpose, *, now: float | None = None) -> tup
     return user_id, email
 
 
+def instead_of(token: str) -> str | None:
+    """The confirmed address that this link's takes the place of, if there was one. For
+    a token that :func:`read_token` has taken."""
+    was = json.loads(_unb64(token.split(".", 1)[0])).get("o")
+    return str(was) if was else None
+
+
 def _base() -> str:
     return get_settings().public_base_url.rstrip("/")
 
@@ -114,9 +123,10 @@ def password_link(user_id: UUID, email: str, lasts: timedelta) -> str:
     return f"{_base()}{PASSWORD_PATH}?token={make_token(user_id, email, 'password', lasts)}"
 
 
-def verify_link(user_id: UUID, email: str) -> str:
+def verify_link(user_id: UUID, email: str, instead_of: str | None = None) -> str:
     """The link that confirms ``email`` as this account's personal email."""
-    return f"{_base()}{VERIFY_PATH}?token={make_token(user_id, email, 'verify', VERIFY_FOR)}"
+    token = make_token(user_id, email, "verify", VERIFY_FOR, instead_of=instead_of)
+    return f"{_base()}{VERIFY_PATH}?token={token}"
 
 
 # --------------------------------------------------------------------------- #
@@ -218,4 +228,20 @@ def verify_email(*, address: str, link: str) -> RenderedEmail:
         notice="If you did not add this address, ignore this email and nothing changes.",
         reason="You are receiving this email because this address was added as a "
         "personal email on RepLiT.",
+    )
+
+
+def changed_email(*, address: str) -> RenderedEmail:
+    """To the personal email that another one has taken the place of."""
+    return render_email(
+        preheader=f"Password links for {address} now go to another email.",
+        heading="Your personal email was changed",
+        paragraphs=[
+            f"The RepLiT account {address} has a new personal email. Password reset links "
+            "go there from now on, and no longer to this address.",
+        ],
+        notice="If you did not change it, tell your Coordinator or Admin right away: they "
+        "can switch the account off.",
+        reason="You are receiving this email because this address was the personal email "
+        f"of {address} on RepLiT.",
     )

@@ -89,6 +89,10 @@ class StrikeReviewItem(BaseModel):
     given_at: datetime
     given_by_name: str | None = None
     given_by_me: bool = False
+    giver_may_decide_from: datetime | None = Field(
+        default=None,
+        description="Whoever gave it may confirm it or decide its appeal from then on.",
+    )
     checked_by_name: str | None = None
     checked_at: datetime | None = None
     check_note: str | None = None

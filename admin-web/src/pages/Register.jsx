@@ -31,8 +31,8 @@ function equipmentLabel(type) {
     Other: t('Other'),
   }[type] ?? type;
 }
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-// As the server takes them (app/schemas/affiliate.py).
+// As the server takes them (app/core/body_limit.py, app/schemas/affiliate.py).
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ROSTER = 200;
 const MAX_EQUIPMENT = 100;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -179,7 +179,7 @@ export default function Register() {
     e.target.value = '';
     if (!f) return;
     if (f.size > MAX_FILE_BYTES) {
-      fail('secFile', t('The SEC certificate must be 10 MB or smaller.'));
+      fail('secFile', t('The SEC certificate must be 5 MB or smaller.'));
       return;
     }
     if (error?.field === 'secFile') setError(null);
@@ -430,7 +430,7 @@ export default function Register() {
                     {secFile ? secFile.name : t('Choose a PDF or an image')}
                   </span>
                   <span className="rg-upload-meta">
-                    {secFile ? t('{megabytes} · Click to replace', { megabytes: megabytes(secFile.size) }) : t('Up to 10 MB')}
+                    {secFile ? t('{megabytes} · Click to replace', { megabytes: megabytes(secFile.size) }) : t('Up to 5 MB')}
                   </span>
                 </span>
               </button>

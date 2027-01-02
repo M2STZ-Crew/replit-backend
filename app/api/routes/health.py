@@ -78,8 +78,10 @@ async def readiness(db: DatabaseDep, response: Response) -> ReadinessResponse:
     reason = fcm_failure_reason()
     if push == "failed" and reason:
         checks["push_detail"] = reason
-    db_ok = db.is_connected and await db.healthcheck()
-    if db_ok:
+    # It connects first if it has to (v1.12.74). The check on GitHub asks this
+    # (.github/workflows/keep-awake.yml): /health answered while nobody could
+    # sign in or report a fire.
+    if await db.healthcheck():
         return ReadinessResponse(status="ready", checks={"database": "ok", **checks})
 
     response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE

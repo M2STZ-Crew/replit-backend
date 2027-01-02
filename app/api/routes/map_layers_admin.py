@@ -5,23 +5,21 @@ map_layer_update_requests workflow (Part 6). Adding, changing and deleting
 layers is for the Admin holding ``map.manage`` (Fire Volunteer, BFP and central
 hub Admins, and the system Admin where one exists); every organisation's Admin
 may delete a water resource (hydrant, body of water, cistern — pass 6 A00
-"view · delete", A34). Checking a hydrant or fire tank on site and importing
+"view · delete", A34), and all of them only in their own city but for the
+central hub (v1.12.74). Checking a hydrant or fire tank on site and importing
 BFP's list live in hydrant_ops. Polygon geometry is accepted as a
 GeoJSON geometry and stored as geography.
 """
 
 from __future__ import annotations
 
-from typing import Any
 from uuid import UUID
 
-import asyncpg
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
 
 from app.api.deps import DatabaseDep, MapManager, WaterDeleter
-from app.core.exceptions import BadRequestError, MigrationPendingError, NotFoundError
+from app.core.exceptions import MigrationPendingError
 from app.core.logging import get_logger
-from app.db.session import Database
 from app.schemas.map_layer import (
     BodyOfWaterCreate,
     BodyOfWaterResponse,
@@ -42,6 +40,7 @@ from app.schemas.map_layer import (
     RiskZoneResponse,
     RiskZoneUpdate,
 )
+from app.services.map_layer_apply import change_row, delete_row
 from app.services.water_status import CISTERN_COLS, HYDRANT_COLS
 
 log = get_logger(__name__)
@@ -66,60 +65,6 @@ _WATER_COLS = (
 )
 # And whether it is switched on (v1.12.43, migration 20261120090000).
 _WATER_COLS_ACTIVE = f"{_WATER_COLS}, is_active"
-
-
-async def _apply_update(
-    db: Database,
-    table: str,
-    layer_id: UUID,
-    returning_cols: str,
-    fields: dict[str, Any],
-    not_found_msg: str,
-    *,
-    enum_casts: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    """Patch one row from a fields dict, handling enum casts and GeoJSON geometry."""
-    enum_casts = enum_casts or {}
-    if not fields:
-        raise BadRequestError("No fields provided to update.")
-    set_parts: list[str] = []
-    params: list[Any] = [layer_id]
-    for key, value in fields.items():
-        if key == "area_geojson":
-            if value is None:
-                set_parts.append("area_geom = null")
-            else:
-                params.append(value)
-                set_parts.append(
-                    f"area_geom = extensions.ST_GeomFromGeoJSON(${len(params)})::geography"
-                )
-            continue
-        params.append(value)
-        if key in enum_casts:
-            set_parts.append(f"{key} = ${len(params)}::{enum_casts[key]}")
-        else:
-            set_parts.append(f"{key} = ${len(params)}")
-    try:
-        row = await db.fetchrow(
-            f"update public.{table} set {', '.join(set_parts)} "
-            f"where id = $1 returning {returning_cols}",
-            *params,
-        )
-    except asyncpg.exceptions.UndefinedColumnError as exc:
-        # A column the database does not have yet: switching water off before
-        # migration 20261120090000.
-        log.warning("map_update_waits_for_migration", table=table, error=str(exc))
-        raise MigrationPendingError() from exc
-    if row is None:
-        raise NotFoundError(not_found_msg)
-    return dict(row)
-
-
-async def _delete_layer(db: Database, table: str, layer_id: UUID, not_found_msg: str) -> None:
-    """Delete one row by id; raise 404 if nothing was deleted."""
-    result = await db.execute(f"delete from public.{table} where id = $1", layer_id)
-    if result.endswith(" 0"):
-        raise NotFoundError(not_found_msg)
 
 
 # --------------------------------------------------------------------------- #
@@ -157,16 +102,18 @@ async def create_hydrant(
     "/hydrants/{layer_id}", response_model=HydrantResponse, summary="Update a hydrant (admin)"
 )
 async def update_hydrant(
-    layer_id: UUID, payload: HydrantUpdate, admin: MapManager, db: DatabaseDep
+    layer_id: UUID, payload: HydrantUpdate, request: Request, admin: MapManager, db: DatabaseDep
 ) -> HydrantResponse:
     """Patch a hydrant's base fields (admin)."""
-    updated = await _apply_update(
+    updated = await change_row(
         db,
+        request,
+        admin,
         "hydrants",
         layer_id,
-        HYDRANT_COLS,
         payload.model_dump(exclude_unset=True),
-        "Hydrant not found.",
+        returning=HYDRANT_COLS,
+        not_found="Hydrant not found.",
     )
     log.info("hydrant_updated", layer_id=str(layer_id), by=str(admin.id))
     return HydrantResponse.model_validate(updated)
@@ -177,9 +124,11 @@ async def update_hydrant(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a hydrant (admin)",
 )
-async def delete_hydrant(layer_id: UUID, admin: WaterDeleter, db: DatabaseDep) -> Response:
+async def delete_hydrant(
+    layer_id: UUID, request: Request, admin: WaterDeleter, db: DatabaseDep
+) -> Response:
     """Delete a hydrant (admin)."""
-    await _delete_layer(db, "hydrants", layer_id, "Hydrant not found.")
+    await delete_row(db, request, admin, "hydrants", layer_id, "Hydrant not found.")
     log.info("hydrant_deleted", layer_id=str(layer_id), by=str(admin.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -226,16 +175,22 @@ async def create_evacuation_site(
     summary="Update an evacuation site (admin)",
 )
 async def update_evacuation_site(
-    layer_id: UUID, payload: EvacuationSiteUpdate, admin: MapManager, db: DatabaseDep
+    layer_id: UUID,
+    payload: EvacuationSiteUpdate,
+    request: Request,
+    admin: MapManager,
+    db: DatabaseDep,
 ) -> EvacuationSiteResponse:
     """Patch an evacuation site (admin)."""
-    updated = await _apply_update(
+    updated = await change_row(
         db,
+        request,
+        admin,
         "evacuation_sites",
         layer_id,
-        _EVAC_COLS,
         payload.model_dump(exclude_unset=True),
-        "Evacuation site not found.",
+        returning=_EVAC_COLS,
+        not_found="Evacuation site not found.",
     )
     log.info("evacuation_site_updated", layer_id=str(layer_id), by=str(admin.id))
     return EvacuationSiteResponse.model_validate(updated)
@@ -247,10 +202,10 @@ async def update_evacuation_site(
     summary="Delete an evacuation site (admin)",
 )
 async def delete_evacuation_site(
-    layer_id: UUID, admin: MapManager, db: DatabaseDep
+    layer_id: UUID, request: Request, admin: MapManager, db: DatabaseDep
 ) -> Response:
     """Delete an evacuation site (admin)."""
-    await _delete_layer(db, "evacuation_sites", layer_id, "Evacuation site not found.")
+    await delete_row(db, request, admin, "evacuation_sites", layer_id, "Evacuation site not found.")
     log.info("evacuation_site_deleted", layer_id=str(layer_id), by=str(admin.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -294,16 +249,18 @@ async def create_facility(
     summary="Update a fire station, police station or hospital (admin)",
 )
 async def update_facility(
-    layer_id: UUID, payload: FacilityUpdate, admin: MapManager, db: DatabaseDep
+    layer_id: UUID, payload: FacilityUpdate, request: Request, admin: MapManager, db: DatabaseDep
 ) -> FacilityResponse:
     """Patch a fire station, police station or hospital (admin)."""
-    updated = await _apply_update(
+    updated = await change_row(
         db,
+        request,
+        admin,
         "facilities",
         layer_id,
-        _FACILITY_COLS,
         payload.model_dump(exclude_unset=True),
-        "Station or hospital not found.",
+        returning=_FACILITY_COLS,
+        not_found="Station or hospital not found.",
     )
     log.info("facility_updated", layer_id=str(layer_id), by=str(admin.id))
     return FacilityResponse.model_validate(updated)
@@ -314,9 +271,11 @@ async def update_facility(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a fire station, police station or hospital (admin)",
 )
-async def delete_facility(layer_id: UUID, admin: MapManager, db: DatabaseDep) -> Response:
+async def delete_facility(
+    layer_id: UUID, request: Request, admin: MapManager, db: DatabaseDep
+) -> Response:
     """Delete a fire station, police station or hospital (admin)."""
-    await _delete_layer(db, "facilities", layer_id, "Station or hospital not found.")
+    await delete_row(db, request, admin, "facilities", layer_id, "Station or hospital not found.")
     log.info("facility_deleted", layer_id=str(layer_id), by=str(admin.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -363,17 +322,19 @@ async def create_risk_zone(
     summary="Update a risk zone (admin)",
 )
 async def update_risk_zone(
-    layer_id: UUID, payload: RiskZoneUpdate, admin: MapManager, db: DatabaseDep
+    layer_id: UUID, payload: RiskZoneUpdate, request: Request, admin: MapManager, db: DatabaseDep
 ) -> RiskZoneResponse:
     """Patch a risk zone (admin)."""
-    updated = await _apply_update(
+    updated = await change_row(
         db,
+        request,
+        admin,
         "risk_zones",
         layer_id,
-        _RISK_COLS,
         payload.model_dump(exclude_unset=True),
-        "Risk zone not found.",
+        returning=_RISK_COLS,
         enum_casts={"risk_level": "public.risk_level"},
+        not_found="Risk zone not found.",
     )
     log.info("risk_zone_updated", layer_id=str(layer_id), by=str(admin.id))
     return RiskZoneResponse.model_validate(updated)
@@ -384,9 +345,11 @@ async def update_risk_zone(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a risk zone (admin)",
 )
-async def delete_risk_zone(layer_id: UUID, admin: MapManager, db: DatabaseDep) -> Response:
+async def delete_risk_zone(
+    layer_id: UUID, request: Request, admin: MapManager, db: DatabaseDep
+) -> Response:
     """Delete a risk zone (admin)."""
-    await _delete_layer(db, "risk_zones", layer_id, "Risk zone not found.")
+    await delete_row(db, request, admin, "risk_zones", layer_id, "Risk zone not found.")
     log.info("risk_zone_deleted", layer_id=str(layer_id), by=str(admin.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -432,21 +395,35 @@ async def create_body_of_water(
     summary="Update a body of water (admin)",
 )
 async def update_body_of_water(
-    layer_id: UUID, payload: BodyOfWaterUpdate, admin: MapManager, db: DatabaseDep
+    layer_id: UUID, payload: BodyOfWaterUpdate, request: Request, admin: MapManager, db: DatabaseDep
 ) -> BodyOfWaterResponse:
     """Patch a body of water (admin); ``is_active`` false switches it off (v1.12.43)."""
     fields = payload.model_dump(exclude_unset=True)
     try:
-        updated = await _apply_update(
-            db, "bodies_of_water", layer_id, _WATER_COLS_ACTIVE, fields, "Body of water not found."
+        updated = await change_row(
+            db,
+            request,
+            admin,
+            "bodies_of_water",
+            layer_id,
+            fields,
+            returning=_WATER_COLS_ACTIVE,
+            not_found="Body of water not found.",
         )
     except MigrationPendingError:
         # Before migration 20261120090000 every source is on: a change that
         # keeps it on goes through as before; switching one off waits.
         if fields.pop("is_active", True) is not True:
             raise
-        updated = await _apply_update(
-            db, "bodies_of_water", layer_id, _WATER_COLS, fields, "Body of water not found."
+        updated = await change_row(
+            db,
+            request,
+            admin,
+            "bodies_of_water",
+            layer_id,
+            fields,
+            returning=_WATER_COLS,
+            not_found="Body of water not found.",
         )
     log.info("body_of_water_updated", layer_id=str(layer_id), by=str(admin.id))
     return BodyOfWaterResponse.model_validate(updated)
@@ -458,10 +435,10 @@ async def update_body_of_water(
     summary="Delete a body of water (admin)",
 )
 async def delete_body_of_water(
-    layer_id: UUID, admin: WaterDeleter, db: DatabaseDep
+    layer_id: UUID, request: Request, admin: WaterDeleter, db: DatabaseDep
 ) -> Response:
     """Delete a body of water (admin)."""
-    await _delete_layer(db, "bodies_of_water", layer_id, "Body of water not found.")
+    await delete_row(db, request, admin, "bodies_of_water", layer_id, "Body of water not found.")
     log.info("body_of_water_deleted", layer_id=str(layer_id), by=str(admin.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -506,16 +483,18 @@ async def create_cistern(
     summary="Update an underground cistern (admin)",
 )
 async def update_cistern(
-    layer_id: UUID, payload: CisternUpdate, admin: MapManager, db: DatabaseDep
+    layer_id: UUID, payload: CisternUpdate, request: Request, admin: MapManager, db: DatabaseDep
 ) -> CisternResponse:
     """Patch an underground cistern (admin)."""
-    updated = await _apply_update(
+    updated = await change_row(
         db,
+        request,
+        admin,
         "underground_cisterns",
         layer_id,
-        CISTERN_COLS,
         payload.model_dump(exclude_unset=True),
-        "Underground cistern not found.",
+        returning=CISTERN_COLS,
+        not_found="Underground cistern not found.",
     )
     log.info("cistern_updated", layer_id=str(layer_id), by=str(admin.id))
     return CisternResponse.model_validate(updated)
@@ -526,8 +505,12 @@ async def update_cistern(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete an underground cistern (admin)",
 )
-async def delete_cistern(layer_id: UUID, admin: WaterDeleter, db: DatabaseDep) -> Response:
+async def delete_cistern(
+    layer_id: UUID, request: Request, admin: WaterDeleter, db: DatabaseDep
+) -> Response:
     """Delete an underground cistern (admin)."""
-    await _delete_layer(db, "underground_cisterns", layer_id, "Underground cistern not found.")
+    await delete_row(
+        db, request, admin, "underground_cisterns", layer_id, "Underground cistern not found."
+    )
     log.info("cistern_deleted", layer_id=str(layer_id), by=str(admin.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

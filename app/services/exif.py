@@ -39,7 +39,9 @@ def extract_gps(content: bytes) -> tuple[float, float] | None:
         return None
     lat = _dms_to_decimal(tags.get("GPS GPSLatitude"), tags.get("GPS GPSLatitudeRef"))
     lng = _dms_to_decimal(tags.get("GPS GPSLongitude"), tags.get("GPS GPSLongitudeRef"))
-    if lat is None or lng is None:
+    # A broken picture may name a place that is none (NaN, 200 degrees), which the
+    # database refused, and the fire report with it (v1.12.74).
+    if lat is None or lng is None or not (-90 <= lat <= 90 and -180 <= lng <= 180):
         return None
     return (lat, lng)
 

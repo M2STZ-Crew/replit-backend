@@ -328,7 +328,9 @@ class _AlertDb:
     def __init__(self) -> None:
         self.inbox: list[tuple[set[UUID], str]] = []
 
-    async def fetchval(self, query: str, *args: Any) -> str:
+    async def fetchval(self, query: str, *args: Any) -> Any:
+        if "citizen_news" in query:
+            return False  # Not everybody heard of this fire.
         return "BFP Pasay" if "organizations" in query else "Near F. Victor Street"
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:

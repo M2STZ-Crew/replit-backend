@@ -48,6 +48,15 @@ class OrganizationSummary(BaseModel):
     city: str | None = None
 
 
+class CrewAtFire(BaseModel):
+    """A fire that an organization's crews are going to, or at."""
+
+    area_id: UUID
+    designation: str
+    people: int
+    on_scene: bool
+
+
 class CityUpdate(BaseModel):
     """The city an organization stands in."""
 
@@ -94,6 +103,11 @@ class OrganizationMember(BaseModel):
     created_at: datetime | None = None
     created_by_name: str | None = None
     deactivated_at: datetime | None = None
+    phone: Literal["rings", "quiet", "none"] | None = Field(
+        default=None,
+        description="Whether a new incident would ring for them (v1.12.74): on a "
+        "signed-in phone, on none because its alerts are off, or they have none.",
+    )
 
 
 class CoordinatorCreateRequest(BaseModel):

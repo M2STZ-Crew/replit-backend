@@ -116,6 +116,20 @@ class BackupArrived(BaseModel):
     units: int | None = Field(default=None, ge=1, le=200)
 
 
+class ReportLetOff(BaseModel):
+    """The central hub lets a team off its report (v1.12.74)."""
+
+    team_id: UUID = Field(description="From the incident's pir_waiting.")
+    reason: str = Field(
+        min_length=3, max_length=500, description="Why. The CIAR and the audit log say it."
+    )
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _trim(cls, value: object) -> object:
+        return " ".join(value.split()) if isinstance(value, str) else value
+
+
 class PostIncidentReportCreate(BaseModel):
     """The captain's report. The times, the scene profile (smoke, signs, water,
     backup) and the narrative may be left out; the rest is required.

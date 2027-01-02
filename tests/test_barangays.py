@@ -21,7 +21,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_current_user, get_database
-from app.api.routes import map_layers
 from app.core.config import get_settings
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
@@ -171,10 +170,10 @@ async def test_before_the_barangays_the_fire_is_named_as_before() -> None:
 async def test_a_new_area_keeps_its_full_place_and_barangay(
     monkeypatch: pytest.MonkeyPatch, barangay: Barangay | None
 ) -> None:
-    async def placed(db: Any, lat: float, lng: float, *, leave_out: UUID | None = None) -> Place:
-        return Place("F. Victor Street", None, None, barangay)
+    async def numbered(db: Any, place: Place) -> Place:
+        return place
 
-    monkeypatch.setattr(clustering, "find_place", placed)
+    monkeypatch.setattr(clustering, "_numbered", numbered)
     inserted: list[tuple[str, tuple[Any, ...]]] = []
 
     class Db:
@@ -182,15 +181,18 @@ async def test_a_new_area_keeps_its_full_place_and_barangay(
             inserted.append((query, args))
             return uuid4()
 
-    await clustering._create_area(Db(), LAT, LNG, 3, 1, None)  # type: ignore[arg-type]
+    place = Place("F. Victor Street", None, None, barangay)
+    await clustering._create_area(Db(), LAT, LNG, 3, 1, None, place=place)  # type: ignore[arg-type]
     (query, args), = inserted
+    assert "place_line, barangay_pcode, is_practice" in query
     if barangay is None:
-        assert "place_line" not in query
         assert args[0] == "Near F. Victor Street"
+        assert args[-3:] == (None, None, False)
     else:
-        assert "place_line, barangay_pcode" in query
         assert args[0] == "Near F. Victor St., Brgy 76, Pasay"
-        assert args[-2:] == ("Near F. Victor Street, Barangay 76 Zone 10, Pasay", PASAY_76.pcode)
+        assert args[-3:] == (
+            "Near F. Victor Street, Barangay 76 Zone 10, Pasay", PASAY_76.pcode, False
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -241,7 +243,6 @@ class _LayerDb:
 
 @pytest.fixture
 def layer_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    monkeypatch.setitem(map_layers._layer, "at", 0.0)
     settings = get_settings()
     monkeypatch.setattr(settings, "require_citizen_email_verification", False)
     monkeypatch.setattr(settings, "require_citizen_phone_verification", False)
@@ -299,7 +300,8 @@ def test_before_its_migration_the_layer_is_empty(layer_client: TestClient) -> No
     assert response.status_code == 200
     assert response.json() == []
     # Not kept: the next call looks again, so the layer appears once loaded.
-    assert map_layers._layer["at"] == 0.0
+    app.dependency_overrides[get_database] = lambda: _LayerDb()
+    assert len(layer_client.get("/map/barangays").json()) == 4
 
 
 # --------------------------------------------------------------------------- #

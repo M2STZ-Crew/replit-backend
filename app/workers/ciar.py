@@ -3,7 +3,8 @@
 An incident closes when its CIAR is attached, so one whose write failed, or was
 cut off by a restart, must be picked up again without anyone asking: the design
 gives nobody a button for it (Figma ADM-63b, COO-14b). Each is tried once in ten
-minutes (app/services/ai_summary.py, SUMMARY_RETRY_AFTER).
+minutes (app/services/ai_summary.py, SUMMARY_RETRY_AFTER). A report that has not
+come a week after the fire was out is no longer waited for (v1.12.74).
 """
 
 from __future__ import annotations
@@ -14,7 +15,12 @@ from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.db.session import database
 from app.services.ai_summary import claim_summary
-from app.services.ciar import awaiting_ciar, close_without_ciar, summarize_in_background
+from app.services.ciar import (
+    awaiting_ciar,
+    close_without_ciar,
+    let_go_overdue,
+    summarize_in_background,
+)
 
 log = get_logger(__name__)
 
@@ -29,6 +35,7 @@ async def ciar_tick() -> None:
     """One run: write what is owed, or close it where the server writes none."""
     if not database.is_connected:
         return
+    await let_go_overdue(database)
     try:
         owed = await awaiting_ciar(database, limit=_LOOK_AT)
         if not get_settings().deepseek_configured:

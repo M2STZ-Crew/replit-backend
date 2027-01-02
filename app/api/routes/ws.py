@@ -13,18 +13,29 @@ per change (app/services/map_feed.py), open to every signed-in user; and
 (app/services/tracking.py), only to the citizen who reported that incident. A
 citizen who has not verified a phone is refused at the upgrade, as on every
 gated REST route.
+
+An open line is looked at again every two minutes (v1.12.74): it ends when its
+account was switched off, moved or signed out, or was opened on another phone. Most
+of these close it at once (``manager.close_user``); this finds what they missed.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Mapping
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 
-from app.api.deps import email_gate_applies, phone_gate_applies
+from app.api.deps import (
+    ACCOUNTS_SQL,
+    CURRENT_USER_SQL,
+    email_gate_applies,
+    phone_gate_applies,
+)
 from app.api.routes.incidents import after_responder_fix
 from app.core.exceptions import NotFoundError
 from app.core.logging import get_logger
@@ -40,6 +51,11 @@ from app.services.incident import (
     visible_agencies,
 )
 from app.services.map_feed import MAP_CHANNEL
+from app.services.one_device import (
+    SignedInElsewhereError,
+    assert_newest_session,
+    newest_sessions,
+)
 from app.services.org_standing import FROZEN
 from app.services.practice import (
     assert_same_kind_organization,
@@ -53,6 +69,7 @@ log = get_logger(__name__)
 router = APIRouter()
 
 _HEARTBEAT_SECONDS = 30
+_LOOKED_AT_EVERY_S = 120
 
 
 async def authenticate_websocket(websocket: WebSocket) -> AuthenticatedUser | None:
@@ -75,29 +92,65 @@ async def authenticate_websocket(websocket: WebSocket) -> AuthenticatedUser | No
         user_id = UUID(sub)
     except ValueError:
         return None
-    row = await database.fetchrow(
-        """
-        select u.id, u.email, u.phone, u.role, u.agency_type, u.verified_percent,
-               u.badge, u.full_name, u.primary_org_id, u.phone_verified, u.is_active,
-               coalesce(to_jsonb(o) ->> 'standing', 'active') as org_standing,
-               -- Practice account (v1.12.54): hears practice fires only.
-               coalesce((to_jsonb(u) ->> 'is_practice')::boolean, false) as is_practice
-        from public.users u
-        left join public.organizations o on o.id = u.primary_org_id
-        where u.id = $1
-        """,
-        user_id,
-    )
-    if row is None:
+    session_id = claims.get("session_id")
+    try:
+        await assert_newest_session(database, user_id, session_id)
+    except SignedInElsewhereError:
         return None
+    row = await database.fetchrow(CURRENT_USER_SQL, user_id)
+    return None if row is None else _admitted({**row, "session_id": session_id})
+
+
+def _admitted(row: Mapping[str, Any]) -> AuthenticatedUser | None:
+    """The account, as every HTTP request reads it; None if it gets no socket."""
     profile = dict(row)
-    # A deactivated account gets no socket, as it gets no HTTP request.
+    # A deactivated account gets no socket, as it gets no HTTP request; nor does
+    # one that asked to be deleted, or anyone of a suspended or revoked
+    # organization (v1.12.51).
     if profile.pop("is_active", True) is False:
         return None
-    # Nor does anyone of a suspended or revoked organization (v1.12.51).
+    if profile.pop("deletion_requested_at", None) is not None:
+        return None
     if profile.pop("org_standing", "active") in FROZEN:
         return None
     return AuthenticatedUser.model_validate(profile)
+
+
+def _rights(user: AuthenticatedUser) -> tuple[object, ...]:
+    """What decides which channels an account may join."""
+    return user.role, user.agency_type, user.primary_org_id, user.is_practice
+
+
+async def look_at_open_lines(db: Database) -> int:
+    """Close every line its account or its sign-in no longer allows."""
+    lines = manager.lines()
+    if not lines:
+        return 0
+    people = {user.id for user in lines.values()}
+    accounts = {
+        row["id"]: _admitted(row) for row in await db.fetch(ACCOUNTS_SQL, list(people))
+    }
+    newest = await newest_sessions(db, people)
+
+    def may_stay(was: AuthenticatedUser) -> bool:
+        now = accounts.get(was.id)
+        if now is None or _rights(now) != _rights(was):
+            return False
+        return was.session_id is None or newest is None or newest.get(was.id) == was.session_id
+
+    return await manager.close(
+        [conn_id for conn_id, was in lines.items() if not may_stay(was)], "sign_in_changed"
+    )
+
+
+async def keep_looking_at_open_lines() -> None:
+    while True:
+        await asyncio.sleep(_LOOKED_AT_EVERY_S)
+        try:
+            await look_at_open_lines(database)
+        except Exception:
+            # Without the database nobody is sent away.
+            log.warning("ws_lines_not_looked_at", exc_info=True)
 
 
 async def _incident_visible(
@@ -324,6 +377,8 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     try:
         while True:
             raw = await websocket.receive_text()
+            if not manager.is_open(conn_id):
+                break
             await _dispatch_message(conn_id, user, raw)
     except WebSocketDisconnect:
         pass

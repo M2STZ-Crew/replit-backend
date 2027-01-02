@@ -28,16 +28,23 @@ class AuthError(AppError):
 class SupabaseAuthClient:
     """Async client for the Supabase GoTrue REST API."""
 
-    def __init__(self, client: httpx.AsyncClient) -> None:
+    def __init__(self, client: httpx.AsyncClient, caller: str = "") -> None:
+        """``caller`` is the internet address of whoever signs in."""
         self._client = client
+        self._caller = caller
         self._settings = get_settings()
 
     @property
     def _anon_headers(self) -> dict[str, str]:
-        return {
+        headers = {
             "apikey": self._settings.supabase_anon_key,
             "Content-Type": "application/json",
         }
+        # Supabase believes the address only from whoever holds a secret key.
+        if self._caller and self._settings.supabase_secret_key:
+            headers["apikey"] = self._settings.supabase_secret_key
+            headers["Sb-Forwarded-For"] = self._caller
+        return headers
 
     @property
     def _admin_headers(self) -> dict[str, str]:
@@ -88,9 +95,10 @@ class SupabaseAuthClient:
         code = response.status_code
         log.warning("gotrue_error", status_code=code, message=str(message))
         if code == 429:
-            # Supabase limits sign-ins and emails per IP, and every request
-            # here comes from this one server, so a busy moment trips it for
-            # everyone. Say so plainly rather than "Supabase Auth error".
+            # Supabase limits sign-ins and emails per IP, and without
+            # SUPABASE_SECRET_KEY every request here comes from this one
+            # server, so a busy moment trips it for everyone. Say so plainly
+            # rather than "Supabase Auth error".
             raise AppError(
                 "Too many people are signing in right now. Wait a few minutes, "
                 "then try again.",

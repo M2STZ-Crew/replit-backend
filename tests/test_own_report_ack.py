@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 from io import BytesIO
 from typing import Any
 from uuid import UUID, uuid4
@@ -22,12 +21,15 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.api.deps import get_current_user, get_database, get_storage_client
+from app.api.deps import get_current_user
 from app.api.routes import reports
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
 from app.services import acknowledge
 from app.services.acknowledge import OwnReportAck, acknowledge_own_report, insert_acceptance
+from tests.test_report_in_progress import _AREA as _REPORTED
+from tests.test_report_in_progress import _Db as _SubmitDb
+from tests.test_report_in_progress import _Storage, _wire
 
 _HUB = uuid4()
 _AREA = uuid4()
@@ -149,28 +151,6 @@ async def test_what_a_staff_report_does_not_acknowledge(
 # --------------------------------------------------------------------------- #
 # The report route
 # --------------------------------------------------------------------------- #
-class _RouteDb:
-    async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
-        if "insert into public.reports" in query:
-            return {"id": args[0], "created_at": datetime.now(UTC)}
-        if "from public.areas" in query:
-            return {
-                "designation": "Near F. Victor Street",
-                "centroid_lat": 14.54,
-                "centroid_lng": 121.0,
-                "report_count": 1,
-            }
-        return None
-
-    async def execute(self, query: str, *args: Any) -> str:
-        return "UPDATE"
-
-
-class _Storage:
-    async def upload(self, **_: Any) -> None:
-        return None
-
-
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     with TestClient(app) as test_client:
@@ -189,13 +169,7 @@ def test_the_report_says_whether_it_was_acknowledged(
         verified_percent=60,
         phone_verified=True,
     )
-    app.dependency_overrides[get_current_user] = lambda: user
-    app.dependency_overrides[get_database] = lambda: _RouteDb()
-    app.dependency_overrides[get_storage_client] = lambda: _Storage()
     finished: list[tuple[UUID, str, UUID | None]] = []
-
-    async def _cluster(*_: Any, **__: Any) -> UUID:
-        return _AREA
 
     async def _quiet(*_: Any, **__: Any) -> None:
         return None
@@ -206,12 +180,10 @@ def test_the_report_says_whether_it_was_acknowledged(
     async def _finish(db: Any, area: UUID, event: str, *, skip_reporter: UUID | None) -> None:
         finished.append((area, event, skip_reporter))
 
-    monkeypatch.setattr(reports, "cluster_report", _cluster)
-    monkeypatch.setattr(reports, "notify_area_neighbors", _quiet)
-    monkeypatch.setattr(reports, "notify_staff_new_incident", _quiet)
+    _wire(_SubmitDb(None), _Storage(), monkeypatch)
+    app.dependency_overrides[get_current_user] = lambda: user
     monkeypatch.setattr(reports, "acknowledge_own_report", _ack)
     monkeypatch.setattr(reports, "finish_incident_change", _finish)
-    monkeypatch.setattr(reports, "_report_in_progress", _quiet)
     monkeypatch.setattr(reports.report_strikes, "assert_may_report", _quiet)
 
     buf = BytesIO()
@@ -226,7 +198,7 @@ def test_the_report_says_whether_it_was_acknowledged(
     assert response.json()["acknowledged"] is acknowledged
     if acknowledged:
         # Broadcast as an Accept is, without telling them what they just did.
-        assert finished == [(_AREA, "incident_verified", user.id)]
+        assert finished == [(_REPORTED, "incident_verified", user.id)]
     else:
         assert finished == []
 

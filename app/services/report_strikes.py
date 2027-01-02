@@ -19,6 +19,10 @@ paused for 24 hours and on verify-first for up to 7 days. One appeal per strike
 within 7 days, decided by someone other than whoever gave it; a 4th-step strike
 may be appealed again once a year after its first 12 months.
 
+Whoever gave a strike leaves both decisions to another reviewer for 3 days, then
+may make them too, and the audit log says so (v1.12.74): with a single reviewer
+every appeal waited for ever. A strike nobody confirms is gone after 30 days.
+
 Never blocked, at any step: calling 911, getting fire alerts, signing in. Only
 sending a report (which is also how "Do you see it too?" is answered) pauses.
 
@@ -59,6 +63,7 @@ from app.schemas.auth import AuthenticatedUser
 from app.services.citizen_copy import Language, language_of, strike_message
 from app.services.notification_inbox import record_inbox
 from app.services.practice import asked_by_kind_sql, same_world_sql
+from app.services.push_tokens import retire_tokens
 
 log = get_logger(__name__)
 
@@ -85,6 +90,9 @@ SECOND_CHECK = frozenset({3, 4})
 # While a 3rd or 4th step waits for its second check.
 PROVISIONAL_PAUSE = timedelta(hours=24)
 PROVISIONAL_VERIFY_FIRST = timedelta(days=7)
+# Before whoever gave a strike may decide about it: another reviewer comes first.
+OTHERS_FIRST = timedelta(days=3)
+UNCONFIRMED_KEPT = timedelta(days=30)
 APPEAL_WINDOW = timedelta(days=7)
 # A 4th-step strike may be appealed again once it is this old, once a year.
 REINSTATEMENT_AFTER = timedelta(days=365)
@@ -153,6 +161,8 @@ class Strike:
         """Counts towards the ladder: not overturned, and not expired."""
         if self.status == "overturned":
             return False
+        if self.status == "awaiting_confirmation":
+            return now < self.given_at + UNCONFIRMED_KEPT
         return self.expires_at is None or self.expires_at > now
 
     def pause_ends_at(self) -> datetime | None:
@@ -178,6 +188,19 @@ class Strike:
         if self.appeal_decision == "overturned":
             return "overturned"
         return "pending"
+
+    def giver_may_decide_from(self) -> datetime | None:
+        """When whoever gave it may decide what waits on it, if nobody else has."""
+        if self.status == "awaiting_confirmation":
+            return self.given_at + OTHERS_FIRST
+        if self.appealed_at is not None and self.appeal_state() == "pending":
+            return self.appealed_at + OTHERS_FIRST
+        return None
+
+    def left_to_others(self, reviewer: UUID, now: datetime) -> bool:
+        """True while ``reviewer`` gave it, and another one should decide."""
+        mine_from = self.giver_may_decide_from()
+        return self.given_by == reviewer and mine_from is not None and now < mine_from
 
     def can_appeal(self, now: datetime) -> bool:
         """Once within 7 days of taking effect; a 4th-step strike also once a
@@ -514,16 +537,16 @@ async def check(
     note: str | None,
     now: datetime | None = None,
 ) -> Strike:
-    """The second staff member's check of a 3rd or 4th step."""
+    """The second check of a 3rd or 4th step."""
     moment = now or datetime.now(UTC)
     strike = await _locked(db, strike_id, reviewer)
     if strike.status != "awaiting_confirmation":
         raise ConflictError(
             "This strike is not waiting for a second check.", error_code="not_awaiting_check"
         )
-    if strike.given_by == reviewer.id:
+    if strike.left_to_others(reviewer.id, moment):
         raise ForbiddenError(
-            "A second staff member checks it, not the one who gave it.",
+            "You gave this strike, so another reviewer checks it. After 3 days you can too.",
             error_code="same_reviewer",
         )
     if confirm:
@@ -601,16 +624,17 @@ async def decide_appeal(
     note: str | None,
     now: datetime | None = None,
 ) -> Strike:
-    """Uphold or overturn an appeal; never by whoever gave the strike."""
+    """Uphold or overturn an appeal."""
     moment = now or datetime.now(UTC)
     strike = await _locked(db, strike_id, reviewer)
     if strike.status != "active" or strike.appeal_state() != "pending":
         raise ConflictError(
             "There is no appeal waiting on this strike.", error_code="no_pending_appeal"
         )
-    if strike.given_by == reviewer.id:
+    if strike.left_to_others(reviewer.id, moment):
         raise ForbiddenError(
-            "Someone other than whoever gave the strike decides its appeal.",
+            "You gave this strike, so another reviewer decides its appeal. "
+            "After 3 days you can too.",
             error_code="same_reviewer",
         )
     row = await db.fetchrow(
@@ -648,16 +672,19 @@ async def lesson_seen(db: Db, *, strike_id: UUID, user: AuthenticatedUser) -> bo
 
 
 async def purge(db: Db, now: datetime | None = None) -> int:
-    """Delete strikes that expired, and overturned ones after 30 days (hourly)."""
+    """Delete strikes that expired, those nobody confirmed and overturned ones, the
+    last two after 30 days (hourly)."""
     moment = now or datetime.now(UTC)
     result = await db.execute(
         """
         delete from public.report_strikes
          where (status = 'active' and expires_at is not null and expires_at <= $1)
             or (status = 'overturned' and overturned_at <= $2)
+            or (status = 'awaiting_confirmation' and given_at <= $3)
         """,
         moment,
         moment - OVERTURNED_KEPT,
+        moment - UNCONFIRMED_KEPT,
     )
     try:
         return int(result.rsplit(" ", 1)[-1])
@@ -743,12 +770,7 @@ async def tell(db: Database, strike: Strike, event: Event) -> None:
             tag=f"strike-{strike.id}",
             versions=token_versions(tokens),
         )
-        if result.invalid_tokens:
-            await db.execute(
-                "update public.device_tokens set is_active = false "
-                "where fcm_token = any($1::text[])",
-                result.invalid_tokens,
-            )
+        await retire_tokens(db, result.invalid_tokens)
     except Exception:
         log.error("report_strike_tell_failed", strike_id=str(strike.id), exc_info=True)
 
@@ -821,6 +843,7 @@ async def _review_rows(
             {
                 **{name: getattr(strike, name) for name in shown},
                 "pause_ends_at": strike.pause_ends_at(),
+                "giver_may_decide_from": strike.giver_may_decide_from(),
                 "appeal_state": strike.appeal_state(),
                 "resident_name": row["resident_name"],
                 "resident_phone": mask_phone(row["resident_phone"]),

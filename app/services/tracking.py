@@ -128,7 +128,7 @@ async def gps_arrival_distance(
         select lat, lng, accuracy_m, captured_at, created_at
         from public.responder_locations
         where responder_id = $1 and area_id = $2
-        order by captured_at desc
+        order by created_at desc
         limit $3
         """,
         responder_id,
@@ -197,12 +197,12 @@ async def can_track(db: Database, user: AuthenticatedUser, area_id: UUID) -> boo
 # The snapshot
 # --------------------------------------------------------------------------- #
 # Units are numbered by dispatch order across every dispatch of the incident,
-# withdrawn ones included, so Unit 2 stays Unit 2 when Unit 1 goes home. Each
-# unit's latest fix comes from the (responder, captured_at) index.
+# withdrawn ones included, so Unit 2 stays Unit 2 when Unit 1 goes home. Its
+# latest fix is the one that came in last: a phone's own clock may be wrong.
 _UNITS_SQL = """
 with units as (
     select d.responder_id, d.vehicle_name, d.status::text as status,
-           o.name as org_name,
+           o.id as org_id, o.name as org_name,
            -- The responder's own agency first (v1.12.33): Barangay 76, the
            -- central hub, has fire and medic teams whose agency is not the
            -- organisation's (barangay).
@@ -214,7 +214,7 @@ with units as (
            on o.id = coalesce(d.organization_id, u.primary_org_id)
     where d.area_id = $1
 )
-select un.unit_no, un.vehicle_name, un.org_name, un.agency,
+select un.unit_no, un.vehicle_name, un.org_id, un.org_name, un.agency,
        f.lat, f.lng, f.heading_deg, f.speed_mps, f.accuracy_m,
        f.created_at as received_at
 from units un
@@ -222,7 +222,7 @@ left join lateral (
     select rl.lat, rl.lng, rl.heading_deg, rl.speed_mps, rl.accuracy_m, rl.created_at
     from public.responder_locations rl
     where rl.responder_id = un.responder_id and rl.area_id = $1
-    order by rl.captured_at desc
+    order by rl.created_at desc
     limit 1
 ) f on true
 where un.status = 'active'
@@ -236,14 +236,16 @@ def units_from_rows(
     """Turn dispatch rows into the units a citizen sees.
 
     The crew of one truck each carry a phone, and each phone streams; a citizen
-    should see one truck, not four dots on top of each other. Dispatches naming
-    the same vehicle become one unit, shown at the freshest of its crew's fixes.
-    A responder without a vehicle is a unit of their own.
+    should see one truck, not four dots on top of each other. Dispatches of one
+    organization naming the same vehicle become one unit, shown at the freshest of
+    its crew's fixes; another organization's "Tanker 1" is another truck. A
+    responder without a vehicle is a unit of their own.
     """
     groups: dict[str, list[Any]] = {}
     for row in rows:
         vehicle = (row["vehicle_name"] or "").strip()
-        group = f"v:{vehicle.casefold()}" if vehicle else f"u:{row['unit_no']}"
+        of = row["org_id"]
+        group = f"v:{of}:{vehicle.casefold()}" if vehicle else f"u:{row['unit_no']}"
         groups.setdefault(group, []).append(row)
 
     units: list[tuple[int, TrackedResponder]] = []

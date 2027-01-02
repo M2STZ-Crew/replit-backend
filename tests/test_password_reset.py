@@ -183,7 +183,7 @@ def test_one_reset_email_a_minute_per_address(client: TestClient) -> None:
 # The 6 November list: a staff account signs in at @replit.com, which has no
 # mailbox, so its link goes to its personal email, by either address.
 @pytest.mark.parametrize(
-    "asked", ["OBryan.FirCor@replit.com", "odyssey.bryan@gmail.com"]
+    "asked", ["OBryan.FirCor@replit.com", "old.address@example.com"]
 )
 def test_a_staff_account_gets_its_link_at_its_personal_email(
     client: TestClient, asked: str
@@ -192,7 +192,7 @@ def test_a_staff_account_gets_its_link_at_its_personal_email(
     users = _Users([{
         "id": uuid4(),
         "email": "obryan.fircor@replit.com",
-        "personal_email": "odyssey.bryan@gmail.com",
+        "personal_email": "old.address@example.com",
     }])
     _wire(auth, mail, users)
 
@@ -202,7 +202,7 @@ def test_a_staff_account_gets_its_link_at_its_personal_email(
     assert r.json()["message"] == "If that email is registered, a reset link has been sent."
     assert auth.links == [], "no Supabase link until the emailed one is opened"
     (sent,) = mail.sent
-    assert sent["to"] == "odyssey.bryan@gmail.com"
+    assert sent["to"] == "old.address@example.com"
     assert "obryan.fircor@replit.com" in sent["text"]
     assert "/auth/staff/password-link?token=" in sent["text"]
 
@@ -227,15 +227,15 @@ def test_someone_s_personal_email_does_not_swallow_that_account_s_reset(
         [{
             "id": uuid4(),
             "email": "obryan.fircor@replit.com",
-            "personal_email": "odyssey.bryan@gmail.com",
+            "personal_email": "old.address@example.com",
         }],
-        sign_ins={"odyssey.bryan@gmail.com"},
+        sign_ins={"old.address@example.com"},
     )
     _wire(auth, mail, users)
 
-    client.post("/auth/recover", json={"email": "Odyssey.Bryan@gmail.com"})
+    client.post("/auth/recover", json={"email": "Old.Address@example.com"})
 
     staff, own = mail.sent
     assert "/auth/staff/password-link?token=" in staff["text"]
     assert "auth.example.com/verify" in own["text"]
-    assert [m["to"] for m in mail.sent] == ["odyssey.bryan@gmail.com"] * 2
+    assert [m["to"] for m in mail.sent] == ["old.address@example.com"] * 2

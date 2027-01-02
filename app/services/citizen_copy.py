@@ -153,6 +153,32 @@ REPORTER_MESSAGES: dict[str, dict[Language, tuple[str, str]]] = {
 }
 
 
+# Nobody has answered a report (app/services/unanswered.py, v1.12.74): the alarm
+# reached no fire station at all, or none has acknowledged it in time.
+NO_ANSWER: dict[str, dict[Language, tuple[str, str]]] = {
+    "nobody_reached": {
+        "en": (
+            "Call 911 now",
+            "RepLiT could not reach a fire station.",
+        ),
+        "tl": (
+            "Tumawag na sa 911",
+            "Walang naabot na fire station ang RepLiT.",
+        ),
+    },
+    "no_answer": {
+        "en": (
+            "No answer yet",
+            "No fire station has answered your report. Call 911 too.",
+        ),
+        "tl": (
+            "Wala pang sumasagot",
+            "Wala pang fire station na sumagot sa report mo. Tumawag din sa 911.",
+        ),
+    },
+}
+
+
 def fire_verified(language: Language, designation: str | None) -> tuple[str, str]:
     """Every resident, once staff verify a fire (app/services/fire_broadcast.py,
     v1.12.38): where it is, and what to do. Asking "Do you see it too?" is left
@@ -262,11 +288,11 @@ def strike_message(
         if tl:
             return (
                 "Tinanggal na ang strike",
-                "Sinuri ng isa pang staff ang report mo at tinanggal ang strike.",
+                "Sinuri ulit ng staff ang report mo at tinanggal ang strike.",
             )
         return (
             "Strike removed",
-            "A second staff member checked your report and removed the strike.",
+            "Staff checked your report again and removed the strike.",
         )
     if event == "overturned":
         if tl:

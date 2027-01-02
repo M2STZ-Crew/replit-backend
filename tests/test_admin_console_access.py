@@ -406,6 +406,9 @@ async def test_the_bfp_admin_is_told_plainly_before_the_migration() -> None:
                         "fire_type": "structural"}
             return {"area_id": AREA, "lvl": "second_alarm", "status": "pending"}
 
+        async def fetchval(self, query: str, *args: Any) -> Any:
+            return AREA
+
         async def execute(self, query: str, *args: Any) -> str:
             raise asyncpg.InsufficientPrivilegeError("only BFP sub-admins may set alarm levels")
 

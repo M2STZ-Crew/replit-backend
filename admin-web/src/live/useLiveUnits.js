@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { api } from '../api/client.js';
-import { t } from '../i18n/i18n.jsx';
+import { newestFix, unitsAt } from '../lib/units.js';
 
 /* The units on the way to, or at, the fires on the live map (REPLIT (MAIN)
  * 10 · A30: "Your organisation's unit").
@@ -24,36 +24,18 @@ async function unitsOf(incident) {
     api.incidentDispatches(incident.id),
     api.responderLocations(incident.id),
   ]);
-  const latest = new Map();
-  for (const f of Array.isArray(fixes) ? fixes : []) {
-    const prev = latest.get(f.responder_id);
-    if (!prev || new Date(f.captured_at) > new Date(prev.captured_at)) latest.set(f.responder_id, f);
-  }
-  const groups = new Map();
-  for (const d of Array.isArray(dispatches) ? dispatches : []) {
-    if (d.status !== 'active') continue;
-    const vehicle = (d.vehicle_name || '').trim();
-    const key = vehicle ? `v:${vehicle.toLowerCase()}` : `r:${d.responder_id}`;
-    if (!groups.has(key)) groups.set(key, { vehicle, crew: [] });
-    groups.get(key).crew.push(d);
-  }
-  const units = [];
-  for (const [key, { vehicle, crew }] of groups) {
-    const withFix = crew.map((d) => latest.get(d.responder_id)).filter(Boolean);
-    if (withFix.length === 0) continue;
-    const best = withFix.reduce((a, b) => (new Date(b.captured_at) > new Date(a.captured_at) ? b : a));
-    units.push({
-      key: `${incident.id}:${key}`,
+  return unitsAt(dispatches).flatMap((unit) => {
+    const fix = newestFix(unit, fixes);
+    return fix ? [{
+      key: `${incident.id}:${unit.key}`,
       incidentId: incident.id,
       designation: incident.designation,
-      label: vehicle || crew[0].responder_name || t('Unit'),
-      crew: crew.map((d) => d.responder_name).filter(Boolean),
-      lat: best.lat,
-      lng: best.lng,
-      at: best.captured_at,
-    });
-  }
-  return units;
+      label: unit.name,
+      lat: fix.lat,
+      lng: fix.lng,
+      at: fix.created_at,
+    }] : [];
+  });
 }
 
 /// The live units for [incidents], refreshed every few seconds while the

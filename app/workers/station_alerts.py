@@ -14,6 +14,10 @@ so does a call for more units (app/api/routes/fire_codes.py). The tick looks at
 both as well: for one whose server stopped in between, and for an agency that
 was asked for only after it (v1.12.71), whose neighbours are needed too.
 
+v1.12.74: the same clock looks for live fires whose alarm did not go out, because
+the server or the database stopped on the way, and rings it; and it tells whoever
+reported a fire that no station has answered (app/services/unanswered.py).
+
 The tick runs every 20 s. A free-tier host that sleeps skips ticks while asleep;
 a new report wakes it, and it then stays awake long enough for this
 (app/workers/coordinator_pings.py).
@@ -31,18 +35,51 @@ from app.db.session import Database, database
 from app.services.alert_reach import (
     CLOCK_STOPS_S,
     EVERYONE,
+    MOST_TRIES,
     NEIGHBOURS,
     reach_by_alarm,
     reach_by_clock,
 )
 from app.services.fire_code_notify import MORE_UNITS
 from app.services.incident import COORDINATING_AGENCIES, active_area_sql
-from app.services.incident_notify import alert_more_stations
+from app.services.incident_notify import alert_more_stations, ask_further, ring_unsent
+from app.services.org_standing import not_frozen_sql
+from app.services.unanswered import tell_nobody_reached, tell_waiting
 
 log = get_logger(__name__)
 
 _TICK_SECONDS = 20
 _scheduler: AsyncIOScheduler | None = None
+
+# How long an alarm may be on its way before it is rung again. In that time the
+# request that takes the report in has rung it, or tried twice.
+_ON_ITS_WAY_S = 30
+
+# The live fires whose alarm did not go out: nothing of it was written down, or a
+# step that was never confirmed (alert_reach.confirm). With the first report's
+# sender, to whom their own fire is no news.
+_UNRUNG_SQL = f"""
+select a.id as area_id, first.report_id, first.reporter_id
+  from public.areas a
+  left join lateral (
+    select r.id as report_id, r.reporter_id
+      from public.area_reports ar join public.reports r on r.id = ar.report_id
+     where ar.area_id = a.id
+     order by r.created_at
+     limit 1
+  ) first on true
+ where {active_area_sql("a")}
+   and case when exists (select 1 from public.area_alerts al where al.area_id = a.id)
+            then exists (select 1 from public.area_alerts al
+                          where al.area_id = a.id and al.sent_at is null
+                            and al.tries < {MOST_TRIES}
+                            and al.alerted_at > now() - interval '{CLOCK_STOPS_S} seconds'
+                            and coalesce(al.tried_at, al.alerted_at)
+                                <= now() - interval '{_ON_ITS_WAY_S} seconds')
+            else a.reported_at between now() - interval '{CLOCK_STOPS_S} seconds'
+                                   and now() - interval '{_ON_ITS_WAY_S} seconds'
+       end
+"""
 
 # The live fires that have an agency they have not alerted everywhere: how far
 # each was alerted, when the fire service was (every fire asks for it), who has
@@ -64,7 +101,10 @@ select a.id as area_id, a.alarm_level::text as alarm_level,
        array(select distinct u.agency_type::text
                from public.dispatch_logs d join public.users u on u.id = d.responder_id
               where d.area_id = a.id and d.status <> 'withdrawn'
-                and u.agency_type is not null) as going
+                and u.agency_type is not null and u.is_active
+                and {not_frozen_sql()}) as going,
+       extract(epoch from now() - (select max(d.withdrawn_at) from public.dispatch_logs d
+                                    where d.area_id = a.id)) as since_left
   from public.areas a
   join public.area_alerts al on al.area_id = a.id
  where {active_area_sql("a")}
@@ -81,7 +121,9 @@ def _due(row: Mapping[str, Any]) -> list[tuple[int, str, set[str]]]:
     if reach < NEIGHBOURS and row["more_units"]:
         reach, reason = NEIGHBOURS, "more_units"
     due: list[tuple[int, str, set[str]]] = [(reach, reason, set())]
-    if float(row["age"]) <= CLOCK_STOPS_S:
+    # It runs for an hour from the first alert, and again once a crew has left.
+    started = [float(s) for s in (row["age"], row.get("since_left")) if s is not None]
+    if min(started) <= CLOCK_STOPS_S:
         fire = set(COORDINATING_AGENCIES)
         acknowledged, going = set(row["acknowledged"]), set(row["going"])
         since = row["since_neighbours"]
@@ -115,14 +157,33 @@ async def run_station_alerts(db: Database) -> int:
     return told
 
 
+async def ring_what_was_not(db: Database) -> int:
+    """Ring the live fires whose alarm did not go out (v1.12.74). Returns how
+    many there were."""
+    rows = await db.fetch(_UNRUNG_SQL)
+    for row in rows:
+        try:
+            log.error("alarm_did_not_go_out", area_id=str(row["area_id"]))
+            await ring_unsent(
+                db, row["area_id"], after=_ON_ITS_WAY_S, reported_by=row["reporter_id"]
+            )
+            if await ask_further(db, row["area_id"]) == 0 and row["report_id"] is not None:
+                await tell_nobody_reached(db, row["report_id"])
+        except Exception:
+            log.error("alarm_not_rung_again", area_id=str(row["area_id"]), exc_info=True)
+    return len(rows)
+
+
 async def station_alerts_tick() -> None:
-    """Scheduled job: run one pass against the shared database."""
+    """Scheduled job: run one pass against the shared database. One part that
+    fails keeps none of the others from running."""
     if not database.is_connected:
         return
-    try:
-        await run_station_alerts(database)
-    except Exception:
-        log.error("station_alerts_tick_failed", exc_info=True)
+    for part in (ring_what_was_not, run_station_alerts, tell_waiting):
+        try:
+            await part(database)
+        except Exception:
+            log.error("station_alerts_tick_failed", part=part.__name__, exc_info=True)
 
 
 def start_station_alerts_scheduler() -> None:

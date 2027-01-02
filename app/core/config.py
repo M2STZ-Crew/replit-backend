@@ -54,7 +54,7 @@ class Settings(BaseSettings):
         description='Deployment environment: "development" | "staging" | "production".',
     )
     app_name: str = Field(default="RepLiT Backend", description="Human-readable app name.")
-    app_version: str = Field(default="1.12.73", description="Semantic version of the build.")
+    app_version: str = Field(default="1.12.74", description="Semantic version of the build.")
     host: str = Field(default="0.0.0.0", description="Uvicorn bind host.")
     port: int = Field(default=8000, ge=1, le=65535, description="Uvicorn bind port.")
 
@@ -87,6 +87,12 @@ class Settings(BaseSettings):
     supabase_anon_key: str = Field(default="", description="Public anon key (clients).")
     supabase_service_role_key: str = Field(
         default="", description="Service-role key — SERVER ONLY, bypasses RLS."
+    )
+    supabase_secret_key: str = Field(
+        default="",
+        description="A secret API key (sb_secret_...), SERVER ONLY. With it, and IP address "
+        "forwarding on in Supabase (Authentication, Rate limits), every phone has a sign-in "
+        "limit of its own instead of all sharing the server's (v1.12.74).",
     )
     supabase_jwt_secret: str = Field(
         default="", description="Legacy HS256 JWT secret (fallback when tokens aren't JWKS-signed)."
