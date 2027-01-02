@@ -303,12 +303,14 @@
 .rpl-incident-card.is-selected { border: 1.5px solid var(--accent); }
 .rpl-incident-card .rpl-cell-resource { width: 100%; }
 .rpl-incident-card .rpl-plate { width: 40px; height: 40px; border-radius: 8px; }
-.rpl-incident-card .rpl-cell-title { font-size: 15px; }
+/* Where the fire is, in full: a long street with its corner takes a second line. */
+.rpl-incident-card .rpl-cell-title { font-size: 15px; white-space: normal; overflow-wrap: anywhere; }
 .rpl-incident-card .rpl-cell-meta { white-space: normal; }
 .rpl-incident-card-stats { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .rpl-incident-card-stats > div { padding: 8px 10px; border-radius: var(--radius); background: var(--bg); }
 .rpl-incident-card-stats dt { color: var(--label); font-size: 12px; }
 .rpl-incident-card-stats dd { margin: 2px 0 0; color: var(--text); font-size: 13px; font-weight: 600; }
+.rpl-incident-card-stats { margin-top: auto; }
 .rpl-incident-card > .rpl-button { width: 100%; }
 @media (max-width: 899px) { .rpl-incident-cards { grid-template-columns: minmax(0, 1fr); } }
 

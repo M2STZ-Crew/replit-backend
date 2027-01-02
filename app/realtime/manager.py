@@ -26,6 +26,12 @@ log = get_logger(__name__)
 # most of a minute to end.
 _CLOSES_WITHIN_S = 1.0
 
+# Pings in a row that an Admin console may leave unanswered before it counts as
+# asleep. One can get lost; a page that its browser has put to sleep answers none,
+# though the browser keeps its line open. (A computer that is gone answers not even
+# the web server's own pings, which end its line within a minute.)
+_ASLEEP_AFTER = 2
+
 
 class ConnectionManager:
     """Registry of live WebSocket connections and their channel subscriptions."""
@@ -36,6 +42,8 @@ class ConnectionManager:
         self._channel_members: defaultdict[str, set[str]] = defaultdict(set)
         self._subscriptions: defaultdict[str, set[str]] = defaultdict(set)
         self._closing: set[asyncio.Task[None]] = set()
+        # Pings left unanswered, of the lines that answer them.
+        self._unanswered: dict[str, int] = {}
 
     def connect(self, websocket: WebSocket, user: AuthenticatedUser) -> str:
         """Register an accepted connection; return its connection id."""
@@ -55,6 +63,7 @@ class ConnectionManager:
                     del self._channel_members[channel]
         self._connections.pop(conn_id, None)
         self._users.pop(conn_id, None)
+        self._unanswered.pop(conn_id, None)
         log.info("ws_disconnected", conn_id=conn_id)
 
     def is_open(self, conn_id: str) -> bool:
@@ -64,6 +73,23 @@ class ConnectionManager:
     def lines(self) -> dict[str, AuthenticatedUser]:
         """Every open line and whose it is, as of when it was opened."""
         return dict(self._users)
+
+    def answered(self, conn_id: str) -> None:
+        """Its other end is awake. The Admin console answers every ping since
+        v1.12.76; an older page and the app answer none, and count as awake."""
+        if self.is_open(conn_id):
+            self._unanswered[conn_id] = 0
+
+    def pinged(self, conn_id: str) -> None:
+        """One more ping goes out to it."""
+        if conn_id in self._unanswered:
+            self._unanswered[conn_id] += 1
+            if self._unanswered[conn_id] == _ASLEEP_AFTER:
+                log.info("ws_asleep", conn_id=conn_id)
+
+    def is_awake(self, conn_id: str) -> bool:
+        """False once it has left several pings in a row unanswered."""
+        return self._unanswered.get(conn_id, 0) < _ASLEEP_AFTER
 
     def subscribe(self, conn_id: str, channel: str) -> None:
         """Add a connection to a channel."""
@@ -138,8 +164,10 @@ class ConnectionManager:
         return len(ending)
 
     def admins(self) -> list[AuthenticatedUser]:
-        """Every Admin with an open console, once each: a new fire rings there."""
-        return list({u.id: u for u in self._users.values() if u.role == "admin"}.values())
+        """Every Admin with an open console that is awake, once each: a new fire
+        rings there."""
+        awake = (u for c, u in self._users.items() if u.role == "admin" and self.is_awake(c))
+        return list({u.id: u for u in awake}.values())
 
     def channel_size(self, channel: str) -> int:
         """Number of connections currently subscribed to a channel."""

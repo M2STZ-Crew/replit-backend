@@ -12,7 +12,10 @@ import { OWN, tellsOf } from './news.js';
  * "something changed": each screen reads again what it shows, so what it
  * shows is always the server's. A channel the server refuses leaves the
  * others open. If the connection drops it comes back after a pause, and the
- * screens' own checks go on meanwhile. */
+ * screens' own checks go on meanwhile.
+ *
+ * The server asks every half a minute whether the console is still awake, and
+ * counts on it ringing only while it answers (v1.12.76). */
 
 const EVENT = 'replit:live';
 const CHANNELS = ['map:areas', 'agency:bfp', 'role:admin'];
@@ -21,8 +24,20 @@ const QUIET = new Set(['ping', 'pong', 'connected', 'subscribed', 'unsubscribed'
 const watched = new Set();
 let open = null;
 
-function say(action, channel) {
-  if (open?.readyState === 1) open.send(JSON.stringify({ action, channel }));
+function say(action, channel, to = open) {
+  if (to?.readyState === 1) to.send(JSON.stringify({ action, channel }));
+}
+
+/// A browser puts a page to sleep that nobody has looked at for a while (Edge
+/// after 15 minutes), and then it hears no new fire; but not one that holds a
+/// lock. Returns what lets go of it.
+function stayAwake() {
+  let letGo;
+  const signedIn = new Promise((done) => { letGo = done; });
+  globalThis.navigator?.locks
+    ?.request('replit-admin-awake', { mode: 'shared' }, () => signedIn)
+    .catch(() => { /* a browser that gives no lock */ });
+  return letGo;
 }
 
 /// Whether the incident [id] is on screen now.
@@ -45,6 +60,7 @@ export function openLiveSocket() {
   let stopped = false;
   let wait = 2000;
   let retry = null;
+  const letGo = stayAwake();
 
   async function connect() {
     let token;
@@ -64,11 +80,13 @@ export function openLiveSocket() {
     socket.onopen = () => {
       wait = 2000;
       open = socket;
+      say('ping');
       [...CHANNELS, ...watched].forEach((channel) => say('subscribe', channel));
     };
     socket.onmessage = (frame) => {
       let message = null;
       try { message = JSON.parse(frame.data); } catch { return; }
+      if (message?.type === 'ping') say('ping', undefined, socket);
       if (!message || QUIET.has(message.type)) return;
       window.dispatchEvent(new CustomEvent(EVENT, { detail: message }));
     };
@@ -86,6 +104,7 @@ export function openLiveSocket() {
   connect();
   return () => {
     stopped = true;
+    letGo();
     clearTimeout(retry);
     try { socket?.close(); } catch { /* already closed */ }
   };

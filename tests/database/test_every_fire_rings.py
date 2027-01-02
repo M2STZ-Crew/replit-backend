@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 
 from app.db.session import database
+from app.realtime.manager import manager
 from app.workers.station_alerts import ring_what_was_not, tell_waiting
 from tests.database.world import CITIES, HERE, World, add_person, ok, uid
 
@@ -223,11 +224,15 @@ async def test_600_phones_all_ring(world: World) -> None:
 # --------------------------------------------------------------------------- #
 # Nobody there
 # --------------------------------------------------------------------------- #
-async def test_with_no_phone_to_ring_the_reporter_is_told_to_call_911(world: World) -> None:
+async def _no_phone_signed_in(world: World) -> None:
     await world.db.execute(
         "delete from public.device_tokens d using public.users u "
         "where u.id = d.user_id and u.role in ('sub_admin', 'response_team')"
     )
+
+
+async def test_with_no_phone_to_ring_the_reporter_is_told_to_call_911(world: World) -> None:
+    await _no_phone_signed_in(world)
     answer = await world.report("citizen1")
     await world.quiet()
     assert answer.json()["stations_reached"] == 0
@@ -235,6 +240,24 @@ async def test_with_no_phone_to_ring_the_reporter_is_told_to_call_911(world: Wor
     assert told.to == ["citizen1"] and "911" in told.title + told.body
     seen = await world.get("citizen1", f"/areas/{answer.json()['area_id']}")
     assert seen.json()["stations_reached"] == 0
+
+
+@pytest.mark.parametrize(
+    ("unanswered", "told"), [(1, {}), (2, {"citizen1": 1})], ids=["awake", "asleep"]
+)
+async def test_an_open_console_counts_while_it_is_awake(
+    world: World, unanswered: int, told: dict[str, int]
+) -> None:
+    """The hub's rings for every fire, and here it is all there is (v1.12.76)."""
+    await _no_phone_signed_in(world)
+    console = await world.line("hub.admin1")
+    await console.say(action="ping")
+    for _ in range(unanswered):
+        manager.pinged(*manager.lines())
+    answer = await world.report("citizen1")
+    await world.quiet()
+    assert (answer.json()["stations_reached"] == 0) is bool(told)
+    assert world.phones.heard("report_unanswered") == told
 
 
 async def test_a_phone_that_keeps_replit_quiet_does_not_count(world: World) -> None:
