@@ -1082,6 +1082,20 @@
 /* A file chosen (ADM-03v): solid accent edge on accent/soft, its name in Label strong. */
 .lg.rg .rg-upload.has-file { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
 .lg.rg .rg-upload.has-file .rg-upload-name { font-weight: 600; }
+/* Who runs it, where that decides what to attach (v1.12.75). */
+.lg.rg .rg-either { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.lg.rg .rg-either legend { margin-bottom: 8px; padding: 0; }
+.lg.rg .rg-either .dc-eyebrow { color: var(--text); font-size: 14px; font-weight: 600; line-height: 20px; letter-spacing: 0; text-transform: none; }
+/* "+ Magdagdag ng miyembro" has no room beside its title on a phone. */
+.lg.rg .rg-section-head { flex-wrap: wrap; }
+.lg.rg .rg-either-option {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 10px 14px;
+  border: 1px solid var(--line-3); border-radius: var(--radius); background: var(--input-bg);
+  color: var(--text); font-size: 14px; line-height: 20px; cursor: pointer;
+}
+.lg.rg .rg-either-option.is-on { border-color: var(--accent); background: var(--accent-soft); }
+.lg.rg .rg-either-option:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.lg.rg .rg-either-option input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .lg.rg .rg-upload-icon { width: 40px; height: 40px; border-radius: var(--radius-compact); background: var(--accent-soft); color: var(--accent); }
 .lg.rg .rg-upload-text { gap: 3px; }
 .lg.rg .rg-upload-name { color: var(--text); font-size: 14px; font-weight: 500; line-height: 20px; }

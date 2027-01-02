@@ -64,3 +64,15 @@ async def test_two_brigades_with_a_tanker_1_are_two_trucks(world: World) -> None
     ]
     crews = _done(await world.get("fv-pasay.coordinator1", f"/incidents/{fire}/dispatches"))
     assert [d["organization_name"] for d in crews] == ["fv-pasay", "bfp-pasay"]
+
+
+async def test_only_the_teams_see_where_each_report_was_sent_from(world: World) -> None:
+    """Anybody signed in could read it, of past fires too (v1.12.75)."""
+    fire = await world.fire("citizen1", HERE)
+    near = (HERE[0] + 0.0001, HERE[1])
+    assert (await world.report("citizen2", near)).status_code == 201
+    for_team = _done(await world.get("fv-pasay.coordinator1", f"/areas/{fire}"))
+    assert len(for_team["reports"]) == 2 and for_team["reports"][0]["device_lat"]
+    for_citizen = _done(await world.get("citizen3", f"/areas/{fire}"))
+    assert for_citizen["reports"] == [] and for_citizen["report_count"] == 2
+    assert for_citizen["centroid_lat"] == for_team["centroid_lat"]

@@ -35,6 +35,13 @@ workflow asks for a check as soon as it has published (POST
 the scheduled check runs every 2 minutes for when that ask does not arrive.
 Checks run one at a time, so the two cannot tell anyone twice, and nobody told
 of a version is told of an older one afterwards.
+
+v1.12.75 (2 January 2027: "end it. and remove that download page also, because we
+are in google play now! ... have a short message that RepLiT app is outdated and
+there's a button that will lead them to google play, android only"): the file from
+the download page is no longer made. Only phones that still run it hear this, since
+Google Play updates its own copies, so it says that the app is outdated and where
+the new one is. A tap opens the app's own page with the button to Google Play.
 """
 
 from __future__ import annotations
@@ -114,11 +121,26 @@ def _check_lock() -> asyncio.Lock:
     return _lock
 
 
-def update_copy(language: Language, version: str) -> tuple[str, str]:
+def outdated_copy(language: Language) -> tuple[str, str]:
     """The push's title and line, in the reader's language."""
     if language == "tl":
-        return "May Bagong Update!", f"Handa na ang RepLiT {version}. I-tap para mag-update."
-    return "New Update!", f"RepLiT {version} is ready. Tap to update."
+        return "Luma na ang RepLiT na ito", "Kunin ang bago sa Google Play. I-tap ito."
+    return "This RepLiT is outdated", "Get the new one from Google Play. Tap here."
+
+
+def inbox_copy(language: Language) -> tuple[str, str]:
+    """The same in the list of alerts, which the new copy shows as well: there it
+    must not say that the RepLiT in hand is outdated.
+    """
+    if language == "tl":
+        return (
+            "Nasa Google Play na ang RepLiT",
+            "Wala nang update ang file mula sa dati naming download page.",
+        )
+    return (
+        "RepLiT is on Google Play",
+        "The file from our old download page gets no more updates.",
+    )
 
 
 def version_from(manifest: object) -> str | None:
@@ -232,8 +254,8 @@ async def announce(db: Database, push: PushService, version: str) -> int:
             by_sound.setdefault(recordings, []).append(token)
 
     for language, (users, by_sound) in groups.items():
-        title, body = update_copy(language, version)
-        await record_inbox(db, users, INBOX_TYPE, title, body, {"version": version})
+        await record_inbox(db, users, INBOX_TYPE, *inbox_copy(language), {"version": version})
+        title, body = outdated_copy(language)
         for recordings, tokens in by_sound.items():
             channel, recording = update_channel(language, recordings)
             for start in range(0, len(tokens), _MULTICAST_LIMIT):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import struct
+import zlib
 from collections.abc import Iterator
 from io import BytesIO
 
@@ -44,6 +46,22 @@ def test_validate_image_rejects_garbage() -> None:
     """Non-image bytes are rejected."""
     with pytest.raises(BadRequestError):
         validate_image(b"this is not an image")
+
+
+def test_a_picture_that_says_it_is_giant_is_refused() -> None:
+    """A few KB can say they are 500 megapixels: a clear 400, not a 500 that the app
+    takes for a busy server and sends the same picture again (v1.12.75)."""
+    header = struct.pack(">IIBBBBB", 25_000, 20_000, 8, 2, 0, 0, 0)
+    chunk = struct.pack(">I", len(header)) + b"IHDR" + header
+    chunk += struct.pack(">I", zlib.crc32(b"IHDR" + header))
+    with pytest.raises(BadRequestError, match="too large"):
+        validate_image(b"\x89PNG\r\n\x1a\n" + chunk + _png_bytes()[33:])
+
+
+@pytest.mark.parametrize("length", [20, 40, 60])
+def test_half_a_picture_is_refused(length: int) -> None:
+    with pytest.raises(BadRequestError, match="not a valid image"):
+        validate_image(_png_bytes()[:length])
 
 
 def test_extract_gps_none_without_exif() -> None:

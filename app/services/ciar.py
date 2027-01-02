@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -88,6 +89,7 @@ async def write_ciar(db: Database, client: DeepSeekClient, area_id: UUID) -> dic
         for _ in range(2):
             facts = await gather_incident_facts(db, area_id)
             result = await client.summarize_incident(facts.facts_text)
+            result = replace(result, summary_text=facts.codes.put_back(result.summary_text))
             locked = await _lock(db, area_id, facts, result)
             if locked is not None:
                 row, closed = locked

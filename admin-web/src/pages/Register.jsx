@@ -5,11 +5,13 @@ import { api } from '../api/client.js';
 import AuthBrand, { MobileBrand } from '../components/AuthBrand.jsx';
 import { t } from '../i18n/i18n.jsx';
 import { CITIES } from '../lib/cities.js';
+import { LETTER, SEC, letterHelp, mayBeBoth, proofFor, proofName } from '../lib/proof.js';
 
 /* The affiliate request (ADM-03, 03b, 03m) and its sent state (ADM-04):
  * five numbered cards, every field required unless it says Optional, and a
  * mistake shown at its field as well as above the submit button. It asks for
- * the city since v1.12.69: fires there alert the organization first. */
+ * the city since v1.12.69: fires there alert the organization first. A
+ * government office attaches a signed letter since v1.12.75 (lib/proof.js). */
 
 const AGENCY_TYPES = [
   { value: 'fire_volunteer', get label() { return t('Fire Volunteer'); } },
@@ -137,6 +139,8 @@ export default function Register() {
   const [city, setCity] = useState('');
   const [address, setAddress] = useState('');
   const [secFile, setSecFile] = useState(null);
+  const [chose, setChose] = useState(SEC);
+  const proof = proofFor(agencyType, chose);
   const [roster, setRoster] = useState([{ full_name: '', role: '' }]);
   const [equipment, setEquipment] = useState([{ name: '', type: '' }]);
   const [agree, setAgree] = useState(false);
@@ -179,7 +183,7 @@ export default function Register() {
     e.target.value = '';
     if (!f) return;
     if (f.size > MAX_FILE_BYTES) {
-      fail('secFile', t('The SEC certificate must be 5 MB or smaller.'));
+      fail('secFile', t('The file must be 5 MB or smaller.'));
       return;
     }
     if (error?.field === 'secFile') setError(null);
@@ -198,7 +202,7 @@ export default function Register() {
     if (!mail) return fail('email', t('Enter the email we should reply to.'));
     if (!EMAIL.test(mail)) return fail('email', t('Enter an email address like name@example.com.'));
     if (STAFF_DOMAIN.test(mail)) return fail('email', t('Use your own email: @replit.com addresses have no mailbox.'));
-    if (!secFile) return fail('secFile', t('Attach your SEC certificate.'));
+    if (!secFile) return fail('secFile', proof === LETTER ? t('Attach the signed letter.') : t('Attach your SEC certificate.'));
     if (!agree) return fail('agree', t('Agree to the Terms and Agreements to submit.'));
 
     setBusy(true);
@@ -219,6 +223,7 @@ export default function Register() {
         equipment: equipment
           .filter((u) => u.name.trim())
           .map((u) => ({ name: u.name.trim(), type: u.type || null })),
+        proof,
         sec_certificate_name: secFile.name.slice(0, 300),
       });
       // The certificate itself, privately (v1.12.53). The application is
@@ -258,7 +263,7 @@ export default function Register() {
             {certFailed && (
               <div className="lg-error" role="status">
                 <span className="lg-alert-mark" aria-hidden="true">!</span>
-                <span>{t('Your certificate didn’t upload. The central hub will ask you for it.')}</span>
+                <span>{t('Your file didn’t upload. The central hub will ask you for it.')}</span>
               </div>
             )}
 
@@ -410,14 +415,31 @@ export default function Register() {
             </div>
           </section>
 
-          {/* 3 · SEC certificate ----------------------------------------- */}
+          {/* 3 · Proof --------------------------------------------------- */}
           <section className="rg-section" aria-labelledby="rg-s3">
             <div className="rg-section-top">
-              <SectionTitle n={3} id="rg-s3">{t('SEC certificate')}</SectionTitle>
-              <p className="rf-sec-sub">{t('Proof that the organization is registered.')}</p>
+              <SectionTitle n={3} id="rg-s3">{proofName(proof)}</SectionTitle>
+              <p className="rf-sec-sub">{proof === LETTER
+                ? t('Government offices have no SEC certificate.')
+                : t('Proof that the organization is registered.')}</p>
             </div>
+            {mayBeBoth(agencyType) && (
+              <fieldset className="rg-either">
+                <legend className="rg-label"><span className="dc-eyebrow">{t('Who runs it?')}</span></legend>
+                {[
+                  { key: SEC, label: t('A private group') },
+                  { key: LETTER, label: agencyType === 'medical' ? t('The government') : t('A barangay') },
+                ].map((one) => (
+                  <label key={one.key} className={`rg-either-option${chose === one.key ? ' is-on' : ''}`}>
+                    <input type="radio" name="rg-proof" value={one.key} checked={chose === one.key} onChange={() => setChose(one.key)} />
+                    {one.label}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             <div className="lg-field">
-              <Label>{t('Certificate of registration')}</Label>
+              <Label>{proof === LETTER ? t('Letter of your office') : t('Certificate of registration')}</Label>
+              {proof === LETTER && <span className="rg-hint">{letterHelp(agencyType)}</span>}
               <button
                 type="button"
                 {...invalid('secFile')}

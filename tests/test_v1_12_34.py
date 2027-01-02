@@ -9,7 +9,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -174,11 +175,21 @@ class _Db:
     def __init__(self) -> None:
         self.executed: list[tuple[str, tuple[Any, ...]]] = []
 
+    @asynccontextmanager
+    async def acquire(self) -> AsyncIterator[_Db]:
+        yield self
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        yield
+
     async def execute(self, query: str, *args: Any) -> str:
         self.executed.append((query, args))
         return "OK"
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
+        if "for update" in query:
+            return {"full_name": "Before", "date_of_birth": None, "id_verified": False}
         self.executed.append((query, args))
         return {
             "id": args[0],

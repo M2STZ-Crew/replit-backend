@@ -107,7 +107,7 @@ export default function SituationBoard({ onNavigate }) {
       const [fields, alarms, ids, affiliates] = await Promise.all([
         rows(api.fieldRequests(['sent'])),
         answersAlarms ? rows(api.alarmRequests('pending')) : skip,
-        reviewsIds ? rows(api.pendingVerifications()) : skip,
+        reviewsIds ? api.verifications().catch(() => null) : skip,
         reviewsAffiliates ? rows(api.affiliates('pending')) : skip,
       ]);
       if (cancelled) return;
@@ -115,7 +115,7 @@ export default function SituationBoard({ onNavigate }) {
         requests: fields || alarms
           ? countWaiting(access, { fields: fields ?? [], alarms: alarms ?? [] })
           : null,
-        ids: ids?.length,
+        ids: ids?.total,
         affiliates: affiliates?.length,
       });
     })();

@@ -153,7 +153,9 @@ def _kv_table(rows: list[tuple[str, Any]], st: dict[str, ParagraphStyle]) -> Tab
         ]
         for key, value in rows
     ]
-    table = Table(data, colWidths=[44 * mm, _WIDTH - 44 * mm], hAlign="LEFT")
+    # A row may be longer than a page (100 people, 100 items), and a filed report can't
+    # be shortened: it goes on over the next one (v1.12.75).
+    table = Table(data, colWidths=[44 * mm, _WIDTH - 44 * mm], hAlign="LEFT", splitInRow=1)
     table.setStyle(
         TableStyle(
             [

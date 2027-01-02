@@ -24,6 +24,7 @@ from app.core.config import Settings
 from app.core.exceptions import ExternalServiceError
 from app.integrations.deepseek_ai import DeepSeekClient, DeepSeekNotConfiguredError
 from app.main import app
+from app.services.ai_names import Codes
 from app.services.ai_summary import _iso, _render_facts, ph_time, row_to_dict
 
 
@@ -123,7 +124,10 @@ def test_render_facts_includes_key_sections() -> None:
 def test_the_summary_is_given_what_the_captain_selected() -> None:
     """The report's six answers are what the model reads: the two times, every
     unit, the driver, the roster and the equipment (Section 2.5.3)."""
-    text = _render_facts(_structured())
+    codes = Codes()
+    sent = _render_facts(_structured(), codes)
+    assert not [n for n in ("Juan", "Maria", "Ana") if n in sent], "names stay here"
+    text = codes.put_back(sent)
     # 08:00 UTC is 4:00 PM in Pasay - the time anyone at the fire would give.
     assert "Time of the incident: 23 Jun 2026, 4:00 PM" in text
     assert "Time the fire was out: 23 Jun 2026, 4:40 PM" in text
@@ -134,10 +138,12 @@ def test_the_summary_is_given_what_the_captain_selected() -> None:
 
 
 def test_a_report_from_before_roles_were_dropped_still_names_them() -> None:
+    codes = Codes()
     text = _render_facts(
-        _structured(post_incident_reports=[_report(roster=[{"name": "Maria", "role": "Nozzle"}])])
+        _structured(post_incident_reports=[_report(roster=[{"name": "Maria", "role": "Nozzle"}])]),
+        codes,
     )
-    assert "Maria (Nozzle)" in text
+    assert "Maria (Nozzle)" in codes.put_back(text)
 
 
 def test_every_teams_report_is_given_to_the_model() -> None:
@@ -151,7 +157,10 @@ def test_every_teams_report_is_given_to_the_model() -> None:
         roster=[{"name": "Dennis Cabrera"}, {"name": "Liza Fernandez"}],
         equipment_taken=["Hydrant key"],
     )
-    text = _render_facts(_structured(post_incident_reports=[_report(), second]))
+    codes = Codes()
+    text = codes.put_back(
+        _render_facts(_structured(post_incident_reports=[_report(), second]), codes)
+    )
     assert "Post-Incident Reports filed: 2 (one per responding team)" in text
     assert "Report 1 of 2 - Hercules Fire Brigade (Fire Volunteers), filed by Ana Reyes" in text
     assert "Report 2 of 2 - BFP Pasay City Fire Station (BFP), filed by Arnel Robles" in text

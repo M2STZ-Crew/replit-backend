@@ -7,7 +7,6 @@ account pages on a residents' site of their own (reportwhatslit-app).
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -26,13 +25,12 @@ from app.api.deps import (
     get_database,
     get_verified_user,
 )
-from app.api.routes import admin
 from app.core.config import get_settings
 from app.core.exceptions import ExternalServiceError, ForbiddenError
 from app.integrations.supabase_auth import AuthError
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
-from app.services import account_deletion
+from app.services import account_deletion, id_review
 
 PASSWORD = "right-password-1"
 REQUESTED = datetime(2026, 11, 16, 3, 0, tzinfo=UTC)
@@ -267,6 +265,8 @@ class _DueDb(_Db):
         self.asked: tuple[Any, ...] = ()
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+        if "from storage.objects" in query:
+            return [{"name": f"{args[1]}selfie"}]
         assert "make_interval(days => $1::int)" in query
         self.asked = args
         return [{"id": u} for u in self.due]
@@ -296,8 +296,7 @@ def test_the_residents_site_may_call_the_server() -> None:
 
 
 def test_a_frozen_accounts_national_id_leaves_the_review_queue() -> None:
-    source = inspect.getsource(admin.list_pending_verifications)
-    assert "deletion_requested_at') is null" in source
+    assert "deletion_requested_at') is null" in id_review._waiting(False)
 
 
 async def test_without_the_column_yet_deleting_says_so_plainly() -> None:

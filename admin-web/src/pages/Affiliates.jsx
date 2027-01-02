@@ -9,6 +9,7 @@ import {
   ConfirmDialog, EmptyState, Icon, PageHeader, Pager, StatePanel, StatusChip, Tabs, usePager,
 } from '../components/ui/index.js';
 import { t } from '../i18n/i18n.jsx';
+import { LETTER, proofName } from '../lib/proof.js';
 import { whenText } from '../lib/requests.js';
 import Mark from '../components/ui/Mark.jsx';
 
@@ -142,10 +143,14 @@ function RequestDetail({ request: r, result, orgs, onAccept, onDecline, onOpenOr
     ...(roster ? [[t('Members listed'), members.map((m) => (m.role ? `${m.full_name} (${m.role})` : m.full_name)).join(', ')]] : []),
     ...(equipment != null ? [[t('Equipment'), equipment === 1 ? t('{count} unit', { count: equipment }) : t('{count} units', { count: equipment })]] : []),
     ...(equipment ? [[t('Units listed'), units.map((u) => (u.type ? `${u.name} (${u.type})` : u.name)).join(', ')]] : []),
-    // Only the name ever arrives: the form does not upload the file.
+    // Of an old application, or where the upload failed, only its name is here.
     ...(details.sec_certificate_path
-      ? [[t('SEC certificate'), <button type="button" className="rpl-text-button" onClick={() => openCertificate(r.id)}>{t('Open the certificate')}</button>]]
-      : details.sec_certificate_name ? [[t('SEC certificate'), t('{name} (file name only: ask them for the file)', { name: details.sec_certificate_name })]] : []),
+      ? [[proofName(details.proof), (
+        <button type="button" className="rpl-text-button" onClick={() => openCertificate(r.id)}>
+          {details.proof === LETTER ? t('Open the letter') : t('Open the certificate')}
+        </button>
+      )]]
+      : details.sec_certificate_name ? [[proofName(details.proof), t('{name} (file name only: ask them for the file)', { name: details.sec_certificate_name })]] : []),
     [t('Submitted by'), r.contact_name || t('Not given')],
     [t('Email'), r.contact_email || t('Not given')],
     [t('Mobile'), r.contact_phone || t('Not given')],

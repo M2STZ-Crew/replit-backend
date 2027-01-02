@@ -118,10 +118,10 @@ async def test_each_phone_hears_what_it_can_play_in_its_readers_language() -> No
     by_channel = {p["channel"]: p for p in push.sent if p["channel"] != APP_UPDATES_CHANNEL}
     assert by_channel["app_update_en_v1"]["tokens"] == [f"token-{english_new}-1.12.38"]
     assert by_channel["app_update_en_v1"]["recording"] == "update_en"
-    assert by_channel["app_update_en_v1"]["title"] == "New Update!"
+    assert by_channel["app_update_en_v1"]["title"] == "This RepLiT is outdated"
     assert by_channel["app_update_tl_v1"]["tokens"] == [f"token-{tagalog_new}-1.12.38"]
     assert by_channel["app_update_tl_v1"]["recording"] == "update_tl"
-    assert by_channel["app_update_tl_v1"]["title"] == "May Bagong Update!"
+    assert by_channel["app_update_tl_v1"]["title"] == "Luma na ang RepLiT na ito"
 
     tone = [p for p in push.sent if p["channel"] == APP_UPDATES_CHANNEL]
     assert {tuple(p["tokens"]) for p in tone} == {

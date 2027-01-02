@@ -164,6 +164,13 @@ class ProfileUpdateRequest(BaseModel):
     mobile: str | None = Field(default=None, max_length=32)
     date_of_birth: date | None = Field(default=None)
     gender: str | None = Field(default=None, max_length=40)
+    check_again: bool = Field(
+        default=False,
+        description=(
+            "Change a name or birth date that a National ID was checked for, and send "
+            "the ID again."
+        ),
+    )
 
 
 class LoginRequest(BaseModel):

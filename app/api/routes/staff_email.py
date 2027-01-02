@@ -20,10 +20,11 @@ to the personal email through :func:`send_staff_resets`.
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Query
+from fastapi import APIRouter, BackgroundTasks, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.api.deps import AuthClientDep, DatabaseDep, EmailClientDep, SessionUser
@@ -44,7 +45,9 @@ from app.services.staff_links import (
     LinkError,
     changed_email,
     instead_of,
+    mark_in,
     password_link,
+    password_mark,
     read_token,
     reset_email,
     verify_email,
@@ -106,6 +109,16 @@ async def staff_password_link(
     if not _matches(row, sent_to):
         return _expired()
     assert row is not None
+    mark = mark_in(token)
+    if mark is not None and mark != await password_mark(db, user_id):
+        return link_page(
+            "Link used",
+            "This link has been used",
+            "A password was set since we sent it. Sign in with that one. If you don't "
+            "know it, open the RepLiT app and tap Forgot password?. We will email you a "
+            "new link.",
+            status_code=400,
+        )
     await db.execute(
         "update public.users set personal_email_verified_at = "
         "coalesce(personal_email_verified_at, now()) where id = $1",
@@ -181,7 +194,16 @@ async def verify_personal_email(
 # Adding one from Profile
 # --------------------------------------------------------------------------- #
 _VERIFY_COOLDOWN = timedelta(seconds=60)
-_last_verify: dict[UUID, datetime] = {}
+# When each account last had a link sent, and where (v1.12.75: whatever the address.
+# A new one each time skipped the wait, and the day's emails were gone in a minute).
+_last_verify: dict[UUID, tuple[datetime, str]] = {}
+
+
+class EmailChangedJustNowError(AppError):
+    """Another address too soon after the one before (HTTP 429)."""
+
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    error_code = "email_link_cooldown"
 
 
 async def _tell_the_old_one(email_client: BrevoEmailClient, to: str, address: str) -> None:
@@ -219,6 +241,7 @@ async def _send_verify(
 )
 async def set_personal_email(
     payload: PersonalEmailRequest,
+    request: Request,
     user: SessionUser,
     db: DatabaseDep,
     auth: AuthClientDep,
@@ -250,7 +273,18 @@ async def set_personal_email(
             "Update RepLiT, then enter your password to change this email.",
             error_code="password_needed",
         )
-    await own_password.confirm(auth, user, payload.current_password)
+    now = datetime.now(UTC)
+    last, last_to = _last_verify.get(user.id, (None, None))
+    wait = math.ceil((last + _VERIFY_COOLDOWN - now).total_seconds()) if last else 0
+    if wait > 0 and last_to != email:
+        raise EmailChangedJustNowError(
+            f"We just sent a link to {last_to}. Try another email in {wait} seconds.",
+            details={"retry_after_seconds": wait},
+        )
+    limits.check(limits.EMAILS_OF_ONE, str(user.id))
+    await own_password.confirm(
+        auth, user, payload.current_password, limits.customer(request)
+    )
     confirmed = row is not None and row["personal_email_verified_at"] is not None
     was = str(row["personal_email"]) if row is not None and confirmed else None
     if not same and not confirmed:
@@ -260,10 +294,9 @@ async def set_personal_email(
             user.id,
             email,
         )
-    now = datetime.now(UTC)
-    last = _last_verify.get(user.id)
-    if last is None or now - last >= _VERIFY_COOLDOWN or not same:
-        _last_verify[user.id] = now
+    if wait <= 0:
+        _last_verify[user.id] = (now, email)
+        limits.count(limits.EMAILS_OF_ONE, str(user.id))
         background.add_task(_send_verify, email_client, user.id, email, user.email or "", was)
     log.info("personal_email_set", user_id=str(user.id))
     return MessageResponse(message=f"We sent a link to {email}. Open it to confirm.")
@@ -293,7 +326,7 @@ async def send_staff_resets(
     for row in rows:
         to = str(row["personal_email"])
         message = reset_email(
-            address=str(row["email"]), link=password_link(row["id"], to, RESET_FOR)
+            address=str(row["email"]), link=await password_link(db, row["id"], to, RESET_FOR)
         )
         await email_client.send(
             to=to,

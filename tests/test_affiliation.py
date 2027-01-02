@@ -255,7 +255,7 @@ async def test_the_link_goes_to_the_contact_and_confirms_it() -> None:
     assert admin["to"] == CONTACT and "/admin-registration?token=" in admin["text"]
     assert "/auth/staff/password-link?token=" in sent["text"]
     assert MADE in sent["text"] and "central hub" in sent["text"]
-    assert "reportwhatslit-apk.vercel.app" in sent["text"]
+    assert "https://play.google.com/store/apps/details?id=com.m2stz.replit" in sent["text"]
     assert (result.account_email, result.sign_in_address) == (CONTACT, MADE)
     assert result.account_provisioned and result.account_created and result.invite_email_sent
 

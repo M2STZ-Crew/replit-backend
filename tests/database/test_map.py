@@ -198,15 +198,19 @@ async def test_an_approved_request_goes_the_same_way(world: World) -> None:
         "bfp-pasay.admin1", "/map/evacuation-sites",
         name="Covered court", latitude=HERE[0], longitude=HERE[1],
     )
-    asked = await world.post(
-        "bfp-pasay.coordinator1", "/map-layer-requests",
-        layer_type="evacuation_site", operation="delete", target_id=court.json()["id"],
-        reason="Torn down",
-    )
-    assert asked.status_code == 201, asked.text
-    path = f"/map-layer-requests/{asked.json()['id']}/approve"
-    refused = await world.post("bfp-makati.admin1", path)
+
+    async def asked_by(who: str) -> str:
+        asked = await world.post(
+            who, "/map-layer-requests",
+            layer_type="evacuation_site", operation="delete", target_id=court.json()["id"],
+            reason="Torn down",
+        )
+        assert asked.status_code == 201, asked.text
+        return f"/map-layer-requests/{asked.json()['id']}/approve"
+
+    refused = await world.post("bfp-makati.admin1", await asked_by("bfp-makati.coordinator1"))
     assert (refused.status_code, refused.json()["error"]) == (403, "another_city")
+    path = await asked_by("bfp-pasay.coordinator1")
     assert (await world.post("bfp-pasay.admin1", path)).status_code == 200
     assert (await log(world, "map_layer.delete"))["before"]["name"] == "Covered court"
 

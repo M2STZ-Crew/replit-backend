@@ -31,7 +31,13 @@ from app.services.alarm_status import UNDER_CONTROL_CODE
 from app.services.alert_reach import NEIGHBOURS
 from app.services.fire_code_notify import MORE_UNITS, notify_fire_code
 from app.services.fire_code_rules import FIRE_OUT_CODE, assert_responder_may_press
-from app.services.incident import assert_org_going, is_coordinator
+from app.services.incident import (
+    assert_incident_visible,
+    assert_org_going,
+    is_coordinator,
+    visible_agencies,
+    visible_area_sql,
+)
 from app.services.incident_notify import alert_more_stations
 from app.services.practice import same_world_sql
 
@@ -59,6 +65,23 @@ _PRESS_SQL = """
         returning id, fire_code_id, area_id, pressed_by, pressed_at, notes
         """
 
+# The press this one repeats, if it does. Pressed once more because the answer never
+# came (the app waits 25 s for it), it is the same press and rings nobody twice
+# (v1.12.75). FC-2 counts again once Under control was withdrawn or overtaken.
+_SAME_PRESS_SQL = """
+        select e.id, e.fire_code_id, e.area_id, e.pressed_by, e.pressed_at, e.notes
+          from public.fire_code_events e
+         where e.fire_code_id = $1 and e.area_id = $2 and e.pressed_by = $3
+           and e.notes is not distinct from $4
+           and e.pressed_at > now() - interval '60 seconds'
+           and (not $5::boolean or exists (
+             select 1 from public.areas a
+              where a.id = e.area_id
+                and a.under_control_at >= coalesce(a.alarm_level_set_at, '-infinity')))
+         order by e.pressed_at desc
+         limit 1
+        """
+
 
 @router.get("", response_model=list[FireCodeResponse], summary="List fire codes")
 async def list_fire_codes(user: CurrentUser, db: DatabaseDep) -> list[FireCodeResponse]:
@@ -79,13 +102,22 @@ async def list_fire_code_events(
     db: DatabaseDep,
     area_id: Annotated[UUID | None, Query()] = None,
 ) -> list[FireCodeEventResponse]:
-    """List fire-code press events, optionally for one incident."""
+    """List fire-code press events, optionally for one incident: those of the fires
+    the caller may open (v1.12.75), who pressed them being on each."""
     if area_id is not None:
+        await assert_incident_visible(db, area_id, user)
         rows = await db.fetch(
             f"{_EVENT_SELECT} where e.area_id = $1 order by e.pressed_at desc", area_id
         )
     else:
-        rows = await db.fetch(f"{_EVENT_SELECT} order by e.pressed_at desc limit 200")
+        agencies = visible_agencies(user)
+        rows = await db.fetch(
+            f"{_EVENT_SELECT} join public.areas a on a.id = e.area_id "
+            f"where {same_world_sql(user.is_practice)} "
+            f"and ($1::public.agency_type[] is null or {visible_area_sql(1)}) "
+            "order by e.pressed_at desc limit 200",
+            agencies,
+        )
     return [FireCodeEventResponse.model_validate(dict(r)) for r in rows]
 
 
@@ -167,18 +199,26 @@ async def press_fire_code(
         declares = True
 
     event = (code_id, payload.area_id, user.id, payload.notes)
-    if declares and payload.area_id is not None:
-        async with db.acquire() as conn, conn.transaction():
-            row = await conn.fetchrow(_PRESS_SQL, *event)
+    again = None
+    async with db.acquire() as conn, conn.transaction():
+        if payload.area_id is not None:
+            await conn.execute(
+                "select pg_advisory_xact_lock(hashtextextended($1, 0))",
+                f"fire-code:{payload.area_id}:{code_id}:{user.id}",
+            )
+            again = await conn.fetchrow(_SAME_PRESS_SQL, *event, declares)
+        row = again or await conn.fetchrow(_PRESS_SQL, *event)
+        if declares and payload.area_id is not None and again is None:
             await under_control.declare(conn, request, user, payload.area_id)
-    else:
-        row = await db.fetchrow(_PRESS_SQL, *event)
     assert row is not None
     data = dict(row)
     data["code_number"] = code["code_number"]
     data["name"] = code["name"]
     data["pressed_by_name"] = user.full_name
     data["pressed_by_org"] = user.org_name
+    if again is not None:
+        log.info("fire_code_pressed_again", area_id=str(payload.area_id), by=str(user.id))
+        return FireCodeEventResponse.model_validate(data)
 
     if payload.area_id is not None:
         await manager.broadcast(

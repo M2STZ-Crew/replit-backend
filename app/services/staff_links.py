@@ -16,6 +16,10 @@ Each link carries a signed token: whose account, the address it was sent to,
 what it does, and until when. A link sent to an address the account no longer
 has does nothing. The key is derived from the service-role key, which only
 this server holds.
+
+A password link also carries a mark of the password the account had when it was sent,
+so it is used up as soon as another was set, with it or otherwise (v1.12.75). Until
+then an old or forwarded email set the password again, after its owner had.
 """
 
 from __future__ import annotations
@@ -26,11 +30,14 @@ import hmac
 import json
 import time
 from datetime import timedelta
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from app.core.config import get_settings
+from app.core.logging import get_logger
 from app.services.email_layout import TAGLINE, EmailAction, RenderedEmail, render_email
+
+log = get_logger(__name__)
 
 Purpose = Literal["password", "verify"]
 
@@ -41,7 +48,7 @@ VERIFY_FOR = timedelta(days=3)
 PASSWORD_PATH = "/auth/staff/password-link"
 VERIFY_PATH = "/auth/personal-email/verify"
 # Where the app is, for someone told to sign in to it who has none yet.
-GET_APP_URL = "https://reportwhatslit-apk.vercel.app"
+GET_APP_URL = "https://play.google.com/store/apps/details?id=com.m2stz.replit"
 
 
 class LinkError(ValueError):
@@ -68,10 +75,12 @@ def make_token(
     lasts: timedelta,
     *,
     instead_of: str | None = None,
+    mark: str | None = None,
     now: float | None = None,
 ) -> str:
     """A token for ``purpose`` on ``user_id``'s account, sent to ``email``, which is to
-    take the place of the address ``instead_of``."""
+    take the place of the address ``instead_of``. Good while the password's ``mark``
+    (:func:`password_mark`) is this one."""
     at = time.time() if now is None else now
     says = {
         "u": str(user_id),
@@ -81,6 +90,8 @@ def make_token(
     }
     if instead_of:
         says["o"] = instead_of.strip().lower()
+    if mark:
+        says["m"] = mark
     payload = _b64(json.dumps(says, separators=(",", ":")).encode())
     sig = _b64(hmac.new(_key(), payload.encode(), hashlib.sha256).digest())
     return f"{payload}.{sig}"
@@ -114,13 +125,38 @@ def instead_of(token: str) -> str | None:
     return str(was) if was else None
 
 
+def mark_in(token: str) -> str | None:
+    """The mark of the password at the time, for a token that :func:`read_token` has
+    taken. Links sent before v1.12.75 have none."""
+    mark = json.loads(_unb64(token.split(".", 1)[0])).get("m")
+    return str(mark) if mark else None
+
+
+async def password_mark(db: Any, user_id: UUID) -> str | None:
+    """Another with every password that is set, and no help in guessing it. None if it
+    can't be read: a link without a mark works until it runs out."""
+    try:
+        kept = await db.fetchval(
+            "select encrypted_password from auth.users where id = $1", user_id
+        )
+    except Exception:
+        log.error("password_mark_not_read", user_id=str(user_id), exc_info=True)
+        return None
+    if not kept:
+        return None
+    return _b64(hmac.new(_key(), f"{user_id}:{kept}".encode(), hashlib.sha256).digest()[:12])
+
+
 def _base() -> str:
     return get_settings().public_base_url.rstrip("/")
 
 
-def password_link(user_id: UUID, email: str, lasts: timedelta) -> str:
+async def password_link(db: Any, user_id: UUID, email: str, lasts: timedelta) -> str:
     """The link that confirms ``email`` and opens the set-password page."""
-    return f"{_base()}{PASSWORD_PATH}?token={make_token(user_id, email, 'password', lasts)}"
+    token = make_token(
+        user_id, email, "password", lasts, mark=await password_mark(db, user_id)
+    )
+    return f"{_base()}{PASSWORD_PATH}?token={token}"
 
 
 def verify_link(user_id: UUID, email: str, instead_of: str | None = None) -> str:
@@ -142,14 +178,15 @@ def welcome_email(
     made_by: str,
     where: str = "the RepLiT mobile app",
 ) -> RenderedEmail:
-    """A new coordinator's or responder's: their sign-in, and the first password."""
+    """A new staff member's: their sign-in, and the first password."""
+    role = f"{'an' if role[0] in 'AEIOU' else 'a'} {role}"
     return render_email(
         preheader=f"Your RepLiT sign-in is {address}. Confirm this email and set your "
         "password.",
-        heading=f"You're a {role} for {organization}",
+        heading=f"You're {role} for {organization}",
         greeting=f"Hello {name},",
         paragraphs=[
-            f"{made_by} has made you a {role} on RepLiT, {TAGLINE}.",
+            f"{made_by} has made you {role} on RepLiT, {TAGLINE}.",
             f"You sign in to {where} with {address}.",
             "Confirm that this email is yours and choose your password with the button "
             "below. If you ever forget your password, we will send the reset link here.",
@@ -182,8 +219,8 @@ def reset_email(*, address: str, link: str, sent_by: str | None = None) -> Rende
             ],
             action=EmailAction("Choose a password", link),
             facts=[
-                "This link works for one hour. If it has expired, open the RepLiT app, "
-                f"tap Forgot password?, and enter {address}.",
+                "This link works for one hour. If it has expired, use Forgot password? "
+                f"where you sign in, and enter {address}.",
             ],
             notice="If you were not expecting this, you can ignore it: your password "
             "stays as it is. Do not forward this email, because the link lets whoever "

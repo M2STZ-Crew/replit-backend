@@ -116,10 +116,11 @@ export default function ConsoleShell({ active, onNavigate, children }) {
   useEffect(() => {
     let cancelled = false;
     const none = Promise.resolve([]);
+    const nobody = { total: 0 };
     (async () => {
       const [affs, ids, alarms, fields, toCheck, appeals, mapRequests] = await Promise.all([
         reviewsAffiliates ? api.affiliates('pending').catch(() => []) : none,
-        reviewsIds ? api.pendingVerifications().catch(() => []) : none,
+        reviewsIds ? api.verifications().catch(() => nobody) : nobody,
         answersAlarms ? api.alarmRequests('pending').catch(() => []) : none,
         api.fieldRequests(['sent']).catch(() => []),
         // Prank reports (v1.12.41): 3rd and 4th steps to check, and appeals.
@@ -131,7 +132,7 @@ export default function ConsoleShell({ active, onNavigate, children }) {
       if (!cancelled) {
         setQueues({
           affiliates: affs.length,
-          ids: ids.length,
+          ids: ids.total,
           requests: countWaiting(consoleInfo, { alarms, fields: Array.isArray(fields) ? fields : [] }),
           strikes: toCheck.length + appeals.length,
           water: (Array.isArray(mapRequests) ? mapRequests : []).filter(

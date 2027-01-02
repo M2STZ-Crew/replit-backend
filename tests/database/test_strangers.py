@@ -55,6 +55,26 @@ async def test_an_application_has_one_certificate(world: World) -> None:
     ]
 
 
+async def test_a_government_office_attaches_a_letter(world: World) -> None:
+    """It has no SEC certificate (v1.12.75)."""
+    office = {
+        **FORM, "agency_type": "bfp", "proof": "signed_letter",
+        "sec_certificate_name": "letter.pdf", "contact_email": "chief@example.com",
+    }
+    answer = await world.client.post("/affiliates/register", json=office)
+    assert answer.status_code == 201, answer.text
+    application = answer.json()
+    assert application["details"]["proof"] == "signed_letter"
+    assert "Signed letter: letter.pdf" in application["message"]
+    assert (await _certificate(world, application)).status_code == 200
+    link = await world.get("hub.admin1", f"/affiliates/{application['id']}/certificate")
+    assert link.status_code == 200 and application["id"] in link.json()["url"]
+    # A page from before says nothing of it: an SEC certificate, as ever.
+    assert (await _apply(world, 2))["details"]["proof"] == "sec_certificate"
+    answer = await world.client.post("/affiliates/register", json={**office, "proof": "a promise"})
+    assert answer.status_code == 422
+
+
 async def test_strangers_cannot_fill_the_storage(world: World) -> None:
     answers = [await _certificate(world, await _apply(world, n), 5 * MB) for n in range(41)]
     assert [a.status_code for a in answers] == [200] * 40 + [429]
@@ -205,7 +225,9 @@ async def test_one_internet_address_gets_so_many(
 async def _with_own_email(world: World) -> str:
     who = "bfp-pasay.coordinator1"
     await world.db.execute(
-        "update auth.users set email = $2 where id = $1", uid(who), f"{who}@replit.com"
+        "update auth.users set email = $2, encrypted_password = 'right-password' "
+        "where id = $1",
+        uid(who), f"{who}@replit.com",
     )
     await world.db.execute(
         "update public.users set email = $2, personal_email = 'mine@example.com', "
@@ -271,3 +293,46 @@ async def test_five_resets_a_day_from_one_place(world: World) -> None:
         assert await _resets_go_to(world, who) == ["mine@example.com"]
     with pytest.raises(AssertionError, match="limit_reached"):
         await _resets_go_to(world, who)
+
+
+async def test_a_password_link_is_used_up_once_a_password_was_set(world: World) -> None:
+    """An old or forwarded email set the password again, after its owner had (v1.12.75)."""
+    who = await _with_own_email(world)
+    links = []
+    for _ in range(2):
+        assert await _resets_go_to(world, who) == ["mine@example.com"]
+        links.append(world.messages.link("mine@example.com"))
+    for link in (links[0], links[0], links[1]):  # a mail scanner may have been first
+        page = await world.client.get(link)
+        assert page.status_code == 303, page.text
+    answer = await world.client.post("/auth/reset-password", json={
+        "access_token": page.headers["location"].split("#access_token=")[1],
+        "password": "a-password-of-mine",
+    })
+    assert answer.status_code == 200, answer.text
+
+    for link in links:
+        page = await world.client.get(link)
+        assert page.status_code == 400 and "This link has been used" in page.text
+    assert await _resets_go_to(world, who) == ["mine@example.com"]
+    assert (await world.client.get(world.messages.link("mine@example.com"))).status_code == 303
+
+
+async def test_signed_out_everywhere_is_signed_out_now(world: World) -> None:
+    """A stolen phone went on until its hour was over (v1.12.75)."""
+    somebody_else = await world.sign_in("bfp-pasay.coordinator1")
+    stolen = await world.sign_in("fv-pasay.coordinator1")
+    assert (await world.client.get("/auth/me", headers=stolen)).status_code == 200
+    line = await world.line("fv-pasay.coordinator1", stolen)
+    mine = await world.sign_in("fv-pasay.coordinator1")
+    answer = await world.client.post("/auth/logout", headers=mine, json={"scope": "global"})
+    assert answer.is_success, answer.text
+    one_device.forget(uid("fv-pasay.coordinator1"))
+
+    assert (await world.client.get("/auth/me", headers=somebody_else)).status_code == 200
+    for phone in (stolen, mine):
+        refused = await world.client.get("/incidents", headers=phone)
+        assert (refused.status_code, refused.json()["error"]) == (401, "signed_out")
+    assert line.closed
+    again = await world.sign_in("fv-pasay.coordinator1")
+    assert (await world.client.get("/auth/me", headers=again)).status_code == 200

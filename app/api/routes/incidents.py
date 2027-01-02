@@ -29,7 +29,7 @@ The matching *_at timestamp is stamped by a database trigger on each status chan
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import asyncpg
@@ -51,6 +51,7 @@ from app.schemas.auth import AuthenticatedUser
 from app.schemas.common import MessageResponse
 from app.schemas.incident import (
     AvailableResponder,
+    ClosedIncidents,
     DeclineCategory,
     DispatchItem,
     FireTypeRequest,
@@ -233,6 +234,21 @@ async def _assert_reports_seen(
             "A new report came in. Look at it before you reject.",
             error_code="new_report",
             details={"reports": reports},
+        )
+
+
+def _assert_status_seen(current: str, seen: str | None) -> None:
+    """409 if the fire got further than the screen of whoever rejects it said (v1.12.75).
+
+    Without the live line a page could still say "Reported" while a crew was on its
+    way, and Reject called that crew off.
+    """
+    steps = ("reported", "verified", "en_route")
+    if seen in steps and current in steps and steps.index(current) > steps.index(seen):
+        raise ConflictError(
+            "The incident's status changed. Look at it before you reject.",
+            error_code="moved_on",
+            details={"status": current},
         )
 
 
@@ -458,7 +474,8 @@ async def build_incident_detail(
         """
         select r.id, r.device_lat, r.device_lng, r.has_exif, r.gps_discrepancy_flag,
                r.user_verified_percent, r.selected_agencies::text[] as selected_agencies,
-               r.created_at, r.device_gps_accuracy_m, r.place_by_hand, r.written_at
+               r.created_at, r.device_gps_accuracy_m, r.place_by_hand, r.place_mocked,
+               r.written_at
         from public.area_reports ar
         join public.reports r on r.id = ar.report_id
         where ar.area_id = $1
@@ -572,22 +589,7 @@ async def list_incidents(
     """List incidents filtered to the caller's agency visibility (BFP<->Fire-Vol
     two-way), wherever in Metro Manila: ``alerted`` says which are for their
     station (v1.12.69)."""
-    agencies = visible_agencies(user)
-    if agencies is not None and not agencies:
-        return []
-
-    # Practice accounts see practice fires, everyone else real ones (v1.12.54).
-    conditions: list[str] = [same_world_sql(user.is_practice, "a")]
-    params: list[Any] = []
-
-    if agencies is not None:
-        params.append(agencies)
-        conditions.append(
-            "exists (select 1 from public.area_reports ar "
-            "join public.reports r on r.id = ar.report_id "
-            "where ar.area_id = a.id and "
-            f"r.selected_agencies && ${len(params)}::public.agency_type[])"
-        )
+    conditions, params = _listed_to(user)
     if active_only:
         conditions.append(active_area_sql("a"))
     if status_filter is not None:
@@ -599,17 +601,41 @@ async def list_incidents(
     params.append(offset)
     offset_pos = len(params)
 
-    where_sql = f"where {' and '.join(conditions)}" if conditions else ""
     rows = await db.fetch(
         f"""
         select {_SUMMARY_COLS}
         from public.areas a
-        {where_sql}
+        where {' and '.join(conditions)}
         order by a.reported_at desc
         limit ${limit_pos} offset ${offset_pos}
         """,
         *params,
     )
+    return await _as_seen_by(db, user, rows)
+
+
+def _listed_to(user: AuthenticatedUser) -> tuple[list[str], list[Any]]:
+    """SQL conditions for the incidents ``a`` that a list shows this account, and their
+    arguments."""
+    # Practice accounts see practice fires, everyone else real ones (v1.12.54).
+    conditions = [same_world_sql(user.is_practice, "a")]
+    agencies = visible_agencies(user)
+    if agencies is None:
+        return conditions, []
+    if not agencies:
+        return ["false"], []
+    conditions.append(
+        "exists (select 1 from public.area_reports ar "
+        "join public.reports r on r.id = ar.report_id "
+        "where ar.area_id = a.id and r.selected_agencies && $1::public.agency_type[])"
+    )
+    return conditions, [agencies]
+
+
+async def _as_seen_by(
+    db: Database, user: AuthenticatedUser, rows: list[asyncpg.Record]
+) -> list[IncidentSummary]:
+    """The rows of a list, and which of them are for this account's station."""
     seen = await seen_by(db, user, [r["id"] for r in rows])
     items: list[IncidentSummary] = []
     for r in rows:
@@ -618,6 +644,68 @@ async def list_incidents(
             data.update(vars(seen[r["id"]]))
         items.append(IncidentSummary.model_validate(data))
     return items
+
+
+# What a list says of an incident's place: its name, its full place with the city, and
+# its degrees.
+_PLACE_SQL = (
+    "concat_ws(' ', a.designation, to_jsonb(a) ->> 'place_line', "
+    "format('%s° N, %s° E', round(a.centroid_lat::numeric, 4), "
+    "round(a.centroid_lng::numeric, 4)))"
+)
+
+
+@router.get(
+    "/closed", response_model=ClosedIncidents, summary="Search the closed incidents"
+)
+async def closed_incidents(
+    user: StaffUser,
+    db: DatabaseDep,
+    q: Annotated[str, Query(max_length=200)] = "",
+    band: Annotated[Literal["high", "medium", "low"] | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+    offset: Annotated[int, Query(ge=0, le=10_000_000)] = 0,
+) -> ClosedIncidents:
+    """The closed incidents visible to the caller whose place says ``q``, a page at a
+    time. The console listed the newest 200 and searched among those (v1.12.75)."""
+    conditions, params = _listed_to(user)
+    conditions.append("a.status = 'closed'")
+    said = " ".join(q.split())
+    if said:
+        # As the console says it in Tagalog.
+        if said.lower().startswith("malapit sa "):
+            said = f"Near {said[11:]}"
+        params.append(said)
+        conditions.append(f"strpos(lower({_PLACE_SQL}), lower(${len(params)})) > 0")
+    found = " and ".join(conditions)
+    bands = {
+        r["band"]: int(r["found"])
+        for r in await db.fetch(
+            "select a.confidence_band::text as band, count(*) as found "
+            f"from public.areas a where {found} group by 1",
+            *params,
+        )
+    }
+    total = sum(bands.values()) if band is None else bands.get(band, 0)
+    if band is not None:
+        params.append(band)
+        found += f" and a.confidence_band::text = ${len(params)}"
+    rows = await db.fetch(
+        f"""
+        with page as (
+            select a.id from public.areas a where {found}
+             order by a.reported_at desc, a.id
+             limit ${len(params) + 1} offset ${len(params) + 2}
+        )
+        select {_SUMMARY_COLS}
+          from page join public.areas a on a.id = page.id
+         order by a.reported_at desc, a.id
+        """,
+        *params,
+        limit,
+        offset,
+    )
+    return ClosedIncidents(total=total, bands=bands, items=await _as_seen_by(db, user, rows))
 
 
 @router.get("/stats", response_model=IncidentStats, summary="Responder dashboard counters")
@@ -822,7 +910,7 @@ async def list_incident_reports(
                r.device_lat, r.device_lng, r.has_exif, r.gps_discrepancy_flag,
                r.user_verified_percent, r.selected_agencies::text[] as selected_agencies,
                r.notes, r.created_at, r.device_gps_accuracy_m, r.place_by_hand,
-               r.written_at, u.phone, u.phone_verified
+               r.place_mocked, r.written_at, u.phone, u.phone_verified
         from public.area_reports ar
         join public.reports r on r.id = ar.report_id
         left join public.users u on u.id = r.reporter_id
@@ -968,6 +1056,7 @@ async def reject_incident(
         assert_transition(current, "rejected")
         await _assert_no_others_crew(conn, incident_id, user, "reject it")
         await _assert_reports_seen(conn, incident_id, payload.reports_seen)
+        _assert_status_seen(current, payload.status_seen)
         await conn.execute(
             """
             update public.areas

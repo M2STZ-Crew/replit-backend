@@ -8,6 +8,7 @@ is normal and yields a NO-EXIF state rather than a rejection.
 from __future__ import annotations
 
 import io
+import struct
 from typing import Any
 
 import exifread
@@ -26,7 +27,10 @@ def validate_image(content: bytes) -> tuple[int, int]:
             img.verify()
         with Image.open(io.BytesIO(content)) as img2:
             return img2.size
-    except (UnidentifiedImageError, OSError) as exc:
+    except Image.DecompressionBombError as exc:
+        # A few KB can say they are a picture of 500 megapixels, which no phone takes.
+        raise BadRequestError("That photo is too large. Send a smaller one.") from exc
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, struct.error) as exc:
         raise BadRequestError("Uploaded file is not a valid image.") from exc
 
 

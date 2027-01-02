@@ -339,6 +339,22 @@ NATIONAL_ID_RETRY: dict[Language, tuple[str, str]] = {
         "Hindi ito tinanggap. Magpadala ng bagong litrato mula sa app.",
     ),
 }
+# They changed the name or birth date it was checked for (PATCH /auth/me/profile).
+NATIONAL_ID_OTHER_NAME: dict[Language, str] = {
+    "en": "You changed the name or birth date it was checked for. Send your ID again.",
+    "tl": "Pinalitan mo ang pangalan o petsa ng kapanganakang sinuri dito. Ipadala ulit ang ID mo.",
+}
+# Nobody looked at it within 30 days (app/services/id_review.py).
+NATIONAL_ID_UNSEEN: dict[Language, tuple[str, str]] = {
+    "en": (
+        "Send your National ID again",
+        "Nobody could check it within 30 days, so your photos were deleted.",
+    ),
+    "tl": (
+        "Ipadala ulit ang National ID mo",
+        "Hindi ito nasuri sa loob ng 30 araw, kaya binura ang mga litrato mo.",
+    ),
+}
 
 # Profile's "Send a test alert" (app/api/routes/devices.py).
 TEST_ALERT: dict[Language, tuple[str, str]] = {

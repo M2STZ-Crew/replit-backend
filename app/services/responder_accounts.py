@@ -16,6 +16,10 @@ accounts keep what they have.
 A testing account's starts with "testing.": testing.jdelacruz.firres@replit.com
 (v1.12.66).
 
+An Admin's is its organization's: bfp-pasay.admin1@replit.com, which the organization
+chose when it was accepted (app/api/routes/affiliate_admin.py). Later ones take the
+next number (v1.12.75).
+
 @replit.com has no mailboxes, so what a password needs goes to the person's own
 email instead (users.personal_email, app/services/staff_links.py).
 
@@ -46,7 +50,7 @@ AGENCY_CODES: dict[str, str] = {
     "barangay": "bar",
 }
 
-StaffRole = Literal["coordinator", "responder"]
+StaffRole = Literal["coordinator", "responder", "admin"]
 
 # The role part, after the agency.
 ROLE_CODES: dict[str, str] = {"coordinator": "cor", "responder": "res"}
@@ -123,6 +127,42 @@ def staff_like_pattern(
     """A SQL LIKE pattern for every address this person's could collide with."""
     base = f"{lead}{local_base(first_name, last_name)}"
     return f"{base}%.{staff_suffix(agency, role)}@{domain}"
+
+
+_ADMIN = re.compile(rf"^(.+)\.admin(\d*)@{re.escape(DOMAIN)}$")
+# As long as the part an organization chooses for itself may be (affiliate_admin.py).
+_LONGEST_PART = 30
+
+
+def organization_part(name: str, city: str | None) -> str:
+    """What the addresses of an organization's Admins start with where it has chosen
+    nothing itself: its name and its city, as in ``bfp-pasay``."""
+    def words(text: str) -> list[str]:
+        ascii_only = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+        return re.findall(r"[a-z0-9]+", ascii_only.lower())
+
+    its, place = words(name), words(city or "")
+    if place and all(word in its for word in place):
+        place = []
+    while len(its) > 1 and len("-".join(its + place)) > _LONGEST_PART:
+        its.pop()
+    return "-".join(its + place)[:_LONGEST_PART].strip("-") or "organization"
+
+
+def admin_email(theirs: Iterable[str], others: Iterable[str], *, otherwise: str) -> str:
+    """The next Admin's address of an organization: the number after the highest one of
+    its Admins so far, on or off, so that none is handed to somebody else. ``otherwise``
+    is its first part where it has none yet, unless one of ``others`` has that."""
+    found = [m for email in theirs if (m := _ADMIN.match(email.strip().lower()))]
+    if found:
+        newest = max(found, key=lambda m: int(m[2] or 1))
+        return f"{newest[1]}.admin{int(newest[2] or 1) + 1}@{DOMAIN}"
+    used = {m[1] for email in others if (m := _ADMIN.match(email.strip().lower()))}
+    part, number = otherwise, 1
+    while part in used:
+        number += 1
+        part = f"{otherwise}-{number}"
+    return f"{part}.admin1@{DOMAIN}"
 
 
 def is_staff_address(email: str | None) -> bool:

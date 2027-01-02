@@ -10,7 +10,7 @@ export { default as Mark } from './Mark.jsx';
 export { default as BackButton } from './BackButton.jsx';
 export { default as AgencyPlate } from './AgencyPlate.jsx';
 export { default as AvailabilityChip } from './AvailabilityChip.jsx';
-export { default as Pager, usePager } from './Pager.jsx';
+export { default as Pager, usePager, useServerPager } from './Pager.jsx';
 export { default as SearchBox } from './SearchBox.jsx';
 export { default as Select } from './Select.jsx';
 export { default as Switch } from './Switch.jsx';

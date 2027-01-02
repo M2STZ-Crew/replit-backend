@@ -65,6 +65,9 @@ class AffiliatePublicRegister(BaseModel):
     city: City | None = None
     roster: list[RosterMember] = Field(default_factory=list, max_length=MAX_ROSTER)
     equipment: list[EquipmentUnit] = Field(default_factory=list, max_length=MAX_EQUIPMENT)
+    # A government office has no SEC certificate and attaches a letter signed by its
+    # head (v1.12.75). Either way it is the ``sec_certificate`` of ``details``.
+    proof: Literal["sec_certificate", "signed_letter"] = "sec_certificate"
     sec_certificate_name: OptionalLine = Field(default=None, max_length=300)
 
 
@@ -101,7 +104,7 @@ class AffiliateRequestResponse(BaseModel):
     details: dict[str, Any] | None = None
     created_at: datetime
     updated_at: datetime
-    # Only on the public form's answer: uploads its SEC certificate (v1.12.53).
+    # Only on the public form's answer: uploads its proof (v1.12.53).
     certificate_upload_token: str | None = None
 
 
@@ -119,7 +122,7 @@ class AffiliateAcceptResult(BaseModel):
 
 
 class CertificateLink(BaseModel):
-    """A short-lived link to an application's SEC certificate."""
+    """A short-lived link to an application's SEC certificate or signed letter."""
 
     url: str
 

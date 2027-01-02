@@ -1,11 +1,12 @@
-"""Backend v1.12.28 (12 Nov 2026): the APK download site and the console's domain.
+"""Backend v1.12.28 (12 Nov 2026): the download page and the console's domain.
 
 - The console's own addresses — its Vercel project and the
   reportwhatslit-admin domain it moves to — are always allowed by CORS, so
   the move needs no edit on Render.
-- apk-web/ is the download page (reportwhatslit-apk.vercel.app): it reads the
-  newest release from the app repository, so a new version needs no edit.
-- The console's /installation goes to it.
+- apk-web/ was the download page (reportwhatslit-apk.vercel.app). Since v1.12.75
+  (2 Jan 2027, "remove that download page also, because we are in google play now!")
+  every link to it opens RepLiT on Google Play, and so does the console's
+  /installation.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from pathlib import Path
 from app.core.config import CONSOLE_ORIGINS, Settings
 
 ROOT = Path(__file__).resolve().parents[1]
+GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=com.m2stz.replit"
 
 
 def test_the_console_is_allowed_from_its_old_and_new_addresses() -> None:
@@ -33,22 +35,34 @@ def test_the_console_is_allowed_from_its_old_and_new_addresses() -> None:
     assert both.cors_origins_list == [*CONSOLE_ORIGINS, "https://reportwhatslit-app.vercel.app"]
 
 
-def test_the_download_page_reads_the_newest_release() -> None:
+def test_every_link_to_the_old_download_page_opens_google_play() -> None:
+    config = json.loads((ROOT / "apk-web" / "vercel.json").read_text(encoding="utf-8"))
+    assert config["redirects"] == [
+        {"source": "/(.*)", "destination": GOOGLE_PLAY, "permanent": False}
+    ]
+    # Should that ever fail, the page says where to go, and offers no file.
     page = (ROOT / "apk-web" / "index.html").read_text(encoding="utf-8")
-    assert "https://api.github.com/repos/${REPO}/releases/latest" in page
-    assert "const REPO = 'M2STZ-Crew/replit-android';" in page
-    assert "New for testers" in page
-    # Self-contained: the font and the mark are its own.
-    for asset in ("fonts/inter-v20-latin-wght.woff2", "assets/logo-mark.png"):
-        assert (ROOT / "apk-web" / asset).is_file(), asset
-    # Dark and light, as the design system draws them.
-    assert "@media (prefers-color-scheme: light)" in page
+    assert GOOGLE_PLAY in page
+    assert "releases" not in page and ".apk" not in page.replace("-apk.vercel.app", "")
 
 
-def test_the_console_sends_installation_to_the_download_page() -> None:
+def test_the_console_sends_installation_to_google_play() -> None:
     config = json.loads((ROOT / "admin-web" / "vercel.json").read_text(encoding="utf-8"))
     assert {
         "source": "/installation",
-        "destination": "https://reportwhatslit-apk.vercel.app/",
+        "destination": GOOGLE_PLAY,
         "permanent": False,
     } in config["redirects"]
+
+
+def test_nothing_leads_to_the_old_download_page() -> None:
+    said = [
+        *(ROOT / "app").rglob("*.py"),
+        *(ROOT / "admin-web" / "src").rglob("*.js*"),
+        ROOT / "admin-web" / "vercel.json",
+        *(ROOT / "residents-web").glob("*.html"),
+    ]
+    assert len(said) > 100
+    assert [f.name for f in said if "reportwhatslit-apk" in f.read_text("utf-8")] == []
+    citizens = (ROOT / "residents-web" / "index.html").read_text(encoding="utf-8")
+    assert f'<a href="{GOOGLE_PLAY}">' in citizens

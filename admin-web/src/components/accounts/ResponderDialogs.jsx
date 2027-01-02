@@ -7,8 +7,9 @@ import { t } from '../../i18n/i18n.jsx';
 /* An Admin's forms for a staff account, a Responder's (v1.12.49; 22 Nov
  * 2026: "admin can manage responders too"; answered "Full account control"
  * and "Own org; hub manages all") or a Coordinator's (v1.12.51; 23 Nov 2026:
- * "make the account management in coordinator and responder the same"). The
- * server checks every rule again (app/services/staff_admin.py). */
+ * "make the account management in coordinator and responder the same"), and the
+ * central hub's for another Admin's (v1.12.75). The server checks every rule
+ * again (app/services/staff_admin.py). */
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STAFF_DOMAIN = /@replit\.com$/i;
@@ -16,21 +17,24 @@ const STAFF_DOMAIN = /@replit\.com$/i;
 const nameOf = (person) => person?.full_name || person?.email || '';
 const orgOf = (person) => person?.org || t('No organization');
 const isCoordinator = (person) => person?.role === 'sub_admin';
+const isAdmin = (person) => person?.role === 'admin';
 
 /* "Coordinator · Pasay Fire Volunteers", over each form about one account. */
 export function accountEyebrow(person) {
   if (!person) return '';
-  return isCoordinator(person)
-    ? t('Coordinator · {org}', { org: orgOf(person) })
-    : t('Responder · {org}', { org: orgOf(person) });
+  const org = orgOf(person);
+  if (isAdmin(person)) return t('Admin · {org}', { org });
+  return isCoordinator(person) ? t('Coordinator · {org}', { org }) : t('Responder · {org}', { org });
 }
 
 /* Manage an account: name, title and mobile, and the ways to their sign-in
  * (a password link, off and on). With `organizations` (the central hub and the
  * system Admin), the organization too: one of the same agency, and not while
- * they are on a fire. Only what changed is sent. */
+ * they are on a fire. Only what changed is sent. An Admin has no title and
+ * stays with its organization, and nobody turns off `own`, the account they are
+ * signed in with. */
 export function ManageAccountDialog({
-  person, organizations = null, onSave, onLink, onTurnOff, onTurnOn, onClose,
+  person, organizations = null, own = false, onSave, onLink, onTurnOff, onTurnOn, onClose,
 }) {
   const [name, setName] = useState('');
   const [title, setTitle] = useState('');
@@ -50,7 +54,7 @@ export function ManageAccountDialog({
     setError(null);
   }, [person]);
 
-  const movable = Array.isArray(organizations);
+  const movable = Array.isArray(organizations) && !isAdmin(person);
   const choices = movable
     ? organizations.filter((o) => o.id === person?.orgId || (o.agency_type === person?.agency_type && o.is_active))
     : [];
@@ -102,10 +106,12 @@ export function ManageAccountDialog({
         <input value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!nameError} disabled={busy} autoComplete="off" maxLength={200} />
         {nameError && <span className="rpl-field-error">{nameError}</span>}
       </label>
-      <label className="rpl-field">
-        <span className="rpl-field-label">{t('Title (optional)')}</span>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy || !orgId} placeholder={isCoordinator(person) ? t('e.g. Lieutenant') : t('e.g. Nozzleman')} maxLength={80} />
-      </label>
+      {!isAdmin(person) && (
+        <label className="rpl-field">
+          <span className="rpl-field-label">{t('Title (optional)')}</span>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy || !orgId} placeholder={isCoordinator(person) ? t('e.g. Lieutenant') : t('e.g. Nozzleman')} maxLength={80} />
+        </label>
+      )}
       <label className="rpl-field">
         <span className="rpl-field-label">{t('Mobile (optional)')}</span>
         <input type="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} disabled={busy} autoComplete="off" placeholder="0917 123 4567" maxLength={32} />
@@ -134,10 +140,13 @@ export function ManageAccountDialog({
           ) : (
             <>
               <button type="button" className="web-button web-button--secondary" onClick={() => onLink(person)}>{t('Send a password link')}</button>
-              <button type="button" className="web-button web-button--secondary is-danger" onClick={() => onTurnOff(person)}>{t('Turn off')}</button>
+              {!own && (
+                <button type="button" className="web-button web-button--secondary is-danger" onClick={() => onTurnOff(person)}>{t('Turn off')}</button>
+              )}
             </>
           )}
         </div>
+        {own && <span className="rpl-field-help">{t('You’re signed in with this account, so only another Admin of the central hub can turn it off.')}</span>}
         {changed && <span className="rpl-field-help">{t('Save your changes first.')}</span>}
       </fieldset>
     </FormDialog>
@@ -204,7 +213,9 @@ export function PasswordLinkDialog({ person, onSend, onClose }) {
           <span className="rpl-field-help">
             {mailbox
               ? t('The email they sign in with.')
-              : t('They confirmed this email. Only they can change it, in Profile.')}
+              : isAdmin(person)
+                ? t('They confirmed this email. If they can’t open it any more, create a new account for them.')
+                : t('They confirmed this email. Only they can change it, in Profile.')}
           </span>
         </div>
       ) : (

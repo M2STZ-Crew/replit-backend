@@ -239,6 +239,9 @@ async def test_a_page_of_the_merged_fire_still_leads_to_help(world: World) -> No
     assert answer.status_code == 200, answer.text
     assert await world.db.fetchval("select area_id from public.help_requests") == UUID(first)
     assert world.phones.stations("help_requested") == {"bfp-pasay", "fv-pasay"}
+    # And a crew's directions lead on to the other one (v1.12.75).
+    joined = (await world.get("fv-pasay.responder1", f"/areas/{second}")).json()
+    assert (joined["status"], joined["merged_into_area_id"]) == ("merged", first)
 
 
 async def test_who_reported_the_one_that_joins_hears_how_far_the_other_is(world: World) -> None:

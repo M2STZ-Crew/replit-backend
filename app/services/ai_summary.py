@@ -25,13 +25,14 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
 from app.core.exceptions import NotFoundError
 from app.db.session import Database
+from app.services.ai_names import Codes
 from app.services.fire_type import fire_type_text
 from app.services.incident import responded_sql, took_part_sql, visible_area_sql
 from app.services.incident_records import (
@@ -109,28 +110,34 @@ class IncidentFacts:
 
     structured: dict[str, Any]
     facts_text: str
+    # Who the codes in ``facts_text`` are (v1.12.75).
+    codes: Codes = field(default_factory=Codes)
 
 
-def why_no_report(missing: dict[str, Any]) -> str:
+def why_no_report(missing: dict[str, Any], codes: Codes | None = None) -> str:
     """Why the CIAR has nothing from a team that went (app/services/pir_queue.py)."""
     if missing["cause"] == "overdue":
         return f"none came within {OVERDUE_DAYS} days after the fire was out"
     if missing["cause"] == "suspended":
         return "its organization is suspended"
-    return f"let off by the central hub, {missing.get('reason') or 'no reason given'}"
+    reason = codes.text(missing.get("reason")) if codes else missing.get("reason")
+    return f"let off by the central hub, {reason or 'no reason given'}"
 
 
-def _report_lines(report: dict[str, Any], index: int, total: int) -> list[str]:
+def _report_lines(
+    report: dict[str, Any], index: int, total: int, codes: Codes
+) -> list[str]:
     """One team's Post-Incident Report, as the model reads it."""
     team = report.get("organization") or "a team with no organization on record"
     agency = _AGENCY_NAME.get(report["filed_by_agency"] or "", "")
-    filer = report["filed_by"] or "the team captain"
+    filer = codes.name(report["filed_by"]) or "the team captain"
     lines = [
         f"Report {index} of {total} - {team}{' (' + agency + ')' if agency else ''}, "
         f"filed by {filer} on {ph_time(report.get('submitted_at'))}:"
     ]
     if report["false_alarm"]:
-        lines.append(f"  FALSE ALARM - {report['false_alarm_note'] or 'no explanation given'}")
+        why = codes.text(report["false_alarm_note"])
+        lines.append(f"  FALSE ALARM - {why or 'no explanation given'}")
     lines.append(f"  Time of the incident: {ph_time(report['incident_at'])}")
     lines.append(f"  Time the fire was out: {ph_time(report['fire_out_at'])}")
     # The scene profile (v1.12.57): said only when the captain ticked something.
@@ -145,26 +152,28 @@ def _report_lines(report: dict[str, Any], index: int, total: int) -> list[str]:
         lines.append(f"  Backup that arrived: {came}")
     units = [f"{u['name']} ({u['type']})" if u.get("type") else u["name"] for u in report["units"]]
     lines.append(f"  Units: {', '.join(units) if units else 'none recorded'}")
-    lines.append(f"  Driver: {report['driver_name']}")
+    lines.append(f"  Driver: {codes.name(report['driver_name'])}")
     crew = [
-        f"{m['name']} ({m['role']})" if m.get("role") else m["name"] for m in report["roster"]
+        f"{codes.name(m['name'])} ({m['role']})" if m.get("role") else str(codes.name(m["name"]))
+        for m in report["roster"]
     ]
     lines.append(f"  Crew: {', '.join(crew) if crew else 'none recorded'}")
     equipment = report["equipment_taken"]
     lines.append(f"  Equipment taken: {', '.join(equipment) if equipment else 'none recorded'}")
     if report.get("notes"):
-        lines.append(f"  Captain's narrative: {report['notes']}")
+        lines.append(f"  Captain's narrative: {codes.text(report['notes'])}")
     return lines
 
 
-def _record_lines(records: dict[str, Any]) -> list[str]:
+def _record_lines(records: dict[str, Any], codes: Codes) -> list[str]:
     """What else the records say of the fire (v1.12.57), each only when there is
     something to say."""
     lines: list[str] = []
     if first := records.get("first_arrived"):
         on = f", on {first['unit']}" if first.get("unit") else ""
         team = f" ({first['organization']})" if first.get("organization") else ""
-        lines.append(f"First on scene: {first['by']}{team}{on}, {ph_time(first['at'])}")
+        who = codes.name(first["by"])
+        lines.append(f"First on scene: {who}{team}{on}, {ph_time(first['at'])}")
     came = [a for a in records.get("answered") or [] if a["arrived"]]
     if came:
         named = ", ".join(units_text(a["name"], a["arrived"]) for a in came)
@@ -190,8 +199,10 @@ def _record_lines(records: dict[str, Any]) -> list[str]:
     return lines
 
 
-def _render_facts(s: dict[str, Any]) -> str:
-    """Render the structured facts into a compact text block for the model."""
+def _render_facts(s: dict[str, Any], codes: Codes | None = None) -> str:
+    """Render the structured facts into a compact text block for the model. People are
+    codes in it, which ``codes`` puts back into what the model writes."""
+    codes = codes or Codes()
     ts = s["timestamps"]
     nb = s["neighborhood"]
     # The CIAR is what closes it, so at this point the fire is out and no more.
@@ -240,7 +251,7 @@ def _render_facts(s: dict[str, Any]) -> str:
         f"{nb['responded']} responded, {nb['confirmed']} confirmed a fire"
     )
 
-    lines += _record_lines(s.get("records") or {})
+    lines += _record_lines(s.get("records") or {}, codes)
 
     # Each responding team's captain files their own; the summary covers them all.
     reports = s["post_incident_reports"]
@@ -250,9 +261,9 @@ def _render_facts(s: dict[str, Any]) -> str:
     else:
         lines.append(f"Post-Incident Reports filed: {len(reports)} (one per responding team)")
         for index, report in enumerate(reports, start=1):
-            lines += _report_lines(report, index, len(reports))
+            lines += _report_lines(report, index, len(reports), codes)
     for m in missing:
-        lines.append(f"No report from {m['team'] or 'any fire team'}: {why_no_report(m)}")
+        lines.append(f"No report from {m['team'] or 'any fire team'}: {why_no_report(m, codes)}")
 
     if s["fire_codes"]:
         lines.append("Fire codes activated:")
@@ -290,7 +301,7 @@ async def gather_incident_facts(db: Database, area_id: UUID) -> IncidentFacts:
 
     nb = await db.fetchrow(
         """
-        select count(*) as alerted,
+        select count(*) filter (where alerts_sent > 0) as alerted,
                count(*) filter (where response is not null) as responded,
                count(*) filter (where response = 'report') as confirmed
         from public.neighborhood_notifications
@@ -443,7 +454,27 @@ async def gather_incident_facts(db: Database, area_id: UUID) -> IncidentFacts:
         ],
         "records": records,
     }
-    return IncidentFacts(structured=structured, facts_text=_render_facts(structured))
+    citizens = await db.fetch(_CITIZENS_SQL, area_id)
+    codes = Codes(
+        [c["full_name"] for c in citizens]
+        + [r["filed_by_name"] for r in reports]
+        + [r["driver_name"] for r in reports]
+        + [m["name"] for r in structured["post_incident_reports"] for m in r["roster"]]
+    )
+    return IncidentFacts(structured, _render_facts(structured, codes), codes)
+
+
+# Whom a captain may have named: who reported the fire, and who answered its alert.
+_CITIZENS_SQL = """
+    select u.full_name from public.users u
+     where u.role = 'general_user' and u.full_name is not null and u.id in (
+        select r.reporter_id from public.area_reports ar
+          join public.reports r on r.id = ar.report_id where ar.area_id = $1
+        union
+        select n.user_id from public.neighborhood_notifications n
+         where n.area_id = $1 and n.response is not null)
+     limit 1000
+"""
 
 
 # --------------------------------------------------------------------------- #

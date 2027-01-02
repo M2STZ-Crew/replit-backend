@@ -52,6 +52,16 @@ def _no_alert_is_playing() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _nobody_has_signed_in() -> Iterator[None]:
+    """And with no sign-in in memory (v1.12.75)."""
+    from app.services import one_device
+
+    one_device.reset()
+    yield
+    one_device.reset()
+
+
+@pytest.fixture(autouse=True)
 def _no_map_is_kept() -> Iterator[None]:
     """And with no map layer in memory (v1.12.74), so that each reads its own."""
     from app.services import map_layer_cache

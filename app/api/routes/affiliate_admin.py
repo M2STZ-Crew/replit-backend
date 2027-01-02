@@ -233,7 +233,7 @@ async def create_admin(
             role="Admin",
             organization=str(org["name"]),
             address=address,
-            link=password_link(new_id, personal, WELCOME_FOR),
+            link=await password_link(db, new_id, personal, WELCOME_FOR),
             made_by="The RepLiT central hub",
             where=f"the RepLiT Admin console at {get_settings().console_base_url}",
         )

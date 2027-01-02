@@ -7,7 +7,8 @@ Before, any responder of any agency could press any code on any fire.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -31,6 +32,17 @@ class _Db:
         self.code = code
         self.responses = responses
         self.saved: list[tuple[Any, ...]] = []
+
+    @asynccontextmanager
+    async def acquire(self) -> AsyncIterator[_Db]:
+        yield self
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        yield
+
+    async def execute(self, query: str, *_: Any) -> None:
+        assert "pg_advisory_xact_lock" in query
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
         if "from public.fire_codes" in query:

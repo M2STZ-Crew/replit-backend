@@ -3,20 +3,24 @@
 - Every five minutes, every citizen's phone is put into its topic at Google's
   (app/services/citizen_phones.py).
 - Once a day, and a while after each start, old entries are deleted
-  (app/services/clean_up.py).
+  (app/services/clean_up.py), and photos of IDs that no review waits for
+  (app/services/id_review.py, v1.12.75).
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.core.logging import get_logger
 from app.db.session import database
 from app.integrations.fcm import PushService
+from app.integrations.supabase_storage import SupabaseStorageClient
 from app.services.citizen_phones import settle
 from app.services.clean_up import delete_old
+from app.services.id_review import tidy_up
 
 log = get_logger(__name__)
 
@@ -35,8 +39,16 @@ async def phones_tick() -> None:
 
 async def clean_up_tick() -> None:
     """One run: what is old goes."""
-    if database.is_connected:
-        await delete_old(database)
+    if not database.is_connected:
+        return
+    await delete_old(database)
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0)) as client:
+            done = await tidy_up(database, SupabaseStorageClient(client))
+        if any(done.values()):
+            log.info("national_ids_tidied", **done)
+    except Exception:
+        log.error("national_ids_not_tidied", exc_info=True)
 
 
 def start_housekeeping_scheduler() -> None:

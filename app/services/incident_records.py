@@ -71,7 +71,7 @@ ANSWERED_SQL = """
 """
 
 _REPORTS_SQL = """
-    select r.created_at, r.written_at, r.place_by_hand,
+    select r.created_at, r.written_at, r.place_by_hand, r.place_mocked,
            r.user_verified_percent as verified,
            nullif(btrim(r.photo_url), '') is not null as photo,
            nullif(btrim(r.video_url), '') is not null as video,
@@ -353,9 +353,11 @@ async def gather_records(db: Database, area_id: UUID) -> dict[str, Any]:
                 "badge": badge_of(r["verified"]),
                 "photo": bool(r["photo"]),
                 "video": bool(r["video"]),
-                # It waited on the phone for a signal; its place was set by hand.
+                # It waited on the phone for a signal; its place was set by hand, or
+                # an app made it up.
                 "written_at": _iso(r["written_at"]),
                 "by_hand": bool(r["place_by_hand"]),
+                "mocked": bool(r["place_mocked"]),
             }
             for r in reports
         ],

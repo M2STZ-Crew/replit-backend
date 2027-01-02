@@ -253,6 +253,13 @@ export const api = {
     const qs = q.toString();
     return request(`/incidents${qs ? `?${qs}` : ''}`);
   },
+  // The closed ones whose place says `query`, a page at a time: { total, bands,
+  // items }, where bands counts every confidence (v1.12.75).
+  closedIncidents: ({ query = '', band = null, limit = 10, offset = 0 } = {}) => {
+    const q = new URLSearchParams({ q: query, limit: String(limit), offset: String(offset) });
+    if (band) q.set('band', band);
+    return request(`/incidents/closed?${q.toString()}`);
+  },
   incident: (id) => request(`/incidents/${id}`),
   incidentDispatches: (id) => request(`/incidents/${id}/dispatches`),
   // The latest fix of each responder on it: an organisation's Admin gets its
@@ -314,19 +321,23 @@ export const api = {
     return request(`/audit-logs${qs ? `?${qs}` : ''}`);
   },
 
-  // National ID review (admin only — Section 2.6). The pending list already
-  // carries short-lived signed URLs for the ID and selfie images, which live in
-  // a private bucket.
-  pendingVerifications: () => request('/admin/verifications/pending'),
-  approveVerification: (id, philsysResult) =>
+  // National ID review (admin only — Section 2.6): who waits, a page at a time
+  // ({ total, items }, the longest waiting first). One of them comes with links
+  // to the photos, which lie in a private bucket and stop working after 15
+  // minutes, and with `seen`, which a decision names: what the reviewer had in
+  // front of them (v1.12.75).
+  verifications: ({ limit = 1, offset = 0 } = {}) =>
+    request(`/admin/verifications?limit=${limit}&offset=${offset}`),
+  verification: (id) => request(`/admin/verifications/${id}`),
+  approveVerification: (id, seen, philsysResult) =>
     request(`/admin/verifications/${id}/approve`, {
       method: 'POST',
-      body: { philsys_result: philsysResult },
+      body: { seen, philsys_result: philsysResult },
     }),
-  rejectVerification: (id, notes, philsysResult) =>
+  rejectVerification: (id, seen, notes, philsysResult) =>
     request(`/admin/verifications/${id}/reject`, {
       method: 'POST',
-      body: { notes: notes || null, philsys_result: philsysResult || null },
+      body: { seen, notes: notes || null, philsys_result: philsysResult || null },
     }),
 
   // Coordinators' map changes awaiting an Admin (v1.12.43: water resources are
@@ -488,6 +499,29 @@ export const api = {
   }),
   deactivateResponder: (id) => request(`/admin/responders/${id}/deactivate`, { method: 'POST' }),
   reactivateResponder: (id) => request(`/admin/responders/${id}/reactivate`, { method: 'POST' }),
+
+  // Every organization's Admins (v1.12.75): the central hub's and the system
+  // Admin's. The sign-in address is made from the organization's, not the name.
+  adminAdmins: () => request('/admin/admins'),
+  createAdmin: ({ firstName, lastName, personalEmail, mobile, organizationId }) =>
+    request('/admin/admins', {
+      method: 'POST',
+      body: {
+        first_name: firstName,
+        last_name: lastName,
+        personal_email: personalEmail,
+        mobile: mobile || null,
+        organization_id: organizationId,
+      },
+    }),
+  adminEmailPreview: ({ organizationId }) =>
+    request(`/admin/admins/email-preview?organization_id=${encodeURIComponent(organizationId)}`),
+  updateAdmin: (id, changes) => request(`/admin/admins/${id}`, { method: 'PATCH', body: changes }),
+  adminPasswordLink: (id, personalEmail) => request(`/admin/admins/${id}/password-link`, {
+    method: 'POST', body: personalEmail ? { personal_email: personalEmail } : {},
+  }),
+  deactivateAdmin: (id) => request(`/admin/admins/${id}/deactivate`, { method: 'POST' }),
+  reactivateAdmin: (id) => request(`/admin/admins/${id}/reactivate`, { method: 'POST' }),
 
   // Areas that grew within range of each other, waiting for a dispatcher to
   // merge them or keep them apart (120 s; Keep separate is the default).

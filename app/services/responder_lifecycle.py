@@ -10,13 +10,21 @@ each route's check.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from fastapi import Request
 
-from app.core.exceptions import AppError, BadRequestError, ConflictError, ExternalServiceError
+from app.core.config import get_settings
+from app.core.exceptions import (
+    AppError,
+    BadRequestError,
+    ConflictError,
+    ExternalServiceError,
+    ForbiddenError,
+)
 from app.core.logging import get_logger
 from app.db.session import Database
 from app.integrations.brevo_email import BrevoEmailClient
@@ -45,7 +53,7 @@ _BAN_FOREVER = "876000h"
 
 @dataclass(frozen=True)
 class StaffKind:
-    """Which staff account: a Responder or a Coordinator."""
+    """Which staff account: a Responder, a Coordinator or an Admin."""
 
     role: str  # users.role; our own constant, so it may go into SQL
     key: StaffRole  # in addresses, audit actions and their metadata
@@ -55,6 +63,7 @@ class StaffKind:
 
 RESPONDER = StaffKind("response_team", "responder", "Responder", "responder")
 COORDINATOR = StaffKind("sub_admin", "coordinator", "Coordinator", "Coordinator")
+ADMIN = StaffKind("admin", "admin", "Admin", "Admin")  # v1.12.75
 
 
 async def next_address(
@@ -101,8 +110,10 @@ async def make_sign_in(
     password: str,
     kind: StaffKind = RESPONDER,
     practice: bool = False,
+    next_one: Callable[[], Awaitable[str]] | None = None,
 ) -> tuple[UUID, str]:
-    """A new sign-in at the next free address: its id and the address.
+    """A new sign-in at the next free address: its id and the address. ``next_one``
+    says which that is where it isn't made from the name.
 
     Always a new account, never one that exists. If two people make the same
     name at once, the second takes the next number rather than failing.
@@ -110,7 +121,11 @@ async def make_sign_in(
     created: dict[str, Any] | None = None
     email = ""
     for attempt in range(3):
-        email = await next_address(db, first, last, agency, kind, practice=practice)
+        email = await (
+            next_one()
+            if next_one
+            else next_address(db, first, last, agency, kind, practice=practice)
+        )
         try:
             created = await auth.admin_create_user(
                 email=email,
@@ -150,7 +165,7 @@ async def write_profile(
     kind: StaffKind,
     user_id: UUID,
     *,
-    agency: str,
+    agency: str | None,
     org_id: UUID,
     full_name: str,
     mobile: str | None,
@@ -207,6 +222,7 @@ async def put_on_roster(
 
 
 async def send_welcome(
+    db: Database,
     email_client: BrevoEmailClient,
     *,
     user_id: UUID,
@@ -218,19 +234,22 @@ async def send_welcome(
     kind: StaffKind = RESPONDER,
 ) -> tuple[bool, str | None]:
     """Email the link that sets the password: whether it went, and why not."""
-    subject = (
-        f"You're a Coordinator for {one_line(organization)} on RepLiT"
-        if kind == COORDINATOR
-        else "Your RepLiT Responder account is ready"
-    )
+    subject = {
+        COORDINATOR: f"You're a Coordinator for {one_line(organization)} on RepLiT",
+        ADMIN: f"You're an Admin for {one_line(organization)} on RepLiT",
+    }.get(kind, "Your RepLiT Responder account is ready")
+    where = "the RepLiT mobile app"
+    if kind == ADMIN:
+        where = f"the RepLiT Admin console at {get_settings().console_base_url}"
     try:
         message = welcome_email(
             name=name,
             role=kind.word,
             organization=organization,
             address=address,
-            link=password_link(user_id, personal, WELCOME_FOR),
+            link=await password_link(db, user_id, personal, WELCOME_FOR),
             made_by=made_by,
+            where=where,
         )
         await email_client.send(
             to=personal, subject=subject, html=message.html, text=message.text
@@ -239,9 +258,28 @@ async def send_welcome(
         log.warning("staff_invite_failed", kind=kind.key, user_id=str(user_id), error=str(exc))
         return False, (
             f"The account is ready, but the email to {personal} could not be sent. "
-            f"They can use “Forgot password?” on the app with {address} or {personal}."
+            f"They can use “Forgot password?” where they sign in, with {address} or "
+            f"{personal}."
         )
     return True, None
+
+
+async def _still_on(conn: Any, actor: AuthenticatedUser) -> None:
+    """Of two Admins who turn each other off at the same moment, only the first does:
+    the central hub would be left without any, and nobody could turn one on again."""
+    await conn.execute("select pg_advisory_xact_lock(hashtextextended('admins-off', 0))")
+    if not await conn.fetchval("select is_active from public.users where id = $1", actor.id):
+        raise ForbiddenError(
+            "Your account was just turned off, so you can't do this.",
+            error_code="account_deactivated",
+        )
+
+
+async def _let_in_again(auth: SupabaseAuthClient, user_id: UUID) -> None:
+    try:
+        await auth.admin_update_user(user_id=str(user_id), attributes={"ban_duration": "none"})
+    except Exception:
+        log.error("staff_ban_not_lifted", user_id=str(user_id), exc_info=True)
 
 
 async def turn_off(
@@ -260,32 +298,39 @@ async def turn_off(
     # Supabase first: if the ban fails nothing has changed, and the account is
     # not left marked inactive while it can still make sessions.
     await auth.admin_update_user(user_id=str(user_id), attributes={"ban_duration": _BAN_FOREVER})
-    async with db.acquire() as conn, conn.transaction():
-        # Off first: from here on they go to no other fire (crews.on_duty).
-        await conn.execute(
-            """
-            update public.users
-               set is_active = false, deactivated_at = now(), deactivated_by = $2,
-                   updated_at = now()
-             where id = $1
-            """,
-            user_id,
-            actor.id,
-        )
-        await conn.execute(
-            "update public.device_tokens set is_active = false where user_id = $1", user_id
-        )
-        left = await crews.leave(conn, request, actor, why="account_off", person=user_id)
-        released = [str(fire.area_id) for fire in left]
-        await record_audit(
-            conn,
-            request,
-            actor,
-            action=f"user.{kind.key}_deactivated",
-            entity_type="user",
-            entity_id=user_id,
-            metadata={"responses_released": released, kind.key: name},
-        )
+    try:
+        async with db.acquire() as conn, conn.transaction():
+            if kind == ADMIN:
+                await _still_on(conn, actor)
+            # Off first: from here on they go to no other fire (crews.on_duty).
+            await conn.execute(
+                """
+                update public.users
+                   set is_active = false, deactivated_at = now(), deactivated_by = $2,
+                       updated_at = now()
+                 where id = $1
+                """,
+                user_id,
+                actor.id,
+            )
+            await conn.execute(
+                "update public.device_tokens set is_active = false where user_id = $1", user_id
+            )
+            left = await crews.leave(conn, request, actor, why="account_off", person=user_id)
+            released = [str(fire.area_id) for fire in left]
+            await record_audit(
+                conn,
+                request,
+                actor,
+                action=f"user.{kind.key}_deactivated",
+                entity_type="user",
+                entity_id=user_id,
+                metadata={"responses_released": released, kind.key: name},
+            )
+    except Exception:
+        # Still on, so they can still sign in.
+        await _let_in_again(auth, user_id)
+        raise
     crews.tell(db, left)
     await manager.close_user(user_id)
     return released

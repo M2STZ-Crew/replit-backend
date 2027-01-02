@@ -5,14 +5,19 @@ a warning and a button will lead to exit". Every sign-in makes a Supabase Auth
 session, and every access token names its session (the ``session_id``
 claim). A request whose session is not the account's newest is refused with
 a 403 ``signed_in_elsewhere``; the app answers it with the warning and Exit,
-and the console with its sign-in page. Signing out on the newer phone deletes
-its session, and the older one works again.
+and the console with its sign-in page. Signing out ends every session of the
+account, so an older phone signs in again.
+
+An account with no session at all was signed out everywhere, or got a new password:
+whoever holds one of its tokens is no longer signed in, and is told so with a 401
+(v1.12.75). Until then a stolen phone went on for the rest of its token's hour.
 
 The newest session is read from ``auth.sessions`` and kept for
 [_FRESH_FOR] seconds per account, so a request costs no extra query while it
 is still the newest. Should the database role not be allowed to read
-``auth.sessions``, the check turns itself off and says so in the log once:
-an account on two phones is better than nobody signed in at all.
+``auth.sessions``, the check turns itself off for a while and says so in the log:
+an account on two phones is better than nobody signed in at all. One question the
+database did not answer lets one request pass, and no more (v1.12.75).
 """
 
 from __future__ import annotations
@@ -22,14 +27,24 @@ from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
-from app.core.exceptions import ForbiddenError
+import asyncpg
+
+from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.logging import get_logger
 
 log = get_logger(__name__)
 
 _FRESH_FOR = 15.0
 _newest: dict[UUID, tuple[str | None, float]] = {}
-_unavailable = False
+# Not allowed to read the sessions, or there are none such. Asked again after a while.
+_NOT_OURS_TO_READ = (
+    asyncpg.InsufficientPrivilegeError,
+    asyncpg.UndefinedTableError,
+    asyncpg.UndefinedColumnError,
+    asyncpg.InvalidSchemaNameError,
+)
+_OFF_FOR = 600.0
+_off_until = 0.0
 
 
 class SignedInElsewhereError(ForbiddenError):
@@ -43,11 +58,17 @@ SIGNED_IN_ELSEWHERE = (
 )
 
 
+class SignInEndedError(UnauthorizedError):
+    """The account has no session any more: this token is what is left of one."""
+
+    error_code = "signed_out"
+
+
 def reset() -> None:
     """For tests: forget every account's newest session, and turn the check on."""
-    global _unavailable
+    global _off_until
     _newest.clear()
-    _unavailable = False
+    _off_until = 0.0
 
 
 def forget(user_id: UUID) -> None:
@@ -65,7 +86,7 @@ def keep(user_id: UUID, session_id: str | None) -> None:
 async def newest_sessions(db: Any, user_ids: Collection[UUID]) -> dict[UUID, str] | None:
     """Each account's newest session, without those that have none; None if they
     can't be read."""
-    if _unavailable:
+    if time.monotonic() < _off_until:
         return None
     rows = await db.fetch(
         """
@@ -86,10 +107,10 @@ async def assert_newest_session(
 
     A token with no session claim (a service token, a test) passes.
     """
-    global _unavailable
-    if _unavailable or not isinstance(session_id, str) or not session_id:
-        return
+    global _off_until
     now = time.monotonic() if now is None else now
+    if now < _off_until or not isinstance(session_id, str) or not session_id:
+        return
     cached = _newest.get(user_id)
     if cached is not None and cached[0] == session_id and now - cached[1] < _FRESH_FOR:
         return
@@ -103,11 +124,24 @@ async def assert_newest_session(
             """,
             user_id,
         )
+        # Nobody has one: the sessions are there, but not for us to see.
+        hidden = newest is None and not await db.fetchval(
+            "select exists (select 1 from auth.sessions)"
+        )
+    except _NOT_OURS_TO_READ:
+        _off_until = now + _OFF_FOR
+        log.error("one_device_check_off", seconds=_OFF_FOR, exc_info=True)
+        return
     except Exception:
-        _unavailable = True
-        log.warning("one_device_check_unavailable", exc_info=True)
+        log.warning("one_device_not_checked", exc_info=True)
+        return
+    if hidden:
+        _off_until = now + _OFF_FOR
+        log.error("one_device_check_off", seconds=_OFF_FOR)
         return
     _newest[user_id] = (newest, now)
-    if newest is None or newest == session_id:
+    if newest == session_id:
         return
+    if newest is None:
+        raise SignInEndedError("You were signed out. Sign in again.")
     raise SignedInElsewhereError(SIGNED_IN_ELSEWHERE, details={"reason": "newer_sign_in"})

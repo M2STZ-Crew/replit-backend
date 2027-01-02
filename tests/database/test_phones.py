@@ -69,3 +69,29 @@ async def test_signing_in_on_a_phone_is_all_it_takes(world: World) -> None:
     assert await _phone(world) == "rings"
     await world.client.delete("/devices/tok-new-phone", headers=world.signed_in(WHO))
     assert await _phone(world) == "none"
+
+
+async def test_the_phone_before_this_one_stops_ringing(world: World) -> None:
+    """In a drawer or a stranger's hands, it went on ringing for the account (v1.12.75)."""
+    phone = {"fcm_token": "tok-new-phone", "platform": "android", "app_version": "2.0.17"}
+    assert (await world.post(WHO, "/devices", **phone)).status_code == 201
+    rings = await world.db.fetch(
+        "select fcm_token from public.device_tokens where user_id = $1 and is_active", uid(WHO)
+    )
+    assert [r["fcm_token"] for r in rings] == ["tok-new-phone"]
+    others = await world.db.fetchval(
+        "select count(*) from public.device_tokens where not is_active"
+    )
+    assert others == 1, "nobody else's"
+
+
+async def test_a_duty_phone_changes_hands(world: World) -> None:
+    """Signed out without internet, it stayed with the one before; the next one turned
+    alerts off and heard theirs."""
+    theirs = f"tok-{WHO}"
+    left = await world.client.delete(
+        f"/devices/{theirs}", headers=world.signed_in("bfp-pasay.responder1")
+    )
+    assert left.status_code == 204
+    assert await _phone(world) == "none"
+    assert await _phone(world, "bfp-pasay.responder1") == "rings"

@@ -73,6 +73,9 @@ CREATE_COORDINATORS = "accounts.coordinators"
 # Responder accounts (v1.12.49): every Admin its own organization's, the
 # central hub and the system Admin everyone's. Never their dispatch.
 MANAGE_RESPONDERS = "accounts.responders"
+# Admin accounts (v1.12.75): a second one for an organization, and off again when
+# someone leaves or a password is stolen. The central hub's and the system Admin's.
+MANAGE_ADMINS = "accounts.admins"
 MANAGE_ANY_ACCOUNT = "accounts.any"  # any role, any organisation (POST /admin/users)
 ALL_ORGANIZATIONS = "organizations.all"  # read any organisation's people and equipment
 ALL_RECORDS = "records.all"  # every report, summary and audit entry, unredacted
@@ -104,6 +107,7 @@ _SYSTEM = frozenset(
         DELETE_WATER,
         CREATE_COORDINATORS,
         MANAGE_RESPONDERS,
+        MANAGE_ADMINS,
         MANAGE_ANY_ACCOUNT,
         ALL_ORGANIZATIONS,
         ALL_RECORDS,

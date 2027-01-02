@@ -40,13 +40,20 @@
     <ul>
       <li><strong>Your account:</strong> your name as on your ID, email address, password (kept only in scrambled form by our sign-in provider), and, if you give them, your mobile number, date of birth and gender, and the language you choose.</li>
       <li><strong>Verification:</strong> confirmation of your email. If you add your National ID: photos of your PhilID or ePhilID, its QR code and a selfie, taken with the camera in the app. An administrator checks the QR code on the Philippine Statistics Authority's PhilSys Check. The photos are deleted as soon as the review is decided.</li>
-      <li><strong>Your reports:</strong> the photo you take, the time, your location and how accurate it is, the agencies you ask for, what you write, and your trust level at that moment.</li>
+      <li><strong>Your reports:</strong> the photo you take, the time, your location, how accurate it is and whether an app on your phone made it up, the agencies you ask for, what you write, and your trust level at that moment.</li>
       <li><strong>Location:</strong> while you use the app, to place your report and to show incidents near you. If you allow location "All the time" (optional), the app sends your location about every 15 minutes, only to warn you of a fire within 100 meters. You can turn this off at any time in your phone's settings.</li>
       <li><strong>Responders' location:</strong> a responder's position is shared every 5 seconds while they go to an incident, until it is marked fire out.</li>
       <li><strong>Your phone:</strong> a notification token, the app version and the phone model, to send you alerts.</li>
       <li><strong>Your answers to alerts,</strong> such as whether you can see a fire reported near you.</li>
       <li><strong>Records of staff and administrator actions</strong> (who did what and when, with the internet address used), so that every decision can be accounted for.</li>
     </ul>
+
+    <p>
+      <strong>An organization that applies to join</strong> gives its contact person's name,
+      email address and phone number, its members and equipment, and its SEC certificate or
+      signed letter. Only RepLiT's central hub opens that file, and it is deleted if the
+      application is declined.
+    </p>
 
     <h3>How it is used</h3>
     <ul>
@@ -63,7 +70,7 @@
       <li><strong>Responders and coordinators</strong> of the agencies your report asks for, and RepLiT's central hub: what they need to respond, including your report, its photo and location, your name and your trust level.</li>
       <li><strong>Other citizens never see</strong> your name, contact details or photos. They may see that an incident is active near them, where, and how it is going.</li>
       <li><strong>Administrators</strong> of RepLiT's central hub and the affiliated organizations, to manage accounts and to review National IDs.</li>
-      <li><strong>Service providers</strong> that run RepLiT, only for that purpose: Supabase (database, sign-in and file storage), Render (server), Vercel (websites), Google Firebase Cloud Messaging (notifications), Brevo (email), DeepSeek (drafts incident summaries from the teams' reports; citizens' names and contact details are not sent), and Mapbox and OpenStreetMap (map images, which see your device's internet address and the area shown).</li>
+      <li><strong>Service providers</strong> that run RepLiT, only for that purpose: Supabase (database, sign-in and file storage), Render (server), Vercel (websites), Google Firebase Cloud Messaging (notifications), Brevo (email), Semaphore (text messages: your mobile number and the code we send you), DeepSeek (drafts incident summaries from the teams' reports; names, phone numbers and email addresses are replaced with codes before anything is sent), and Mapbox and OpenStreetMap (map images, which see your device's internet address and the area shown).</li>
       <li><strong>Authorities,</strong> when the law requires it.</li>
     </ul>
     <p>These providers' servers may be outside the Philippines.</p>
@@ -71,7 +78,7 @@
     <h3>How long it is kept</h3>
     <ul>
       <li>Your account: until you delete it. When you ask to delete it, it is frozen for 30 days, then deleted.</li>
-      <li>National ID photos: until the review is decided, then deleted.</li>
+      <li>National ID photos: until the review is decided, then deleted. If nobody has reviewed them after 30 days, they are deleted and the app asks you to send them again.</li>
       <li>Reports and incident records: kept as RepLiT's record of emergencies, also after your account is deleted, without your name.</li>
       <li>Your alerts: 30 days.</li>
       <li>Your phone's registration for alerts: until you sign out. If you remove the app instead, 30 days after RepLiT notices.</li>

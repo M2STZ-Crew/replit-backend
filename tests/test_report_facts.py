@@ -41,5 +41,6 @@ def test_the_case_file_says_it() -> None:
     assert _told({**sent, "written_at": "2027-01-01T06:05:10+00:00", "by_hand": True}, day) == (
         "photo, written Jan 1, 2:05 PM, place set on the map"
     )
+    assert _told({**sent, "mocked": True}, day) == "photo, place from a fake-GPS app"
     # One filed before, which has neither.
     assert _told({"photo": False}, day) is None

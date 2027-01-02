@@ -18,6 +18,7 @@ import inspect
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
+import asyncpg
 import pytest
 from pydantic import ValidationError
 
@@ -244,16 +245,21 @@ def test_asking_for_the_ciar_early_says_who_it_waits_for() -> None:
 # One phone per account: the newest sign-in wins
 # --------------------------------------------------------------------------- #
 class _Sessions:
-    def __init__(self, newest: str | None = None, fail: bool = False) -> None:
+    def __init__(
+        self, newest: str | None = None, *, others: bool = True, fails: Exception | None = None
+    ) -> None:
         self.newest = newest
-        self.fail = fail
+        self.others = others
+        self.fails = fails
         self.reads = 0
 
-    async def fetchval(self, query: str, *args: object) -> str | None:
-        self.reads += 1
+    async def fetchval(self, query: str, *args: object) -> str | bool | None:
         assert "from auth.sessions" in query
-        if self.fail:
-            raise PermissionError("permission denied for table sessions")
+        if "select exists" in query:
+            return self.others
+        self.reads += 1
+        if self.fails:
+            raise self.fails
         return self.newest
 
 
@@ -280,25 +286,51 @@ async def test_an_older_session_is_signed_out_with_a_reason() -> None:
     assert "another phone" in caught.value.message
 
 
-async def test_no_session_claim_and_no_sessions_pass() -> None:
+async def test_a_token_whose_sign_in_was_ended_is_refused() -> None:
+    """Signed out everywhere, or a new password: a stolen phone went on for the rest
+    of its hour (v1.12.75)."""
     from app.services import one_device
 
     one_device.reset()
     db = _Sessions(newest=None)
     await one_device.assert_newest_session(db, uuid4(), None)
-    assert db.reads == 0
-    await one_device.assert_newest_session(db, uuid4(), "s-any")
+    assert db.reads == 0, "a token that names no session"
+    with pytest.raises(one_device.SignInEndedError) as caught:
+        await one_device.assert_newest_session(db, uuid4(), "s-any")
+    assert (caught.value.status_code, caught.value.error_code) == (401, "signed_out")
 
 
-async def test_without_access_to_the_sessions_the_check_steps_aside() -> None:
+@pytest.mark.parametrize(
+    "db",
+    [
+        _Sessions(fails=asyncpg.InsufficientPrivilegeError("permission denied")),
+        _Sessions(newest=None, others=False),
+    ],
+    ids=["refused", "hidden"],
+)
+async def test_without_access_to_the_sessions_the_check_steps_aside(db: _Sessions) -> None:
     from app.services import one_device
 
     one_device.reset()
-    db = _Sessions(fail=True)
-    await one_device.assert_newest_session(db, uuid4(), "s-old")
-    await one_device.assert_newest_session(db, uuid4(), "s-old")
+    for now in (1000.0, 1001.0, 1599.0):
+        await one_device.assert_newest_session(db, uuid4(), "s-old", now=now)
     assert db.reads == 1, "turned off after the first failure"
+    db.fails, db.newest = None, "s-new"
+    with pytest.raises(one_device.SignedInElsewhereError):
+        await one_device.assert_newest_session(db, uuid4(), "s-old", now=1601.0)
     one_device.reset()
+
+
+async def test_one_dropped_line_lets_one_request_pass() -> None:
+    """It switched the rule off for everybody until the next restart (v1.12.75)."""
+    from app.services import one_device
+
+    one_device.reset()
+    db = _Sessions(newest="s-new", fails=asyncpg.ConnectionDoesNotExistError("gone"))
+    await one_device.assert_newest_session(db, uuid4(), "s-old")
+    db.fails = None
+    with pytest.raises(one_device.SignedInElsewhereError):
+        await one_device.assert_newest_session(db, uuid4(), "s-old")
 
 
 def test_every_request_checks_the_session() -> None:

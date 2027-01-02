@@ -31,6 +31,8 @@ export const PERM = {
   CREATE_COORDINATORS: 'accounts.coordinators',
   // Responder accounts (v1.12.49); their dispatch stays with Coordinators.
   MANAGE_RESPONDERS: 'accounts.responders',
+  // Every organization's Admins (v1.12.75): the central hub's.
+  MANAGE_ADMINS: 'accounts.admins',
   MANAGE_ANY_ACCOUNT: 'accounts.any',
   ALL_ORGANIZATIONS: 'organizations.all',
   ALL_RECORDS: 'records.all',

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { useMedia } from '../../lib/useMedia.js';
 import Select from './Select.jsx';
@@ -56,21 +56,21 @@ function saveSize(key, n) {
   }
 }
 
-/* A list's page: the rows on it, and the pager's props. Back to the first page
- * when `reset` changes (a filter or a tab); a page that no longer exists
- * shows the last one. Rows per page is remembered per list (`key`). */
-export function usePager(rows, { key, reset = [] } = {}) {
+/* The page a list is on. Back to the first one when `reset` changes (a filter
+ * or a tab); one that no longer exists is the last. Rows per page is
+ * remembered per list (`key`). */
+function usePage(total, { key, reset = [] } = {}) {
   const [pageSize, setPageSize] = useState(() => savedSize(key));
   const [page, setPage] = useState(0);
   const resetKey = JSON.stringify(reset);
-  useEffect(() => { setPage(0); }, [resetKey]);
-  const total = rows.length;
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  const current = Math.min(page, pages - 1);
-  const shown = useMemo(
-    () => rows.slice(current * pageSize, current * pageSize + pageSize),
-    [rows, current, pageSize],
-  );
+  const [was, setWas] = useState(resetKey);
+  if (was !== resetKey) {
+    // Within this render, so the old page is never asked for from the new list.
+    setWas(resetKey);
+    setPage(0);
+  }
+  const last = total == null ? page : Math.max(0, Math.ceil(total / pageSize) - 1);
+  const current = Math.min(page, last);
   const changeSize = (n) => {
     // Keep the first row in view on its new page.
     setPage(Math.floor((current * pageSize) / n));
@@ -78,11 +78,25 @@ export function usePager(rows, { key, reset = [] } = {}) {
     saveSize(key, n);
   };
   return {
-    shown,
+    offset: current * pageSize,
     page: current,
     setPage,
-    pager: { total, page: current, pageSize, onPage: setPage, onPageSize: changeSize },
+    pager: { total: total ?? 0, page: current, pageSize, onPage: setPage, onPageSize: changeSize },
   };
+}
+
+/* A list's page: the rows on it, and the pager's props. */
+export function usePager(rows, options) {
+  const { offset, page, setPage, pager } = usePage(rows.length, options);
+  const shown = useMemo(() => rows.slice(offset, offset + pager.pageSize), [rows, offset, pager.pageSize]);
+  return { shown, page, setPage, pager };
+}
+
+/* The same for a list the server cuts into pages (v1.12.75): which rows to ask
+ * it for. `total` is what it last said, null before. */
+export function useServerPager(total, options) {
+  const { offset, pager } = usePage(total, options);
+  return { limit: pager.pageSize, offset, pager };
 }
 
 /* `compact`: in a narrow column (the map editor's list, a queue beside its

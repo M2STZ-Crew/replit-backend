@@ -28,7 +28,7 @@ from app.core.config import get_settings
 from app.core.exceptions import ExternalServiceError, ForbiddenError
 from app.core.logging import get_logger
 from app.services.audit import record_audit
-from app.services.national_id import photo_paths, remove_photos
+from app.services.national_id import photos_of, remove_photos
 
 log = get_logger(__name__)
 
@@ -113,7 +113,7 @@ async def _delete(db: Any, auth: Any, storage: Any, user_id: UUID, **why: Any) -
     which is no AuthError.
     """
     try:
-        await remove_photos(storage, photo_paths(user_id).values())
+        await remove_photos(storage, await photos_of(db, user_id))
         await auth.admin_delete_user(user_id=str(user_id))
     except Exception:
         log.error("account_purge_failed", user_id=str(user_id), **why, exc_info=True)

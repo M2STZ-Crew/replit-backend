@@ -313,19 +313,62 @@ class SignIns:
 
     def __init__(self, db: asyncpg.Connection) -> None:
         self.db = db
-        self.passwords: dict[UUID, str] = {}
+
+    async def _set_password(self, who: UUID, password: str) -> None:
+        await self.db.execute(
+            "update auth.users set encrypted_password = $2 where id = $1", who, password
+        )
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         path, params = request.url.path.removeprefix("/auth/v1"), request.url.params
         body = json.loads(request.content or b"{}")
+        if path == "/admin/users":
+            try:
+                made = await self.db.fetchval(
+                    "insert into auth.users (email, encrypted_password) values ($1, $2) "
+                    "returning id",
+                    body["email"], body["password"],
+                )
+            except asyncpg.UniqueViolationError:
+                return httpx.Response(422, json={"msg": "User already registered"})
+            return httpx.Response(200, json={"id": str(made)})
         if request.method == "PUT" and path.startswith("/admin/users/"):
+            who = UUID(path.rsplit("/", 1)[1])
+            if "password" in body:
+                await self._set_password(who, body["password"])
+            if "ban_duration" in body:
+                await self.db.execute(
+                    "update auth.users set banned_until = case when $2 then null "
+                    "else now() + interval '100 years' end where id = $1",
+                    who, body["ban_duration"] == "none",
+                )
             return httpx.Response(200, json={})
-        if path == "/token" and params["grant_type"] == "password":
+        if path == "/admin/generate_link":
             who = await self.db.fetchval(
                 "select id from auth.users where email = $1", body["email"]
             )
-            if who is None or body["password"] != self.passwords.get(who, self.PASSWORD):
+            link = f"{body['redirect_to']}#access_token={token(who, uuid4())}"
+            return httpx.Response(200, json={"action_link": link})
+        if request.method == "PUT" and path == "/user":
+            who = UUID(
+                jwt.decode(
+                    request.headers["authorization"][7:], SECRET, algorithms=["HS256"],
+                    audience="authenticated",
+                )["sub"]
+            )
+            await self._set_password(who, body["password"])
+            return httpx.Response(200, json={"id": str(who)})
+        if path == "/token" and params["grant_type"] == "password":
+            row = await self.db.fetchrow(
+                "select id, encrypted_password, banned_until > now() as banned "
+                "from auth.users where email = $1",
+                body["email"],
+            )
+            if row is None or body["password"] != (row["encrypted_password"] or self.PASSWORD):
                 return httpx.Response(400, json={"msg": "Invalid login credentials"})
+            if row["banned"]:
+                return httpx.Response(400, json={"msg": "User is banned"})
+            who = row["id"]
             session = uuid4()
             await self.db.execute(
                 "insert into auth.sessions (id, user_id, created_at) "

@@ -41,6 +41,8 @@ class _World:
         self.entries: list[tuple[Any, ...]] = []
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+        if "storage.objects" in query:
+            return [{"name": f"{args[1]}one/national_id"}, {"name": f"{args[1]}one/selfie"}]
         return [{"id": u} for u in self.due]
 
     async def execute(self, query: str, *args: Any) -> str:

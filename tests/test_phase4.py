@@ -25,7 +25,7 @@ def client() -> Iterator[TestClient]:
         ("post", "/verification/national-id/start"),
         ("post", "/verification/national-id/refresh"),
         ("post", "/verification/email/request"),
-        ("get", "/admin/verifications/pending"),
+        ("get", "/admin/verifications"),
     ],
 )
 def test_phase4_endpoints_require_auth(client: TestClient, method: str, path: str) -> None:

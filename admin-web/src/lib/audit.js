@@ -111,6 +111,12 @@ const VERB = {
   get 'account.restore'() { return t('Restored an account'); },
   get 'user.create'() { return t('Created an account'); },
   get 'user.admin_registered'() { return t('Set up an Admin account'); },
+  get 'user.admin_created'() { return t('Created an Admin account'); },
+  get 'user.admin_updated'() { return t('Edited an Admin account'); },
+  get 'user.admin_email_set'() { return t('Set an Admin’s email'); },
+  get 'user.admin_password_link'() { return t('Sent an Admin a password link'); },
+  get 'user.admin_deactivated'() { return t('Turned off an Admin account'); },
+  get 'user.admin_reactivated'() { return t('Turned on an Admin account'); },
   get 'user.coordinator_created'() { return t('Created a Coordinator account'); },
   get 'user.coordinator_updated'() { return t('Edited a Coordinator account'); },
   get 'user.coordinator_moved'() { return t('Moved a Coordinator'); },
@@ -243,6 +249,7 @@ const DETAIL = {
     return m.note ? `${said} (${m.note})` : said;
   },
   'water_reading.create': (m) => sourceWorked(SOURCE[m.source_type], m.worked ?? (m.level_pct == null ? null : m.level_pct > 0)),
+  'map_layer.create': mapEntry,
   'map_layer.update': mapEntry,
   'map_layer.delete': mapEntry,
   'hydrant.override': checkFound,
@@ -279,7 +286,7 @@ export function detailLines(r) {
     return [joined(m.organization, m.notes ?? m.note)];
   }
   if (m.notes) return [m.notes];
-  const account = m.responder ?? m.coordinator;
+  const account = m.responder ?? m.coordinator ?? m.admin;
   if (account) {
     const changed = (m.changed ?? []).map((key) => FIELD[key] ?? key).join(', ');
     return [joined(account, m.moved_to ? t('to {org}', { org: m.moved_to }) : null, changed)];

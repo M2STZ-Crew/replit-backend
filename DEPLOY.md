@@ -8,7 +8,7 @@ genuinely free tier with no credit card.
 | FastAPI backend | **Render** (Docker) | 512 MB, sleeps when idle | $0 |
 | Admin Console (`admin-web`) | **Vercel** or Cloudflare Pages | unlimited static builds | $0 |
 | Database + storage | **Supabase** (already there) | 500 MB DB, 1 GB storage | $0 |
-| Mobile app | **APK file** on Drive, or Firebase App Distribution | — | $0 |
+| Mobile app | **Google Play** (`docs/play-release.md` in the app's repository) | — | $0 |
 
 Four deployments in total. The two consoles are separate SPAs by design (Master
 Context v10 §3.1), so they are two projects on the host, not one project with a
@@ -112,9 +112,10 @@ makes the phone's map silently fall back to plain OpenStreetMap tiles.
 
 ## 3. Mobile app
 
-The app is not deployed to a host. You compile an APK with the backend URL
-**baked in at build time** and hand people the file. There is no settings screen
-that can change the URL afterwards, so a wrong value means rebuilding.
+People get RepLiT from **Google Play** only (January 2027); a merge to the app's `main`
+sends the new version there. What follows builds a copy for a phone of your own, with the
+backend URL **baked in at build time**. There is no settings screen that can change the URL
+afterwards, so a wrong value means rebuilding.
 
 > The Flutter project is `M2STZ-Crew/replit-android`, cloned locally at
 > `C:\Users\Admin\AndroidStudioProjects\mobile`. It is **not**
@@ -161,8 +162,8 @@ signingConfig = signingConfigs.getByName("debug")
 ```
 
 A debug-signed release APK installs and runs normally, and Firebase push still
-works — FCM does not require a registered SHA-1 fingerprint. That is enough for
-a demo and for pilot handsets.
+works — FCM does not require a registered SHA-1 fingerprint. That is enough to
+try something on your own phone.
 
 What it costs: that build can never go to the Play Store, and it can never be
 updated by a build signed with a different key. Android treats a changed signing
@@ -180,15 +181,9 @@ being able to update the app again.
 
 ### 3.4 Distribute
 
-**Google Drive link.** Upload `app-release.apk`, share the link, and tell people
-they will have to allow "install from unknown sources" once — Android shows this
-prompt for any app not from the Play Store, and it is normal for a capstone
-build.
-
-**Firebase App Distribution** is the alternative: free, already half-configured
-because the project uses FCM, and testers get a proper install prompt plus
-notifications of new builds. Worth it once more than two or three people need
-the app.
+Only through Google Play. Hand nobody the file: it is signed with a test key that
+other laptops have too, nothing updates it, and the app says on it that it is
+outdated.
 
 ### 3.5 Once the backend is on HTTPS
 

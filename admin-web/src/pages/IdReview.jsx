@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '../api/client.js';
 import { useConsole } from '../components/ConsoleShell.jsx';
 import {
-  ConfirmDialog, EmptyState, Icon, PageHeader, Pager, StatePanel, usePager,
+  ConfirmDialog, EmptyState, Icon, PageHeader, Pager, StatePanel, useServerPager,
 } from '../components/ui/index.js';
 import ZoomablePhoto from '../components/ui/ZoomablePhoto.jsx';
 import { t } from '../i18n/i18n.jsx';
@@ -22,10 +22,19 @@ import Mark from '../components/ui/Mark.jsx';
  * The photos stay hidden until the reviewer opens each one, and the server
  * deletes them when the review is decided. The design's failure reason, ID
  * number and channel breakdown are not returned by the server, so the details
- * list what it does return. */
+ * list what it does return.
+ *
+ * v1.12.75: the server lists who waits, a page at a time, and gives one
+ * person's photos and details when they are opened. Whoever approves, approves
+ * what they saw: should new photos come in meanwhile, or the name or birth date
+ * change, the page shows that first. */
 
 const CLOCK = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 const DAY = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+// A day without a time.
+const BORN = new Intl.DateTimeFormat('en-PH', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+// The links to the photos work for 15 minutes.
+const FRESH_MS = 10 * 60_000;
 
 const TYPE = { get national_id() { return t('National ID'); } };
 
@@ -69,25 +78,28 @@ const nameOf = (item) => item.full_name || t('Unnamed citizen');
 
 export default function IdReview() {
   const { org, refreshQueues } = useConsole();
-  const [items, setItems] = useState([]);
-  const [phase, setPhase] = useState('loading');
+  const [list, setList] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [openId, setOpenId] = useState(null);
+  const [open, setOpen] = useState(null);
   const [notice, setNotice] = useState(null);
-  const { shown, pager } = usePager(items, { key: 'id-review' });
+  const { limit, offset, pager } = useServerPager(list?.total, { key: 'id-review' });
 
+  const asked = useRef(0);
   const load = useCallback(async () => {
-    setPhase('loading');
+    asked.current += 1;
+    const mine = asked.current;
+    setLoading(true);
     setError(null);
     try {
-      const rows = await api.pendingVerifications();
-      setItems(Array.isArray(rows) ? rows : []);
-      setPhase('ready');
+      const page = await api.verifications({ limit, offset });
+      if (asked.current === mine) setList(page);
     } catch (e) {
-      setError(e.message || t('The reviews could not be loaded.'));
-      setPhase('error');
+      if (asked.current === mine) setError(e.message || t('The reviews could not be loaded.'));
+    } finally {
+      if (asked.current === mine) setLoading(false);
     }
-  }, []);
+  }, [limit, offset]);
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
@@ -96,10 +108,13 @@ export default function IdReview() {
     return () => clearTimeout(t);
   }, [notice]);
 
-  const open = items.find((i) => i.id === openId) ?? null;
+  function back() {
+    setOpen(null);
+    load();
+  }
 
   async function decided(message) {
-    setOpenId(null);
+    setOpen(null);
     setNotice(message);
     refreshQueues?.();
     await load();
@@ -108,7 +123,7 @@ export default function IdReview() {
   if (open) {
     return (
       <>
-        <Review item={open} onBack={() => setOpenId(null)} onDecided={decided} />
+        <Review row={open} onBack={back} onDecided={decided} />
         {notice && <div className="rpl-toast" role="status"><Mark name="check" />{notice}</div>}
       </>
     );
@@ -121,23 +136,23 @@ export default function IdReview() {
         title={t('ID reviews')}
         description={t('National IDs that citizens sent. Run each QR code through PhilSys Check, then decide.')}
         actions={(
-          <button type="button" className="rpl-button rpl-button--secondary" onClick={load} disabled={phase === 'loading'}>{t('Refresh')}</button>
+          <button type="button" className="rpl-button rpl-button--secondary" onClick={load} disabled={loading}>{t('Refresh')}</button>
         )}
       />
 
-      {phase === 'loading' ? (
-        <StatePanel kind="loading" skeleton="cards" rows={4} title={t('Loading reviews…')} busy />
-      ) : phase === 'error' ? (
+      {error ? (
         <StatePanel kind="error" title={t('The reviews couldn’t load')} description={error} onRetry={load} />
-      ) : items.length === 0 ? (
+      ) : !list ? (
+        <StatePanel kind="loading" skeleton="cards" rows={4} title={t('Loading reviews…')} busy />
+      ) : list.total === 0 ? (
         <EmptyState icon="verification" title={t('Nothing waiting')}>{t('National IDs that citizens send appear here.')}</EmptyState>
       ) : (
-        <section className="rpl-panel" aria-labelledby="rpl-idr-waiting">
-          <h2 className="rpl-decision-title" id="rpl-idr-waiting">{t('Waiting ·')}{' '}{items.length}</h2>
+        <section className="rpl-panel" aria-labelledby="rpl-idr-waiting" aria-busy={loading || undefined}>
+          <h2 className="rpl-decision-title" id="rpl-idr-waiting">{t('Waiting ·')}{' '}{list.total}</h2>
           <ul className="rpl-idr-list">
-            {shown.map((item) => (
+            {list.items.map((item) => (
               <li key={item.id}>
-                <button type="button" className="rpl-idr-row" onClick={() => setOpenId(item.id)}>
+                <button type="button" className="rpl-idr-row" onClick={() => setOpen(item)}>
                   <span className="rpl-idr-plate" aria-hidden="true"><Icon name="verification" /></span>
                   <span className="rpl-cell-text">
                     <span className="rpl-cell-title">{nameOf(item)}</span>
@@ -154,7 +169,7 @@ export default function IdReview() {
         </section>
       )}
 
-      {phase === 'ready' && items.length > 0 && (
+      {!error && list?.total > 0 && (
         <div className="rpl-alert rpl-alert--info">
           <span className="rpl-alert-mark" aria-hidden="true">i</span>
           <p className="rpl-alert-body">{t('Photos stay hidden until you open a review, and they are deleted when you decide.')}</p>
@@ -230,36 +245,103 @@ function PhilSysSteps({ item }) {
   );
 }
 
-function Review({ item, onBack, onDecided }) {
+/* One person's review. `row` is their line in the list; the photos and details
+ * are read here, and again before the photos' links run out. */
+function Review({ row, onBack, onDecided }) {
+  const [item, setItem] = useState(null);
+  const [unread, setUnread] = useState(null);
+  // Somebody else decided it, or the account is gone.
+  const [gone, setGone] = useState(false);
+  // What was shown is no longer what is there.
+  const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
   const [result, setResult] = useState(null);
-  const name = nameOf(item);
+  const name = nameOf(item ?? row);
   const failed = RESULTS.find((r) => r.key === result)?.reason ? result : null;
+
+  const seen = useRef(null);
+  const readAt = useRef(0);
+  const read = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setUnread(null);
+    try {
+      const now = await api.verification(row.id);
+      if (seen.current && seen.current !== now.seen) {
+        setChanged(true);
+        setResult(null);
+      }
+      seen.current = now.seen;
+      readAt.current = Date.now();
+      setItem(now);
+    } catch (e) {
+      // What was read stays when only a later check of it fails.
+      if (e.status === 404) setGone(true);
+      else if (!quiet) setUnread(e.message || t('This review could not be loaded.'));
+    }
+  }, [row.id]);
+  useEffect(() => { read(); }, [read]);
+
+  useEffect(() => {
+    const again = () => {
+      if (!document.hidden && seen.current && Date.now() - readAt.current > FRESH_MS) read({ quiet: true });
+    };
+    const timer = setInterval(again, 60_000);
+    // A computer that slept finds its links run out.
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [read]);
 
   async function approve() {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.approveVerification(item.id, result);
+      const res = await api.approveVerification(item.id, item.seen, result);
       await onDecided(t('ID approved and photos deleted. {name} is now at {percent}%.', { name, percent: res?.verified_percent ?? '—' }));
     } catch (e) {
-      setError(e.message || t('The ID was not approved. Try again.'));
+      if (e.code === 'look_again' || e.status === 404) await read({ quiet: true });
+      else setError(e.message || t('The ID was not approved. Try again.'));
       setBusy(false);
     }
   }
 
   async function askAgain() {
     if (!reason.trim()) throw new Error(t('Say what they should fix — they read this in the app.'));
-    await api.rejectVerification(item.id, reason.trim(), failed);
+    try {
+      await api.rejectVerification(item.id, item.seen, reason.trim(), failed);
+    } catch (e) {
+      if (e.code !== 'look_again' && e.status !== 404) throw e;
+      setAsking(false);
+      await read({ quiet: true });
+      return;
+    }
     setAsking(false);
     await onDecided(t('{name} was asked to try again. Their photos were deleted.', { name }));
   }
 
+  if (gone || unread || !item) {
+    return (
+      <div className="rpl-page rpl-incident">
+        <BackButton onClick={onBack}>{t('All ID reviews')}</BackButton>
+        <PageHeader eyebrow={t('ID review · Citizen account')} title={name} />
+        {gone ? (
+          <EmptyState icon="verification" title={t('No longer waiting')}>{t('Another reviewer decided it, or the account was deleted.')}</EmptyState>
+        ) : unread ? (
+          <StatePanel kind="error" title={t('The review couldn’t load')} description={unread} onRetry={() => read()} />
+        ) : (
+          <StatePanel kind="loading" skeleton="cards" rows={3} title={t('Loading the review…')} busy />
+        )}
+      </div>
+    );
+  }
+
   const details = [
     [t('Name entered'), name],
+    [t('Birth date entered'), item.date_of_birth ? BORN.format(new Date(item.date_of_birth)) : t('Not on record')],
     [t('Email'), item.email || t('Not on record')],
     [t('ID type'), TYPE[item.type] ?? item.type],
     [t('Checked by'), item.provider ? item.provider.replace(/^\w/, (c) => c.toUpperCase()) : '—'],
@@ -275,7 +357,18 @@ function Review({ item, onBack, onDecided }) {
         description={t('Sent for a manual review at {time} · {waiting}.', { time: item.submitted_at ? CLOCK.format(new Date(item.submitted_at)) : '—', waiting: waiting(item.submitted_at) })}
       />
 
-      <div className="rpl-idr-grid">
+      {changed && (
+        <div className="rpl-alert rpl-alert--warn" role="alert">
+          <span className="rpl-alert-mark" aria-hidden="true">!</span>
+          <div className="rpl-alert-text">
+            <p className="rpl-alert-title">{t('This changed while you were looking')}</p>
+            <p className="rpl-alert-body">{t('They sent new photos, or changed their name or birth date. Check everything again before you decide.')}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Other photos are hidden again. */}
+      <div className="rpl-idr-grid" key={item.seen}>
         <Photo label={t('National ID photo')} url={item.id_image_url} />
         <Photo label={t('Selfie')} url={item.selfie_image_url} />
         <Photo label={t('QR code')} url={item.qr_image_url} />

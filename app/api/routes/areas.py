@@ -101,7 +101,8 @@ async def get_area(area_id: UUID, user: CurrentUser, db: DatabaseDep) -> AreaDet
                a.centroid_lng, a.report_count, a.confidence_score,
                a.confidence_band::text as confidence_band,
                a.alarm_level::text as alarm_level, a.reported_at, a.updated_at,
-               a.n_score, a.s_score, a.v_score, a.parent_area_id, a.version,
+               a.n_score, a.s_score, a.v_score, a.parent_area_id, a.merged_into_area_id,
+               a.version,
                -- What is burning, and which team said (v1.12.38: "make all of
                -- the user aware in the details of the incident"); never the
                -- person. Through to_jsonb, as the staff detail reads them.
@@ -124,19 +125,22 @@ async def get_area(area_id: UUID, user: CurrentUser, db: DatabaseDep) -> AreaDet
     )
     if area is None:
         raise NotFoundError("Area not found.")
-    reports = await db.fetch(
-        """
-        select r.id, r.device_lat, r.device_lng, r.has_exif, r.gps_discrepancy_flag,
-               r.user_verified_percent, r.created_at
-        from public.area_reports ar
-        join public.reports r on r.id = ar.report_id
-        where ar.area_id = $1
-        order by r.created_at asc
-        """,
-        area_id,
-    )
     data = dict(area)
-    data["reports"] = [dict(r) for r in reports]
+    # Where each report was sent from is the home of whoever sent it: for the teams.
+    # Anybody signed in could read it, of past fires too (v1.12.75).
+    if user.role != "general_user":
+        reports = await db.fetch(
+            """
+            select r.id, r.device_lat, r.device_lng, r.has_exif, r.gps_discrepancy_flag,
+                   r.user_verified_percent, r.created_at
+            from public.area_reports ar
+            join public.reports r on r.id = ar.report_id
+            where ar.area_id = $1
+            order by r.created_at asc
+            """,
+            area_id,
+        )
+        data["reports"] = [dict(r) for r in reports]
     # Whether anyone was there to hear it, while nobody has answered it.
     if area["status"] == "reported":
         data["stations_reached"] = (await stations_reached(db, [area_id])).get(area_id)
