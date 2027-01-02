@@ -5,10 +5,8 @@
   for now): every 10 minutes the service reads the app's newest release, and
   everyone on an Android phone on an older version is told once per version,
   by push and in their inbox (app/workers/app_updates.py).
-- "remove the build number. it is just the version of app will be remain seen
-  in any platforms": the APK download page shows the version alone, and reads
-  the notes' "What's new:" list (releases before app 1.12.37 said "New for
-  testers:").
+- Since v1.12.75 only the file from the old download page is told, that it is
+  outdated and where the new one is (2 Jan 2027).
 - "the first fire organization will fill out so that the second or next fire
   organization arrived will not fill that out": only a fire team says what is
   burning, the first to answer; after that only that team corrects it.
@@ -17,7 +15,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -36,9 +33,10 @@ from app.workers.app_updates import (
     INBOX_TYPE,
     LATEST_RELEASE_URL,
     announce,
+    inbox_copy,
     is_older,
     latest_version,
-    update_copy,
+    outdated_copy,
     version_from,
 )
 
@@ -111,14 +109,21 @@ def test_a_phone_on_the_release_or_after_it_is_not() -> None:
     assert not is_older("1.13.0 (70)", "1.12.37")
 
 
-def test_the_push_says_new_update_in_the_readers_language() -> None:
-    assert update_copy("en", "1.12.37") == (
-        "New Update!",
-        "RepLiT 1.12.37 is ready. Tap to update.",
+def test_the_push_says_it_is_outdated_in_the_readers_language() -> None:
+    assert outdated_copy("en") == (
+        "This RepLiT is outdated",
+        "Get the new one from Google Play. Tap here.",
     )
-    title, body = update_copy("tl", "1.12.37")
-    assert title == "May Bagong Update!"
-    assert "1.12.37" in body
+    title, body = outdated_copy("tl")
+    assert title == "Luma na ang RepLiT na ito"
+    assert "Google Play" in body
+
+
+def test_the_list_of_alerts_is_right_on_the_new_copy_too() -> None:
+    for language in ("en", "tl"):
+        title, body = inbox_copy(language)  # type: ignore[arg-type]
+        assert "Google Play" in title and "download page" in body
+        assert not {"outdated", "luma"} & {w.lower() for w in f"{title} {body}".split()}
 
 
 # --------------------------------------------------------------------------- #
@@ -182,7 +187,8 @@ async def test_everyone_behind_hears_of_it_once_by_push_and_inbox() -> None:
     assert ">= string_to_array($1, '.')::int[]" in query
 
     by_title = {p["title"]: p for p in push.sent}
-    english, filipino = by_title["New Update!"], by_title["May Bagong Update!"]
+    english = by_title["This RepLiT is outdated"]
+    filipino = by_title["Luma na ang RepLiT na ito"]
     assert english["tokens"] == [f"token-{behind}-1.12.36 (58)"]
     assert filipino["tokens"] == [f"token-{tagalog}-1.12.30"]
     for sent in push.sent:
@@ -196,8 +202,9 @@ async def test_everyone_behind_hears_of_it_once_by_push_and_inbox() -> None:
     inbox = [c for c in db.calls if c[0] == "execute" and "public.notifications" in c[1][0]]
     assert len(inbox) == 2
     for call in inbox:
-        _, users, type_, _title, _body, data = call[1]
+        _, users, type_, title, body, data = call[1]
         assert type_ == INBOX_TYPE
+        assert (title, body) == inbox_copy("en" if behind in users else "tl")
         assert json.loads(data) == {"version": "1.12.37"}
         assert set(users) <= {behind, tagalog}
     order = [c[0] for c in db.calls]
@@ -242,20 +249,6 @@ def test_the_app_starts_and_stops_the_check() -> None:
     main = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
     assert "start_app_updates_scheduler()" in main
     assert "shutdown_app_updates_scheduler()" in main
-
-
-# --------------------------------------------------------------------------- #
-# The download page: the version alone
-# --------------------------------------------------------------------------- #
-def test_the_download_page_shows_the_version_alone() -> None:
-    page = (ROOT / "apk-web" / "index.html").read_text(encoding="utf-8")
-    assert "(build " not in page
-    assert "function versionOf(release)" in page
-    # Older files are shown without their build number too.
-    assert "function fileOf(name)" in page
-    assert "strong.textContent = fileOf(apk.name);" in page
-    # "What's new:" from 1.12.37 on, "New for testers:" before it.
-    assert re.search(r"what\['’\]s new\|new for testers", page)
 
 
 # --------------------------------------------------------------------------- #

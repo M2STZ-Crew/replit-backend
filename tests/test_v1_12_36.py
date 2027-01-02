@@ -66,9 +66,36 @@ def auth() -> Iterator[_Auth]:
     app.dependency_overrides.clear()
 
 
-def _login(email: str = "maria@example.com", password: str = "wrong") -> httpx.Response:
+def _login(
+    email: str = "maria@example.com", password: str = "wrong", *, of: str | None = None
+) -> httpx.Response:
     with TestClient(app) as client:
-        return client.post("/auth/login", json={"email": email, "password": password})
+        return client.post(
+            "/auth/login",
+            json={"email": email, "password": password},
+            headers={"cf-connecting-ip": of} if of else None,
+        )
+
+
+def test_a_stranger_keeps_nobody_out(auth: _Auth) -> None:
+    """Whoever knows a station's address may lock themselves out, not the station
+    (v1.12.75)."""
+    for _ in range(password_attempts.MAX_WRONG):
+        assert _login(of="198.51.100.9").status_code == 401
+    assert _login(of="198.51.100.9", password=RIGHT).status_code == 429
+    assert _login(password=RIGHT).status_code == 200
+    # Their count is theirs: the station signing in doesn't give them five more.
+    assert _login(of="198.51.100.9").status_code == 429
+
+
+def test_fifty_from_everywhere_and_it_waits_for_all(auth: _Auth) -> None:
+    for i in range(password_attempts.MAX_IN_ALL):
+        assert _login(of=f"198.51.100.{i // 4}").status_code == 401
+    assert _login(password=RIGHT).status_code == 429
+    with TestClient(app) as client:
+        reset = {"access_token": "a" * 40, "password": "a-new-password-2026"}
+        assert client.post("/auth/reset-password", json=reset).status_code == 200
+    assert _login(password=RIGHT).status_code == 200
 
 
 def test_five_wrong_passwords_and_the_account_waits(auth: _Auth) -> None:

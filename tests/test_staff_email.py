@@ -16,6 +16,7 @@ What these pin:
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -77,9 +78,17 @@ class _Db:
             **user,
         }
         self.updates: list[str] = []
+        self.password = "$2a$10$of-the-day-it-was-sent"
+        self.unreadable = False
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
         return dict(self.user)
+
+    async def fetchval(self, query: str, *args: Any) -> str:
+        assert "encrypted_password from auth.users" in query
+        if self.unreadable:
+            raise RuntimeError("permission denied for table users")
+        return self.password
 
     async def execute(self, query: str, *args: Any) -> str:
         q = " ".join(query.split())
@@ -139,11 +148,13 @@ def _path(link: str) -> str:
     return "/" + link.split("://", 1)[1].split("/", 1)[1]
 
 
-def test_the_password_link_confirms_then_opens_the_page(client: TestClient) -> None:
+async def test_the_password_link_confirms_then_opens_the_page(client: TestClient) -> None:
     db, auth = _Db(), _Auth()
     _wire(db, auth)
     uid = uuid4()
-    link = password_link(uid, PERSONAL, timedelta(days=3))
+    link = await password_link(db, uid, PERSONAL, timedelta(days=3))
+    says = base64.urlsafe_b64decode(link.split("token=")[1].split(".")[0] + "==").decode()
+    assert '"m":"' in says and db.password not in says, "a mark of it, and no more"
 
     r = client.get(_path(link), follow_redirects=False)
 
@@ -155,15 +166,36 @@ def test_the_password_link_confirms_then_opens_the_page(client: TestClient) -> N
     assert auth.links[0]["redirect_to"].endswith("/auth/reset-password")
 
 
+async def test_it_is_used_up_once_a_password_was_set(client: TestClient) -> None:
+    """An old or forwarded email set it again, after its owner had (v1.12.75)."""
+    db, auth = _Db(), _Auth()
+    _wire(db, auth)
+    link = await password_link(db, uuid4(), PERSONAL, timedelta(days=3))
+    db.password = "$2a$10$their-own"
+    r = client.get(_path(link), follow_redirects=False)
+    assert r.status_code == 400 and "This link has been used" in r.text
+    assert auth.links == [] and db.updates == []
+
+
+async def test_a_link_without_a_mark_works_until_it_runs_out(client: TestClient) -> None:
+    """Those sent before v1.12.75, and where the password's record can't be read."""
+    db, auth = _Db(), _Auth()
+    db.unreadable = True
+    _wire(db, auth)
+    link = await password_link(db, uuid4(), PERSONAL, timedelta(days=3))
+    db.password, db.unreadable = "$2a$10$their-own", False
+    assert client.get(_path(link), follow_redirects=False).status_code == 303
+
+
 @pytest.mark.parametrize(
     "user", [{"personal_email": "someone.else@example.com"}, {"is_active": False}]
 )
-def test_the_password_link_does_nothing_for_another_address_or_a_closed_account(
+async def test_the_password_link_does_nothing_for_another_address_or_a_closed_account(
     client: TestClient, user: dict[str, Any]
 ) -> None:
     db, auth = _Db(**user), _Auth()
     _wire(db, auth)
-    r = client.get(_path(password_link(uuid4(), PERSONAL, timedelta(hours=1))))
+    r = client.get(_path(await password_link(db, uuid4(), PERSONAL, timedelta(hours=1))))
     assert r.status_code == 400
     assert "This link has expired" in r.text
     assert auth.links == [] and db.updates == []
@@ -240,6 +272,34 @@ def test_a_confirmed_one_stays_until_the_new_one_is(client: TestClient) -> None:
     assert len(mail.sent) == 2
     db.user["personal_email"] = "a.third@example.com"
     assert client.get(_path(link)).status_code == 400
+
+
+def test_the_wait_counts_for_the_account_whatever_the_address(client: TestClient) -> None:
+    """A new address in each request skipped it: the day's emails were gone (v1.12.75)."""
+    db, mail = _Db(personal_email=None), _Mail()
+    _wire(db, mail=mail)
+    user = _staff()
+    app.dependency_overrides[get_current_user] = lambda: user
+    assert client.put("/auth/me/personal-email", **_asks_for("one@example.com")).is_success
+    # The same once more: the first email is on its way.
+    assert client.put("/auth/me/personal-email", **_asks_for("one@example.com")).is_success
+    r = client.put("/auth/me/personal-email", **_asks_for("two@example.com"))
+    assert (r.status_code, r.json()["error"]) == (429, "email_link_cooldown")
+    assert "one@example.com" in r.json()["message"]
+    assert [m["to"] for m in mail.sent] == ["one@example.com"]
+    assert db.user["personal_email"] == "one@example.com", "the one the link went to"
+
+
+def test_ten_links_a_day_for_one_account(client: TestClient) -> None:
+    db, mail = _Db(personal_email=None), _Mail()
+    _wire(db, mail=mail)
+    user = _staff()
+    app.dependency_overrides[get_current_user] = lambda: user
+    for n in range(12):
+        staff_email._last_verify.clear()  # not the wait of a minute
+        r = client.put("/auth/me/personal-email", **_asks_for(f"mine{n}@example.com"))
+    assert (r.status_code, r.json()["error"]) == (429, "limit_reached")
+    assert len(mail.sent) == 10 and db.user["personal_email"] == "mine9@example.com"
 
 
 def test_a_confirmed_address_is_not_sent_again(client: TestClient) -> None:

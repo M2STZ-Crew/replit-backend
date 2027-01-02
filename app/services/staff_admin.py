@@ -14,17 +14,23 @@ link and things"). One set of rules for both:
   to another organization of the same agency. Not while they are on a fire.
 * **A testing Admin** finds and makes testing accounts only, and nobody else
   finds those (v1.12.66).
+* **Admins' own accounts** (v1.12.75) are the central hub's and the system Admin's:
+  a second one for an organization, and off again when someone leaves or a
+  password is stolen. Until then only the whole organization could be
+  suspended, and for the hub there was no way at all.
 * No password passes through the console. The link goes to their own email. An
   Admin fills that in where there is none or it was never confirmed; once
   confirmed, only they change it, from Profile.
 * Every change is in the audit log.
 
-The routes are app/api/routes/admin_responders.py and org_accounts.py.
+The routes are app/api/routes/admin_responders.py, org_accounts.py and
+admin_accounts.py.
 """
 
 from __future__ import annotations
 
 import secrets
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -46,6 +52,8 @@ from app.realtime.manager import manager
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.organization import CoordinatorCreateRequest
 from app.schemas.team import (
+    AdminAccount,
+    AdminAccountCreate,
     AdminCoordinator,
     AdminResponder,
     AdminResponderCreate,
@@ -57,10 +65,15 @@ from app.services.access import admin_access
 from app.services.audit import record_audit
 from app.services.names import clean_name, is_valid_name
 from app.services.phone_verification import normalize_ph_mobile
-from app.services.practice import org_kind_sql, recipients_sql
+from app.services.practice import ADDRESS_LEAD, org_kind_sql, recipients_sql
 from app.services.push_tokens import PHONE
-from app.services.responder_accounts import AGENCY_CODES, is_staff_address
-from app.services.responder_lifecycle import COORDINATOR, RESPONDER, StaffKind
+from app.services.responder_accounts import (
+    AGENCY_CODES,
+    admin_email,
+    is_staff_address,
+    organization_part,
+)
+from app.services.responder_lifecycle import ADMIN, COORDINATOR, RESPONDER, StaffKind
 from app.services.staff_links import RESET_FOR, password_link, reset_email
 
 log = get_logger(__name__)
@@ -68,6 +81,7 @@ log = get_logger(__name__)
 _MODELS: dict[StaffKind, type[AdminResponder]] = {
     RESPONDER: AdminResponder,
     COORDINATOR: AdminCoordinator,
+    ADMIN: AdminAccount,
 }
 
 # $1 is the organization whose accounts the caller manages; null is everyone's.
@@ -178,6 +192,30 @@ def _target(admin: AuthenticatedUser, requested: UUID | None, kind: StaffKind) -
     return target
 
 
+async def _admin_address(db: Database, org: Any, *, practice: bool) -> str:
+    """What the next Admin of this organization signs in with."""
+    city = await db.fetchval(
+        "select to_jsonb(o) ->> 'city' from public.organizations o where o.id = $1", org["id"]
+    )
+    rows = await db.fetch(
+        "select email, primary_org_id from public.users where role = 'admin' "
+        "and email is not null"
+    )
+    lead = ADDRESS_LEAD if practice else ""
+    return admin_email(
+        [str(r["email"]) for r in rows if r["primary_org_id"] == org["id"]],
+        [str(r["email"]) for r in rows if r["primary_org_id"] != org["id"]],
+        otherwise=lead + organization_part(str(org["name"]), city),
+    )
+
+
+def _shown(kind: StaffKind, row: Any) -> AdminResponder:
+    values = dict(row)
+    if kind == ADMIN:
+        values["phone"] = None  # new incidents ring in their console
+    return _MODELS[kind].model_validate(values)
+
+
 # --------------------------------------------------------------------------- #
 # Reads
 # --------------------------------------------------------------------------- #
@@ -191,7 +229,7 @@ async def one(
     )
     if row is None:
         raise NotFoundError(f"No {kind.noun} of yours has that id.")
-    return _MODELS[kind].model_validate(dict(row))
+    return _shown(kind, row)
 
 
 async def everyone(
@@ -204,7 +242,14 @@ async def everyone(
         "u.full_name nulls last, u.email",
         scope_of(admin, kind),
     )
-    return [_MODELS[kind].model_validate(dict(r)) for r in rows]
+    return [_shown(kind, r) for r in rows]
+
+
+async def preview_admin_address(
+    db: Database, admin: AuthenticatedUser, organization_id: UUID
+) -> str:
+    org = await _organization(db, admin, organization_id, ADMIN)
+    return await _admin_address(db, org, practice=admin.is_practice)
 
 
 async def preview_address(
@@ -231,16 +276,17 @@ async def create(
     email_client: BrevoEmailClient,
     request: Request | None,
     admin: AuthenticatedUser,
-    payload: AdminResponderCreate | CoordinatorCreateRequest,
+    payload: AdminResponderCreate | CoordinatorCreateRequest | AdminAccountCreate,
     kind: StaffKind,
 ) -> tuple[AdminResponder, bool, str | None]:
     """An account of the organization's agency, emailed a link to set a
     password: the account, whether the email went, and why not."""
+    of_admin = isinstance(payload, AdminAccountCreate)
     org_id = _target(admin, payload.organization_id, kind)
     first = payload.first_name.strip()
     last = payload.last_name.strip()
     full_name = valid_name(f"{first} {last}")
-    title = _optional(payload.title)
+    title = None if isinstance(payload, AdminAccountCreate) else _optional(payload.title)
     mobile = _mobile(payload.mobile)
     personal = lifecycle.own_email(str(payload.personal_email), kind)
     assert personal is not None  # the schemas require one
@@ -256,6 +302,9 @@ async def create(
         password=secrets.token_urlsafe(24),
         kind=kind,
         practice=admin.is_practice,
+        next_one=(
+            partial(_admin_address, db, org, practice=admin.is_practice) if of_admin else None
+        ),
     )
     try:
         async with db.acquire() as conn, conn.transaction():
@@ -263,7 +312,7 @@ async def create(
                 conn,
                 kind,
                 new_id,
-                agency=agency,
+                agency=None if of_admin else agency,
                 org_id=org_id,
                 full_name=full_name,
                 mobile=mobile,
@@ -271,7 +320,8 @@ async def create(
                 personal=personal,
                 practice=admin.is_practice,
             )
-            await lifecycle.put_on_roster(conn, kind, org_id, new_id, title)
+            if not of_admin:
+                await lifecycle.put_on_roster(conn, kind, org_id, new_id, title)
             await record_audit(
                 conn,
                 request,
@@ -295,6 +345,7 @@ async def create(
         raise
 
     sent, detail = await lifecycle.send_welcome(
+        db,
         email_client,
         user_id=new_id,
         name=full_name,
@@ -498,7 +549,9 @@ async def send_link(
                 )
                 if done.endswith(" 0"):
                     raise ConflictError(
-                        "They confirmed their email. Only they can change it, in Profile.",
+                        "They confirmed their email, so the link can only go there."
+                        if kind == ADMIN
+                        else "They confirmed their email. Only they can change it, in Profile.",
                         error_code="personal_email_confirmed",
                     )
                 await record_audit(
@@ -512,7 +565,7 @@ async def send_link(
                     after_state={"personal_email": to},
                     metadata={kind.key: who.full_name},
                 )
-        link: Any = password_link(user_id, to, RESET_FOR)
+        link: Any = await password_link(db, user_id, to, RESET_FOR)
     else:
         # An account from before made addresses signs in with a real mailbox.
         to = who.email
@@ -569,6 +622,10 @@ async def deactivate(
     kind: StaffKind,
 ) -> AdminResponder:
     """Turn off: sign-in stops and a live response is released."""
+    if user_id == admin.id:
+        raise ConflictError(
+            "You can't turn off the account you're signed in with.", error_code="own_account"
+        )
     who = await one(db, admin, user_id, kind)
     if not who.is_active:
         return who

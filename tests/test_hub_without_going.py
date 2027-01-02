@@ -10,7 +10,8 @@ the fire, and everybody else still has to be going (26 Nov 2026).
 from __future__ import annotations
 
 import inspect
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -121,12 +122,25 @@ class _Db:
         self.going = going
         self.pressed = 0
 
+    @asynccontextmanager
+    async def acquire(self) -> AsyncIterator[_Db]:
+        yield self
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        yield
+
+    async def execute(self, query: str, *_: Any) -> None:
+        assert "pg_advisory_xact_lock" in query
+
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
         if "from public.fire_codes" in query:
             return {
                 "code_number": self.code, "name": "A code", "target_role": "response_team",
                 "target_agency": None, "is_active": True,
             }
+        if "from public.fire_code_events" in query:
+            return None  # Not pressed a moment ago.
         assert "insert into public.fire_code_events" in query
         self.pressed += 1
         return {

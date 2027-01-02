@@ -66,6 +66,8 @@ class _Conn:
         return NOW
 
     async def execute(self, query: str, *args: Any) -> str:
+        if "pg_advisory_xact_lock" in query:
+            return "SELECT 1"
         assert "audit_logs" in query
         self.db.audit.append(args[3])
         return "INSERT 0 1"

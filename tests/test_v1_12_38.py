@@ -109,6 +109,8 @@ async def test_new_accounts_never_confirmed_go_after_a_day(
 
     class Db:
         async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+            if "from storage.objects" in query:
+                return []
             # Residents only, made since the cut-off, a day old, never confirmed.
             assert "general_user" in query
             assert "created_at >= $1" in query

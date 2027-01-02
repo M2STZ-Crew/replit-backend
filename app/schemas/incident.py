@@ -34,6 +34,8 @@ class IncidentReportItem(BaseModel):
     # when a report that waited for a signal was written (v1.12.74).
     device_gps_accuracy_m: float | None = None
     place_by_hand: bool = False
+    # An app on the phone made its place up (v1.12.75).
+    place_mocked: bool = False
     written_at: datetime | None = None
 
 
@@ -54,6 +56,7 @@ class IncidentReportDetail(BaseModel):
     created_at: datetime
     device_gps_accuracy_m: float | None = None
     place_by_hand: bool = False
+    place_mocked: bool = False
     written_at: datetime | None = None
     # Prank strikes (v1.12.41): this report's, if staff marked it, and how many
     # its reporter has in effect, for weighing the report.
@@ -176,8 +179,19 @@ class IncidentSummary(BaseModel):
     place_exact_to_m: int | None = None
     # Nobody but a hand on the map says where it is.
     place_by_hand: bool = False
+    # Nobody but a fake-GPS app does (v1.12.75).
+    place_mocked: bool = False
     # Every report of it waited for a signal: when the last one was written.
     written_at: datetime | None = None
+
+
+class ClosedIncidents(BaseModel):
+    """A page of the closed incidents a search finds, the newest first (v1.12.75)."""
+
+    total: int
+    # How many it finds of each confidence, whichever of them is listed.
+    bands: dict[str, int]
+    items: list[IncidentSummary]
 
 
 class IncidentRoute(BaseModel):
@@ -341,6 +355,14 @@ class IncidentRejectRequest(BaseModel):
         description=(
             "How many reports the screen showed when Reject was pressed (v1.12.74). With "
             "more by now: 409 new_report."
+        ),
+    )
+    status_seen: str | None = Field(
+        default=None,
+        max_length=40,
+        description=(
+            "The status the screen showed when Reject was pressed (v1.12.75). If somebody "
+            "accepted the fire or left for it since: 409 moved_on."
         ),
     )
 

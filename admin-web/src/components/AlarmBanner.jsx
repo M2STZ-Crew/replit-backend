@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { consoleOf, soundCategories } from '../lib/access.js';
+import { consoleOf, governsAll, soundCategories } from '../lib/access.js';
 import { otherCity } from '../lib/cities.js';
+import { floods } from '../lib/flood.js';
 import { play, slideOpen } from '../lib/motion.js';
 import { useLiveFeed } from '../live/LiveFeed.jsx';
 import { useFirstReport } from '../live/useFirstReport.js';
@@ -116,7 +117,8 @@ function Ringing({ inc, city, heard, now, onOpen, onShowOnMap, onStop }) {
 
 /* The incidents still ringing, on top of every screen until each is answered;
  * for whoever sets the alarm level, each new request to raise one (v1.12.62);
- * and, when the console has lost the server, that none can ring (v1.12.61).
+ * when the console has lost the server, that none can ring (v1.12.61); and for
+ * the central hub, many new fires in one city at once (v1.12.75; lib/flood.js).
  *
  * Opening one answers it and takes the admin to it; Acknowledge answers it in
  * place. It also says when the alarm cannot be heard — the browser holds sound
@@ -127,7 +129,7 @@ function Ringing({ inc, city, heard, now, onOpen, onShowOnMap, onStop }) {
  * (map/useNewFires.js). */
 export default function AlarmBanner({ onOpen, onOpenRequest, onShowOnMap, overMap, hasCard }) {
   const {
-    alarms, acknowledge, raises, dismissRaise, asks, dismissAsk, silent, refresh,
+    incidents, alarms, acknowledge, raises, dismissRaise, asks, dismissAsk, silent, refresh,
   } = useLiveFeed();
   const { console: access, org } = useConsole() ?? {};
   const sounding = soundCategories(access ?? consoleOf(null));
@@ -138,7 +140,8 @@ export default function AlarmBanner({ onOpen, onOpenRequest, onShowOnMap, overMa
   useTitleFlash(alarms.length);
 
   // Keep "n min ago" honest while the banner is up.
-  const timed = alarms.length + asks.length;
+  const flooded = governsAll(access) ? floods(incidents) : [];
+  const timed = alarms.length + asks.length + flooded.length;
   useEffect(() => {
     if (!timed) return undefined;
     setNow(Date.now());
@@ -147,8 +150,8 @@ export default function AlarmBanner({ onOpen, onOpenRequest, onShowOnMap, overMa
   }, [timed]);
 
   const told = hasCard ? alarms.filter((inc) => !hasCard(inc)) : alarms;
-  const muffled = (timed > 0 || raises.length > 0) && !canSound;
-  const shown = told.length + raises.length + asks.length;
+  const muffled = (alarms.length + asks.length + raises.length > 0) && !canSound;
+  const shown = told.length + raises.length + asks.length + flooded.length;
   if (!shown && !silent && !muffled) return null;
 
   const many = told.length > 1;
@@ -176,6 +179,17 @@ export default function AlarmBanner({ onOpen, onOpenRequest, onShowOnMap, overMa
           </div>
         </Slot>
       )}
+      {flooded.map(({ city, count }) => (
+        <Slot overMap={overMap} key={`flood-${city}`}>
+          <div className="rpl-alert rpl-alert--warn">
+            <span className="rpl-alert-mark" aria-hidden="true">!</span>
+            <div className="rpl-alert-text">
+              <p className="rpl-alert-title">{t('{count} new fires in {city} within 10 minutes', { count, city })}</p>
+              <p className="rpl-alert-body">{t('It may be one big fire, or false reports from many accounts. Compare their photos and who sent them.')}</p>
+            </div>
+          </div>
+        </Slot>
+      ))}
       {asks.map((r) => (
         <Slot overMap={overMap} key={alarmKey(r)}>
           <div className="rpl-alarm is-request">

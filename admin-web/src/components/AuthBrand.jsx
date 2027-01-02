@@ -64,7 +64,7 @@ function JoinSteps({ step, sentAt }) {
       title: t('Send this request'),
       text: sent && sentAt
         ? t('Sent {when}.', { when: sentAt })
-        : t('Your organization, its SEC certificate, roster and equipment.'),
+        : t('Your organization, its SEC certificate or a signed letter, roster and equipment.'),
     },
     {
       title: t('The central hub reviews it'),

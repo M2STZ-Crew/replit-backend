@@ -114,6 +114,14 @@ class AdminCoordinator(AdminResponder):
     role: Literal["sub_admin"] = "sub_admin"
 
 
+class AdminAccount(AdminResponder):
+    """An Admin on the central hub's Accounts screen (v1.12.75)."""
+
+    role: Literal["admin"] = "admin"
+    # Its organization's: an Admin's account has none of its own.
+    agency_type: str | None = None  # type: ignore[assignment]
+
+
 class AdminResponderCreate(BaseModel):
     """A new responder. The link to set a password goes to ``personal_email``."""
 
@@ -133,6 +141,32 @@ class AdminResponderCreated(BaseModel):
     responder: AdminResponder
     invite_email_sent: bool = False
     detail: str | None = None
+
+
+class AdminAccountCreate(BaseModel):
+    """Another Admin for an organization, or its first. The link to set a password goes
+    to ``personal_email``."""
+
+    first_name: str = Field(min_length=1, max_length=60)
+    last_name: str = Field(min_length=1, max_length=60, description="The full surname.")
+    personal_email: EmailStr
+    mobile: str | None = Field(default=None, max_length=32)
+    organization_id: UUID
+
+
+class AdminAccountCreated(BaseModel):
+    """The new Admin, and whether the email to them went out."""
+
+    admin: AdminAccount
+    invite_email_sent: bool = False
+    detail: str | None = None
+
+
+class AdminAccountUpdate(BaseModel):
+    """Only the fields sent change; an empty mobile clears it."""
+
+    full_name: str | None = Field(default=None, max_length=200)
+    mobile: str | None = Field(default=None, max_length=32)
 
 
 class AdminResponderUpdate(BaseModel):

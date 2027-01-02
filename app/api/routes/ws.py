@@ -53,6 +53,7 @@ from app.services.incident import (
 from app.services.map_feed import MAP_CHANNEL
 from app.services.one_device import (
     SignedInElsewhereError,
+    SignInEndedError,
     assert_newest_session,
     newest_sessions,
 )
@@ -95,7 +96,7 @@ async def authenticate_websocket(websocket: WebSocket) -> AuthenticatedUser | No
     session_id = claims.get("session_id")
     try:
         await assert_newest_session(database, user_id, session_id)
-    except SignedInElsewhereError:
+    except (SignedInElsewhereError, SignInEndedError):
         return None
     row = await database.fetchrow(CURRENT_USER_SQL, user_id)
     return None if row is None else _admitted({**row, "session_id": session_id})

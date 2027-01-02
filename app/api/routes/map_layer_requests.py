@@ -4,6 +4,10 @@ Sub-admins propose create/update/delete changes to map layers or equipment; admi
 approve (which applies the change) or reject. proposed_data is jsonb (no codec, so
 dumped/loaded explicitly).
 
+Who answers (v1.12.75): the fire Admins of the Coordinator's own city, who know the
+place, and the central hub. Until then every fire Admin of Metro Manila had every
+proposal in their list.
+
 What a testing Coordinator proposes is a testing Admin's to answer, and nobody
 else sees it (v1.12.66). Approving it changes nothing on the map: that is one
 for everybody.
@@ -20,12 +24,14 @@ from fastapi import APIRouter, Query, Request, status
 from app.api.deps import CurrentUser, DatabaseDep, MapRequestReviewer, StaffUser
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.core.logging import get_logger
+from app.schemas.auth import AuthenticatedUser
 from app.schemas.map_layer_request import (
     MapLayerRequestCreate,
     MapLayerRequestResponse,
     MapLayerReviewRequest,
 )
-from app.services.access import FIRE_AGENCIES
+from app.services.access import FIRE_AGENCIES, admin_access
+from app.services.alert_reach import city_sql
 from app.services.map_layer_apply import apply_map_layer_request
 from app.services.map_request_notify import tell_requester
 from app.services.practice import asked_by_kind_sql
@@ -34,6 +40,8 @@ log = get_logger(__name__)
 
 # The water layers fire coordinators manage (v1.12.43).
 _WATER_LAYERS = frozenset({"hydrant", "bodies_of_water", "underground_cistern"})
+
+_MOST_LISTED = 500
 
 router = APIRouter(prefix="/map-layer-requests", tags=["map-layer-requests"])
 
@@ -70,6 +78,10 @@ async def submit_request(
     """Submit a pending map-layer/equipment change request (sub-admin)."""
     if user.role != "sub_admin":
         raise ForbiddenError("Only a sub-admin may submit map-layer update requests.")
+    if payload.layer_type == "equipment":
+        # Anybody's could be named here, and it is no map layer: an organization
+        # changes its own directly (routes/equipment.py).
+        raise ForbiddenError("You change your organization's equipment without a request.")
     # Water resources are added, changed and switched off by fire coordinators
     # (v1.12.43, 19 Nov 2026: Fire Volunteer and BFP coordinators).
     if payload.layer_type in _WATER_LAYERS and user.agency_type not in FIRE_AGENCIES:
@@ -120,6 +132,20 @@ async def my_requests(
     return [MapLayerRequestResponse.model_validate(_row_to_dict(r)) for r in rows]
 
 
+def _theirs(admin: AuthenticatedUser, first: int) -> tuple[str, list[Any]]:
+    """SQL predicate for the proposals this Admin answers, and its arguments, numbered
+    from ``first``: all of them for the central hub, else those of their own
+    organization and their city's."""
+    access = admin_access(admin)
+    if access is not None and access.governs_all:
+        return "true", []
+    return (
+        f"(organization_id = ${first} or organization_id in "
+        f"(select o.id from public.organizations o where {city_sql('o')} = ${first + 1}))",
+        [admin.primary_org_id, admin.org_city],
+    )
+
+
 @router.get(
     "",
     response_model=list[MapLayerRequestResponse],
@@ -130,19 +156,16 @@ async def list_requests(
     db: DatabaseDep,
     status_filter: Annotated[str | None, Query(alias="status")] = None,
 ) -> list[MapLayerRequestResponse]:
-    """List map-layer update requests, optionally filtered by status (admin)."""
-    kind = asked_by_kind_sql(admin.is_practice, "requested_by")
-    if status_filter is not None:
-        rows = await db.fetch(
-            f"select {_COLS} from public.map_layer_update_requests "
-            f"where status = $1::public.request_status and {kind} order by created_at desc",
-            status_filter,
-        )
-    else:
-        rows = await db.fetch(
-            f"select {_COLS} from public.map_layer_update_requests where {kind} "
-            "order by created_at desc"
-        )
+    """The newest map-layer update requests this Admin answers, optionally of one status."""
+    theirs, args = _theirs(admin, 2)
+    rows = await db.fetch(
+        f"select {_COLS} from public.map_layer_update_requests "
+        "where ($1::text is null or status::text = $1) "
+        f"and {asked_by_kind_sql(admin.is_practice, 'requested_by')} and {theirs} "
+        f"order by created_at desc limit {_MOST_LISTED}",
+        status_filter,
+        *args,
+    )
     return [MapLayerRequestResponse.model_validate(_row_to_dict(r)) for r in rows]
 
 
@@ -162,40 +185,48 @@ async def approve_request(
 
     A testing Admin's yes is only an answer: the Coordinator reads it, and the
     map stays as it is."""
-    req = await db.fetchrow(
-        f"""
-        select layer_type::text as layer_type, operation::text as operation,
-               target_id, proposed_data, status::text as status
-        from public.map_layer_update_requests
-        where id = $1 and {asked_by_kind_sql(admin.is_practice, "requested_by")}
-        """,
-        request_id,
-    )
-    if req is None:
-        raise NotFoundError("Request not found.")
-    if req["status"] != "pending":
-        raise ConflictError("This request has already been reviewed.")
-
-    affected = None
-    if not admin.is_practice:
-        pd = req["proposed_data"]
-        proposed = json.loads(pd) if isinstance(pd, str) else (pd or {})
-        affected = await apply_map_layer_request(
-            db, request, admin, req["layer_type"], req["operation"], req["target_id"], proposed
+    theirs, args = _theirs(admin, 2)
+    async with db.acquire() as conn, conn.transaction():
+        # Held until it is answered: of two Admins at once, the second finds it
+        # reviewed. Both made their hydrant until v1.12.75.
+        req = await conn.fetchrow(
+            f"""
+            select layer_type::text as layer_type, operation::text as operation,
+                   target_id, proposed_data, status::text as status
+            from public.map_layer_update_requests
+            where id = $1 and {asked_by_kind_sql(admin.is_practice, "requested_by")}
+              and {theirs}
+              for update
+            """,
+            request_id,
+            *args,
         )
+        if req is None:
+            raise NotFoundError("Request not found.")
+        if req["status"] != "pending":
+            raise ConflictError("This request has already been reviewed.")
 
-    row = await db.fetchrow(
-        f"""
-        update public.map_layer_update_requests
-           set status = 'approved', applied_at = {"null" if admin.is_practice else "now()"},
-               reviewed_by = $2, reviewed_at = now(), review_notes = $3
-         where id = $1
-        returning {_COLS}
-        """,
-        request_id,
-        admin.id,
-        payload.notes,
-    )
+        affected = None
+        if not admin.is_practice:
+            pd = req["proposed_data"]
+            proposed = json.loads(pd) if isinstance(pd, str) else (pd or {})
+            affected = await apply_map_layer_request(
+                conn, request, admin, req["layer_type"], req["operation"], req["target_id"],
+                proposed,
+            )
+
+        row = await conn.fetchrow(
+            f"""
+            update public.map_layer_update_requests
+               set status = 'approved', applied_at = {"null" if admin.is_practice else "now()"},
+                   reviewed_by = $2, reviewed_at = now(), review_notes = $3
+             where id = $1
+            returning {_COLS}
+            """,
+            request_id,
+            admin.id,
+            payload.notes,
+        )
     assert row is not None
     log.info(
         "map_layer_request_approved",
@@ -217,18 +248,20 @@ async def reject_request(
     request_id: UUID, payload: MapLayerReviewRequest, admin: MapRequestReviewer, db: DatabaseDep
 ) -> MapLayerRequestResponse:
     """Reject a pending map-layer update request (admin)."""
+    theirs, args = _theirs(admin, 4)
     row = await db.fetchrow(
         f"""
         update public.map_layer_update_requests
            set status = 'rejected', reviewed_by = $2, reviewed_at = now(),
                review_notes = $3
          where id = $1 and status = 'pending'
-           and {asked_by_kind_sql(admin.is_practice, "requested_by")}
+           and {asked_by_kind_sql(admin.is_practice, "requested_by")} and {theirs}
         returning {_COLS}
         """,
         request_id,
         admin.id,
         payload.notes,
+        *args,
     )
     if row is None:
         raise NotFoundError("No pending request found for that id.")

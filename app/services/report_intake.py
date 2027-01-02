@@ -82,6 +82,8 @@ class NewReport:
     waited_s: float | None = None
     # Put on the map by hand, not by the phone.
     place_by_hand: bool = False
+    # Made up by an app on the phone.
+    place_mocked: bool = False
 
 
 @dataclass(frozen=True)
@@ -154,10 +156,10 @@ insert into public.reports (
     id, reporter_id, device_lat, device_lng, device_gps_accuracy_m,
     exif_lat, exif_lng, has_exif, gps_discrepancy_m, gps_discrepancy_flag,
     compass_bearing, photo_url, photo_size_bytes, video_url, video_size_bytes,
-    selected_agencies, user_verified_percent, notes, written_at, place_by_hand
+    selected_agencies, user_verified_percent, notes, written_at, place_by_hand, place_mocked
 ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
           $16::public.agency_type[], $17, $18,
-          now() - make_interval(secs => $19::float8), $20)
+          now() - make_interval(secs => $19::float8), $20, $21)
 """
 
 
@@ -201,6 +203,7 @@ async def save_report(db: Database, report: NewReport) -> SavedReport:
                     report.notes,
                     report.waited_s,
                     report.place_by_hand,
+                    report.place_mocked,
                 )
                 grouped = await cluster_report(
                     conn,

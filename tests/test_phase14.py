@@ -123,6 +123,20 @@ def test_build_fire_out_pdf_returns_pdf_bytes() -> None:
     assert len(data) > 500
 
 
+@pytest.mark.parametrize("long", ["notes", "roster", "equipment_taken"])
+def test_an_answer_longer_than_a_page_goes_on_over_the_next(long: str) -> None:
+    """A filed report can't be shortened, so its PDF failed for good (v1.12.75)."""
+    facts = _facts()
+    [report] = facts["post_incident_reports"]
+    report[long] = {
+        "notes": "The fire went on. " * 900,
+        "roster": [{"name": f"Crew member number {n}"} for n in range(400)],
+        "equipment_taken": [f"Halligan bar number {n}" for n in range(400)],
+    }[long]
+    data = build_fire_out_pdf(facts, "word " * 6000, compress=False)
+    assert data[:5] == b"%PDF-" and data.count(b"/Type /Page\n") > 3
+
+
 def test_build_fire_out_pdf_without_summary() -> None:
     """The PDF builds even with no AI summary."""
     assert build_fire_out_pdf(_facts(), None)[:5] == b"%PDF-"

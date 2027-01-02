@@ -9,7 +9,8 @@ check, for 6 months.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -96,6 +97,17 @@ def test_only_codes_that_ask_ring() -> None:
 # Pressing
 # --------------------------------------------------------------------------- #
 class _PressDb:
+    @asynccontextmanager
+    async def acquire(self) -> AsyncIterator[_PressDb]:
+        yield self
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        yield
+
+    async def execute(self, query: str, *_: Any) -> None:
+        assert "pg_advisory_xact_lock" in query
+
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
         if "from public.fire_codes" in query:
             return {

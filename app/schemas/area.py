@@ -48,6 +48,8 @@ class AreaDetail(AreaSummary):
     s_score: float
     v_score: float
     parent_area_id: UUID | None = None
+    # Which fire it goes on as, once merged: a crew's directions follow (v1.12.75).
+    merged_into_area_id: UUID | None = None
     version: int
     # The alarm status for anyone (v1.12.49): the organisation, never the
     # person; and when the fire was out.
@@ -57,6 +59,7 @@ class AreaDetail(AreaSummary):
     # When a unit closed it on scene as no fire (v1.12.59). A citizen's app is
     # told 'rejected' then (app/services/incident.py: status_for_citizen_app).
     declined_at: datetime | None = None
+    # Empty for citizens (v1.12.75): only the teams see where each was sent from.
     reports: list[AreaReportItem] = Field(default_factory=list)
     # What is burning, once the first fire team on scene says (v1.12.38), and
     # the organisation of the team that said it.

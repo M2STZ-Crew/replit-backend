@@ -269,6 +269,7 @@ async def create_responder(
         "select name from public.organizations where id = $1", user.primary_org_id
     )
     sent, detail = await lifecycle.send_welcome(
+        db,
         email_client,
         user_id=new_id,
         name=full_name,

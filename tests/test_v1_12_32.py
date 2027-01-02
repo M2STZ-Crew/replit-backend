@@ -130,7 +130,7 @@ def test_the_release_workflow_asks_and_phones_behind_hear_at_once(client: TestCl
     # With its recording, in the reader's language (v1.12.30).
     assert sent["channel"] == "app_update_en_v1"
     assert sent["recording"] == "update_en"
-    assert sent["title"] == "New Update!"
+    assert sent["title"] == "This RepLiT is outdated"
     assert sent["data"] == {"type": INBOX_TYPE, "version": "1.12.41"}
 
 

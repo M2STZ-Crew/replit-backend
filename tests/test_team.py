@@ -562,7 +562,7 @@ async def test_a_deactivated_account_is_refused_on_every_request() -> None:
     original = deps.decode_access_token
     deps.decode_access_token = _claims  # type: ignore[assignment]
     try:
-        with pytest.raises(UnauthorizedError, match="deactivated"):
+        with pytest.raises(UnauthorizedError, match="turned off"):
             await deps.get_current_user(
                 _Req(), _Creds(), _OneUser(), None  # type: ignore[arg-type]
             )

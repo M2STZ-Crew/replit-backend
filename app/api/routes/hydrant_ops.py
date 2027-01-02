@@ -9,8 +9,6 @@ of the generic Admin CRUD in map_layers_admin.
 
 from __future__ import annotations
 
-import csv
-import io
 from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
@@ -28,6 +26,7 @@ from app.schemas.map_layer import (
     HydrantResponse,
     WaterCheckRequest,
 )
+from app.services import hydrant_list
 from app.services.water_status import (
     CHECKED_SOURCES,
     CISTERN_COLS,
@@ -44,8 +43,6 @@ _COLS = {"hydrant": HYDRANT_COLS, "cistern": CISTERN_COLS}
 _NOT_FOUND = {"hydrant": "Hydrant not found.", "cistern": "Fire tank not found."}
 # The column each kind's answer carries its status in.
 _STATUS = {"hydrant": "effective_status", "cistern": "status"}
-# BFP's own words in its CSV.
-_VALID_STATUS = {"operational", "non_operational", "under_maintenance", "unknown"}
 
 
 def _assert_checks_water(user: AuthenticatedUser) -> None:
@@ -189,73 +186,21 @@ async def import_hydrants_csv(
     file: Annotated[UploadFile, File()],
 ) -> HydrantImportResult:
     """Add or move hydrants from BFP's list (columns: code, latitude, longitude,
-    address, bfp_status), matched by code. BFP's status stays on record; the map
-    says Unverified until someone checks the hydrant on site."""
-    content = await file.read()
-    try:
-        text = content.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise BadRequestError("CSV must be UTF-8 encoded.") from exc
-
-    reader = csv.DictReader(io.StringIO(text))
-    created = 0
-    updated = 0
-    errors: list[str] = []
-    for line_no, raw in enumerate(reader, start=2):
-        try:
-            code = (raw.get("code") or "").strip()
-            lat = float(raw["latitude"])
-            lng = float(raw["longitude"])
-        except (KeyError, ValueError, TypeError):
-            errors.append(f"row {line_no}: missing/invalid latitude or longitude")
-            continue
-        status_val = (raw.get("bfp_status") or raw.get("status") or "unknown").strip().lower()
-        if status_val not in _VALID_STATUS:
-            errors.append(f"row {line_no}: invalid bfp_status '{status_val}'")
-            continue
-        address = (raw.get("address") or "").strip() or None
-        existing = (
-            await db.fetchval("select id from public.hydrants where code = $1", code)
-            if code
-            else None
+    address, bfp_status), matched by code, or by place where there is none. Every
+    line is checked first: one that is wrong is named, and nothing is imported. BFP's
+    status stays on record; the map says Unverified until someone checks the hydrant
+    on site."""
+    created = updated = 0
+    lines, wrong = hydrant_list.read(await file.read())
+    if not wrong:
+        async with db.acquire() as conn, conn.transaction():
+            created, updated, wrong = await hydrant_list.save(conn, lines)
+    if wrong:
+        raise BadRequestError(
+            f"Nothing was imported. {wrong[0]}"
+            + (f" {len(wrong) - 1} more to correct." if len(wrong) > 1 else ""),
+            error_code="nothing_imported",
+            details={"errors": wrong[:200]},
         )
-        if existing is not None:
-            await db.execute(
-                """
-                update public.hydrants
-                   set latitude = $2, longitude = $3,
-                       address = coalesce($4, address),
-                       bfp_status = $5::public.hydrant_status, bfp_synced_at = now(),
-                       source = 'bfp_csv'
-                 where id = $1
-                """,
-                existing,
-                lat,
-                lng,
-                address,
-                status_val,
-            )
-            updated += 1
-        else:
-            await db.execute(
-                """
-                insert into public.hydrants
-                    (code, latitude, longitude, address, bfp_status, bfp_synced_at, source)
-                values ($1, $2, $3, $4, $5::public.hydrant_status, now(), 'bfp_csv')
-                """,
-                code or None,
-                lat,
-                lng,
-                address,
-                status_val,
-            )
-            created += 1
-
-    log.info(
-        "hydrants_csv_imported",
-        created=created,
-        updated=updated,
-        errors=len(errors),
-        by=str(admin.id),
-    )
-    return HydrantImportResult(created=created, updated=updated, errors=errors)
+    log.info("hydrants_csv_imported", created=created, updated=updated, by=str(admin.id))
+    return HydrantImportResult(created=created, updated=updated)

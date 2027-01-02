@@ -51,8 +51,8 @@ function Ended({ link }) {
         <h2 className="lg-title">{used ? t('This link was already used') : t('This link has expired')}</h2>
         <p className="lg-sub">
           {used
-            ? t('The Admin account for this organization is already set up. Sign in with it, or ask the central hub for a new link.')
-            : t('Registration links work once and for a limited time. Ask the central hub for a new one.')}
+            ? t('The Admin account for this organization is already set up. Sign in with it. If it isn’t yours, ask the central hub for an account.')
+            : t('Registration links work once and for a limited time. Ask the central hub to create your Admin account.')}
         </p>
       </div>
       {used && <a className="lg-submit lg-submit--link" href="/login">{t('Go to sign in')}</a>}

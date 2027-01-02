@@ -1,7 +1,8 @@
 """Device-token (FCM) management endpoints (Phase 5).
 
-Multi-device per user; tokens are unique. A test endpoint exercises the push path
-and auto-deactivates tokens FCM reports as unregistered.
+One phone per account, as for signing in (v1.12.75): the one it was opened on before, in
+a drawer or in a stranger's hands, went on ringing for it. A test endpoint exercises the
+push path and auto-deactivates tokens FCM reports as unregistered.
 """
 
 from __future__ import annotations
@@ -38,26 +39,33 @@ async def register_device(
     payload: DeviceTokenCreate, user: CurrentUser, db: DatabaseDep
 ) -> DeviceTokenResponse:
     """Upsert the caller's FCM token (re-registering reassigns it to this user)."""
-    row = await db.fetchrow(
-        """
-        insert into public.device_tokens
-            (user_id, fcm_token, platform, device_id, device_name, app_version, alerts_on,
-             is_active, last_used_at)
-        values ($1, $2, $3::public.device_platform, $4, $5, $6, $7, true, now())
-        on conflict (fcm_token) do update
-           set user_id = $1, platform = $3::public.device_platform, device_id = $4,
-               device_name = $5, app_version = $6, alerts_on = $7, is_active = true,
-               last_used_at = now()
-        returning id, fcm_token, platform, device_name, is_active, created_at
-        """,
-        user.id,
-        payload.fcm_token,
-        payload.platform,
-        payload.device_id,
-        payload.device_name,
-        payload.app_version,
-        payload.alerts_on,
-    )
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow(
+            """
+            insert into public.device_tokens
+                (user_id, fcm_token, platform, device_id, device_name, app_version, alerts_on,
+                 is_active, last_used_at)
+            values ($1, $2, $3::public.device_platform, $4, $5, $6, $7, true, now())
+            on conflict (fcm_token) do update
+               set user_id = $1, platform = $3::public.device_platform, device_id = $4,
+                   device_name = $5, app_version = $6, alerts_on = $7, is_active = true,
+                   last_used_at = now()
+            returning id, fcm_token, platform, device_name, is_active, created_at
+            """,
+            user.id,
+            payload.fcm_token,
+            payload.platform,
+            payload.device_id,
+            payload.device_name,
+            payload.app_version,
+            payload.alerts_on,
+        )
+        await conn.execute(
+            "update public.device_tokens set is_active = false "
+            "where user_id = $1 and fcm_token <> $2 and is_active",
+            user.id,
+            payload.fcm_token,
+        )
     assert row is not None
     log.info("device_registered", user_id=str(user.id), platform=payload.platform)
     return DeviceTokenResponse.model_validate(dict(row))
@@ -84,12 +92,9 @@ async def list_devices(user: CurrentUser, db: DatabaseDep) -> list[DeviceTokenRe
     summary="Unregister a device token",
 )
 async def unregister_device(token: str, user: CurrentUser, db: DatabaseDep) -> Response:
-    """Delete one of the caller's device tokens."""
-    await db.execute(
-        "delete from public.device_tokens where fcm_token = $1 and user_id = $2",
-        token,
-        user.id,
-    )
+    """Take this phone off alerts. Only the phone itself knows its token, and it may be
+    the account's that was signed in on it before (v1.12.75)."""
+    await db.execute("delete from public.device_tokens where fcm_token = $1", token)
     log.info("device_unregistered", user_id=str(user.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

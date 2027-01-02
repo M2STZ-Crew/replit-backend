@@ -10,9 +10,11 @@ and no other Admin finds those (v1.12.66).
 
 from __future__ import annotations
 
+import asyncio
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 
 from app.api.deps import (
     AnyAccountAdmin,
@@ -22,10 +24,7 @@ from app.api.deps import (
     StorageClientDep,
 )
 from app.core.config import get_settings
-from app.core.exceptions import (
-    ExternalServiceError,
-    NotFoundError,
-)
+from app.core.exceptions import ExternalServiceError
 from app.core.logging import get_logger
 from app.db.session import Database
 from app.integrations.supabase_storage import SupabaseStorageClient
@@ -34,11 +33,14 @@ from app.schemas.admin import (
     PendingVerification,
     VerificationApproveRequest,
     VerificationReviewRequest,
+    WaitingVerification,
+    WaitingVerifications,
 )
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.verification import VerificationResultResponse
-from app.services.national_id import BUCKET, notify_review_decided, remove_photos
-from app.services.practice import assert_same_kind_organization, recipients_sql
+from app.services import id_review
+from app.services.national_id import BUCKET, notify_review_decided
+from app.services.practice import assert_same_kind_organization
 
 log = get_logger(__name__)
 
@@ -105,86 +107,67 @@ async def create_user(
     return AuthenticatedUser.model_validate(dict(row))
 
 
+# The links open photos of an ID to whoever has them, so they don't last. The console
+# asks again before they run out.
+_LINKS_LAST_S = 15 * 60
+
+
 async def _signed_url(storage: SupabaseStorageClient, path: str | None) -> str | None:
-    return await storage.create_signed_url(bucket=BUCKET, path=path) if path else None
+    if not path:
+        return None
+    return await storage.create_signed_url(bucket=BUCKET, path=path, expires_in=_LINKS_LAST_S)
 
 
 @router.get(
-    "/verifications/pending",
-    response_model=list[PendingVerification],
-    summary="Admin: list verifications awaiting manual review",
+    "/verifications",
+    response_model=WaitingVerifications,
+    summary="Admin: who waits for a manual review",
 )
-async def list_pending_verifications(
-    admin: IdReviewer, db: DatabaseDep, storage: StorageClientDep
-) -> list[PendingVerification]:
-    """List manual-review verifications, with signed URLs for any uploaded images."""
-    rows = await db.fetch(
-        f"""
-        select uv.id, uv.user_id, u.email, u.full_name,
-               uv.type::text as type, uv.status::text as status,
-               uv.provider, uv.submitted_at,
-               uv.metadata->>'id_path' as id_path,
-               uv.metadata->>'selfie_path' as selfie_path,
-               uv.metadata->>'qr_path' as qr_path
-        from public.user_verifications uv
-        join public.users u on u.id = uv.user_id
-        where uv.status = 'manual_review'
-          and {recipients_sql(admin.is_practice)}
-          -- Not while the account is frozen for deletion (v1.12.35).
-          and (to_jsonb(u) ->> 'deletion_requested_at') is null
-        order by uv.submitted_at asc
-        """
+async def list_waiting_verifications(
+    admin: IdReviewer,
+    db: DatabaseDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> WaitingVerifications:
+    """A page of the list, the longest waiting first. Without the photos: each link is
+    a question to Supabase, and they ran out while the reviewer worked (v1.12.75)."""
+    total, rows = await id_review.waiting(
+        db, practice=admin.is_practice, limit=limit, offset=offset
     )
-    items: list[PendingVerification] = []
-    for r in rows:
-        qr_url = await _signed_url(storage, r["qr_path"])
-        items.append(
-            PendingVerification(
-                id=r["id"],
-                user_id=r["user_id"],
-                email=r["email"],
-                full_name=r["full_name"],
-                type=r["type"],
-                status=r["status"],
-                provider=r["provider"],
-                submitted_at=r["submitted_at"],
-                id_image_url=await _signed_url(storage, r["id_path"]),
-                selfie_image_url=await _signed_url(storage, r["selfie_path"]),
-                qr_image_url=qr_url,
-                qr_download_url=f"{qr_url}&download={_QR_FILENAME}" if qr_url else None,
-            )
-        )
-    return items
-
-
-async def _discard_photos(
-    db: Database,
-    storage: SupabaseStorageClient,
-    verification_id: UUID,
-    admin: AuthenticatedUser,
-) -> None:
-    """Delete a pending review's photos, before its decision is recorded.
-
-    In that order a decided review never holds them: if recording fails, the
-    reviewer decides again and the photos are simply already gone. A review of
-    the other kind, testing or real, is not found: it comes first, so nothing
-    is decided about it either.
-    """
-    row = await db.fetchrow(
-        f"""
-        select uv.metadata->>'id_path' as id_path,
-               uv.metadata->>'selfie_path' as selfie_path,
-               uv.metadata->>'qr_path' as qr_path
-        from public.user_verifications uv
-        join public.users u on u.id = uv.user_id
-        where uv.id = $1 and uv.status = 'manual_review'
-          and {recipients_sql(admin.is_practice)}
-        """,
-        verification_id,
+    return WaitingVerifications(
+        total=total, items=[WaitingVerification.model_validate(dict(r)) for r in rows]
     )
-    if row is None:
-        raise NotFoundError("No pending verification found for that id.")
-    await remove_photos(storage, (row["id_path"], row["selfie_path"], row["qr_path"]))
+
+
+@router.get(
+    "/verifications/{verification_id}",
+    response_model=PendingVerification,
+    summary="Admin: one verification to review, with links to its photos",
+)
+async def get_waiting_verification(
+    verification_id: UUID, admin: IdReviewer, db: DatabaseDep, storage: StorageClientDep
+) -> PendingVerification:
+    """What one reviewer looks at. ``seen`` names it, for the decision."""
+    row = await id_review.one(db, verification_id, practice=admin.is_practice)
+    id_url, selfie_url, qr_url = await asyncio.gather(
+        *(_signed_url(storage, row[path]) for path in ("id_path", "selfie_path", "qr_path"))
+    )
+    return PendingVerification(
+        id=row["id"],
+        user_id=row["user_id"],
+        email=row["email"],
+        full_name=row["full_name"],
+        date_of_birth=row["date_of_birth"],
+        type=row["type"],
+        status=row["status"],
+        provider=row["provider"],
+        submitted_at=row["submitted_at"],
+        seen=row["seen"],
+        id_image_url=id_url,
+        selfie_image_url=selfie_url,
+        qr_image_url=qr_url,
+        qr_download_url=f"{qr_url}&download={_QR_FILENAME}" if qr_url else None,
+    )
 
 
 async def _tell_resident(
@@ -209,36 +192,24 @@ async def approve_verification(
     db: DatabaseDep,
     storage: StorageClientDep,
 ) -> VerificationResultResponse:
-    """Approve a manual-review verification, awarding the National ID +50%."""
-    settings = get_settings()
-    await _discard_photos(db, storage, verification_id, admin)
-    row = await db.fetchrow(
-        """
-        update public.user_verifications
-           set status = 'verified', percent_awarded = $2, verified_at = now(),
-               reviewed_by = $3, reviewed_at = now(),
-               metadata = (metadata - 'id_path' - 'selfie_path' - 'qr_path')
-                          || jsonb_build_object('philsys_result', $4::text)
-         where id = $1 and status = 'manual_review'
-         returning user_id
-        """,
+    """Approve what the reviewer saw, awarding the National ID +50%."""
+    person = await id_review.decide(
+        db,
+        storage,
         verification_id,
-        settings.id_verification_percent,
-        admin.id,
-        payload.philsys_result,
+        practice=admin.is_practice,
+        seen=payload.seen,
+        reviewer=admin.id,
+        percent=get_settings().id_verification_percent,
+        notes=None,
+        philsys_result=payload.philsys_result,
     )
-    if row is None:
-        raise NotFoundError("No pending verification found for that id.")
-    user_row = await db.fetchrow(
-        "select verified_percent, badge from public.users where id = $1", row["user_id"]
-    )
-    assert user_row is not None
     log.info("verification_approved", admin_id=str(admin.id), verification_id=str(verification_id))
-    await _tell_resident(db, row["user_id"], approved=True)
+    await _tell_resident(db, person["id"], approved=True)
     return VerificationResultResponse(
         verified=True,
-        verified_percent=user_row["verified_percent"],
-        badge=str(user_row["badge"]),
+        verified_percent=person["verified_percent"],
+        badge=person["badge"],
         message="Verification approved (+50%).",
     )
 
@@ -255,35 +226,24 @@ async def reject_verification(
     db: DatabaseDep,
     storage: StorageClientDep,
 ) -> VerificationResultResponse:
-    """Reject a manual-review verification (awards nothing)."""
-    await _discard_photos(db, storage, verification_id, admin)
-    row = await db.fetchrow(
-        """
-        update public.user_verifications
-           set status = 'rejected', percent_awarded = 0,
-               reviewed_by = $2, reviewed_at = now(), review_notes = $3,
-               metadata = (metadata - 'id_path' - 'selfie_path' - 'qr_path')
-                          || jsonb_strip_nulls(jsonb_build_object('philsys_result', $4::text))
-         where id = $1 and status = 'manual_review'
-         returning user_id
-        """,
+    """Reject what the reviewer saw (awards nothing)."""
+    person = await id_review.decide(
+        db,
+        storage,
         verification_id,
-        admin.id,
-        payload.notes,
-        payload.philsys_result,
+        practice=admin.is_practice,
+        seen=payload.seen,
+        reviewer=admin.id,
+        percent=0,
+        notes=payload.notes,
+        philsys_result=payload.philsys_result,
     )
-    if row is None:
-        raise NotFoundError("No pending verification found for that id.")
-    user_row = await db.fetchrow(
-        "select verified_percent, badge from public.users where id = $1", row["user_id"]
-    )
-    assert user_row is not None
     log.info("verification_rejected", admin_id=str(admin.id), verification_id=str(verification_id))
-    await _tell_resident(db, row["user_id"], approved=False, notes=payload.notes)
+    await _tell_resident(db, person["id"], approved=False, notes=payload.notes)
     return VerificationResultResponse(
         verified=False,
-        verified_percent=user_row["verified_percent"],
-        badge=str(user_row["badge"]),
+        verified_percent=person["verified_percent"],
+        badge=person["badge"],
         message="Verification rejected.",
     )
 

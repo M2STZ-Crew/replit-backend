@@ -7,6 +7,64 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.75 — 2 January 2027 — An organization can have a second Admin, and older incidents are found again
+
+Server, Admin console and the citizens' website: the second part of what the check before
+v1.12.74 found. **One migration**, additive (`reports.place_mocked`); the server before this
+one keeps working on it. App 2.0.18 uses what is new here, and older versions go on working.
+
+**The console**
+
+- **Accounts has a tab "Admins"**, for the central hub: a second Admin for an organization,
+  a new link for a password, switching one off and on. Nobody can switch off their own. An
+  organization without an Admin gets its first one here.
+- **Every closed incident can be found.** The list ended at the newest ones; now the server
+  searches, by place and score, page by page.
+- **National IDs are looked at one at a time.** The list has any length, and the photos are
+  asked for when one is opened. If new ones came in meanwhile, the decision asks for
+  another look.
+- **Five new fires in a city within ten minutes** are said on top of every page: one big
+  fire, or reports that are not true.
+- **"Place comes from a fake-GPS app"** stands where "Place set on the map by hand" does:
+  on the alarm, the incident, its reports and in the CIAR.
+- **Government offices apply with a signed letter**, on the office's letterhead. They have
+  no SEC certificate.
+- **RepLiT comes from Google Play only.** The download page is gone, and its address, the
+  console's `/installation`, the citizens' website and the emails lead to Google Play. A
+  phone that still runs the file from that page is told with each new version that it is
+  outdated and where the new one is.
+- **A file of hydrants is taken as a whole or not at all**, and says which lines are wrong.
+  One within 5 m of a hydrant that is there already is the same one.
+- The pages have the protection headers that the citizens' website has.
+
+**Fires and crews**
+
+- A photo whose own place is damaged no longer stops the report, and a picture of a size
+  that no phone takes is refused.
+- The same fire code by the same person within 20 seconds is one code, and rings once.
+- Rejecting asks for another look if the fire has got further in the meantime.
+- A fire that was merged says which one it went to, so that a crew's directions follow.
+- Who reads the fire codes, who may answer "Do you see it too?" and who gets a proposal for
+  the map follows the fire and the city, and testing stays apart from real.
+- The PDF of a long incident report downloads. A row can run over the page.
+
+**Accounts and privacy**
+
+- **Signing out everywhere, or a new password, ends the other sign-ins at once**; it took
+  up to an hour. Only the phone signed in last gets an account's alerts.
+- A link to set a password works once. Too many wrong passwords hold up who tries them, and
+  no longer the account's owner.
+- Name and birth date stay as they were when the ID was checked. Changing them starts the
+  check again.
+- ID photos that nobody has reviewed after 30 days are deleted, and their owner is asked to
+  send them again.
+- Citizens see where a fire is, and no longer the exact place of each report.
+- **DeepSeek gets codes in place of names and numbers** for the CIAR, and the server puts
+  them back into the text. The app asks teams to leave out the names of victims.
+- Links to confirm an email are counted per account.
+- The privacy page names every company that gets data, and both pages say what an
+  organization applies with.
+
 ## v1.12.74 — 2 January 2027 — Every fire reaches a station, or its reporter is told to call 911
 
 Server, Admin console and the citizens' privacy page. A check of the whole system, line by

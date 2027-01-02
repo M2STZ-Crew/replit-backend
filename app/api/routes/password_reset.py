@@ -78,7 +78,7 @@ async def reset_password(payload: PasswordResetRequest, auth: AuthClientDep) -> 
     email = user.get("email") if isinstance(user, dict) else None
     if email:
         # A new password ends any wait for too many wrong ones (v1.12.36).
-        password_attempts.succeeded(str(email))
+        password_attempts.changed(str(email))
     who = f" for {email}" if email else ""
     return MessageResponse(
         message=f"Your password is set{who}. Open the RepLiT app and sign in with it."

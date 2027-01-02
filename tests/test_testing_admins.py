@@ -390,13 +390,14 @@ async def test_away_is_told_to_admins_of_its_kind(
 async def test_national_ids_are_reviewed_by_a_hub_of_their_kind(testing: bool) -> None:
     hub, want = _admin(testing=testing), practice.recipients_sql(testing)
     db = _Db()
-    assert await admin.list_pending_verifications(hub, db, None) == []  # type: ignore[arg-type]
+    assert (await admin.list_waiting_verifications(hub, db)).items == []  # type: ignore[arg-type]
+    with pytest.raises(NotFoundError):
+        await admin.get_waiting_verification(uuid4(), hub, db, None)  # type: ignore[arg-type]
     with pytest.raises(NotFoundError):
         await admin.approve_verification(
             uuid4(), VerificationApproveRequest(philsys_result="verified"), hub, db, None  # type: ignore
         )
-    listed, looked_for = (q for q, _ in db.ran)
-    assert want in listed and want in looked_for
+    assert len(db.ran) == 5 and all(want in q for q, _ in db.ran)
     # Not found means that nothing was decided about it either.
     assert "update public.user_verifications" not in db.sql()
 

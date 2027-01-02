@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -33,17 +33,33 @@ class AdminCreateUserRequest(BaseModel):
         return self
 
 
-class PendingVerification(BaseModel):
-    """A verification awaiting Admin manual review."""
+class WaitingVerification(BaseModel):
+    """One person in the list of those waiting for a review."""
 
     id: UUID
     user_id: UUID
-    email: str | None = None
     full_name: str | None = None
     type: str
+    submitted_at: datetime
+
+
+class WaitingVerifications(BaseModel):
+    """A page of the list, the longest waiting first."""
+
+    total: int
+    items: list[WaitingVerification]
+
+
+class PendingVerification(WaitingVerification):
+    """Everything about one of them, with links to the photos that soon run out."""
+
+    email: str | None = None
+    date_of_birth: date | None = Field(
+        default=None, description="As entered in the app, to compare with the ID."
+    )
     status: str
     provider: str | None = None
-    submitted_at: datetime
+    seen: str = Field(description="What is in front of the reviewer. A decision names it.")
     id_image_url: str | None = None
     selfie_image_url: str | None = None
     qr_image_url: str | None = None
@@ -58,12 +74,14 @@ class VerificationApproveRequest(BaseModel):
     philsys_result: Literal["verified"] = Field(
         description="PhilSys Check said 'PhilID/ePhilID has been Verified' for this QR code."
     )
+    seen: str | None = Field(default=None, max_length=64)
 
 
 class VerificationReviewRequest(BaseModel):
     """Why a verification was rejected. The citizen reads the notes in the app."""
 
     notes: str | None = Field(default=None, max_length=1000)
+    seen: str | None = Field(default=None, max_length=64)
     philsys_result: Literal["deactivated", "unreadable"] | None = Field(
         default=None,
         description=(

@@ -59,6 +59,7 @@ from app.services import account_deletion, one_device, password_attempts
 from app.services.access import admin_access
 from app.services.age import ensure_adult
 from app.services.audit import record_audit
+from app.services.citizen_copy import NATIONAL_ID_OTHER_NAME, language_of
 from app.services.disposable_email import ensure_not_disposable
 from app.services.email_deliverability import ensure_deliverable
 from app.services.names import ensure_valid_name
@@ -161,7 +162,9 @@ async def _verified_owner_email(db: Database, phone: str) -> str | None:
 @router.post(
     "/login", response_model=TokenResponse, summary="Log in with email or mobile number"
 )
-async def login(payload: LoginRequest, auth: AuthClientDep, db: DatabaseDep) -> TokenResponse:
+async def login(
+    payload: LoginRequest, request: Request, auth: AuthClientDep, db: DatabaseDep
+) -> TokenResponse:
     """Authenticate with a password and return a session (all four tiers).
 
     Accounts live in Supabase Auth by email, so a mobile number is first turned
@@ -170,20 +173,21 @@ async def login(payload: LoginRequest, auth: AuthClientDep, db: DatabaseDep) -> 
     wrong password gets, so this cannot be used to find out which numbers are
     registered. Staff have no verified number and keep signing in by email.
     """
+    who = limits.customer(request)
     if payload.phone is not None:
         phone = normalize_ph_mobile(payload.phone)
         found = await _verified_owner_email(db, phone)
         # Five wrong passwords and the account waits (v1.12.36). A number no
         # account verified is counted as itself, so it locks the same way.
-        password_attempts.check(found or phone)
+        password_attempts.check(found or phone, who)
         if found is None:
             log.info("login_phone_unmatched")
-            password_attempts.failed(phone)
+            password_attempts.failed(phone, who)
             raise AuthError("Invalid login credentials", details={"gotrue_status": 400})
         email = found
     else:
         email = str(payload.email)
-        password_attempts.check(email)
+        password_attempts.check(email, who)
     try:
         data = await auth.sign_in_with_password(email=email, password=payload.password)
     except AuthError as exc:
@@ -192,9 +196,9 @@ async def login(payload: LoginRequest, auth: AuthClientDep, db: DatabaseDep) -> 
         if "banned" in exc.message.lower():
             log.info("login_deactivated_account")
             raise AuthError(DEACTIVATED_MESSAGE, details=exc.details) from exc
-        password_attempts.failed(email)
+        password_attempts.failed(email, who)
         raise
-    password_attempts.succeeded(email)
+    password_attempts.succeeded(email, who)
     # Frozen for deletion (v1.12.35): no session; the app then offers Restore
     # (POST /auth/restore) with the same email and password.
     signed_in = (data.get("user") or {}).get("id")
@@ -296,27 +300,58 @@ async def update_my_profile(
     Omitted (null) fields are left unchanged via COALESCE. A date of birth
     under 18 is refused (app/services/age.py), and a name that is not letters
     (v1.12.34, app/services/names.py).
+
+    The badge says that a National ID was checked for this name and birth date.
+    Changing one of them ends that check, once the person knows it (v1.12.75).
     """
     ensure_adult(payload.date_of_birth)
     full_name = ensure_valid_name(payload.full_name)
-    row = await db.fetchrow(
-        """
-        update public.users
-           set full_name     = coalesce($2, full_name),
-               mobile        = coalesce($3, mobile),
-               date_of_birth = coalesce($4, date_of_birth),
-               gender        = coalesce($5, gender),
-               updated_at    = now()
-         where id = $1
-        returning id, email, phone, role, agency_type, verified_percent, badge,
-                  full_name, primary_org_id, mobile, date_of_birth, gender
-        """,
-        user.id,
-        full_name,
-        payload.mobile,
-        payload.date_of_birth,
-        payload.gender,
-    )
+    async with db.acquire() as conn, conn.transaction():
+        # Not while a reviewer decides about them (app/services/id_review.py).
+        now = await conn.fetchrow(
+            "select full_name, date_of_birth, id_verified from public.users "
+            "where id = $1 for update",
+            user.id,
+        )
+        assert now is not None
+        another = (full_name is not None and full_name != now["full_name"]) or (
+            payload.date_of_birth is not None and payload.date_of_birth != now["date_of_birth"]
+        )
+        if another and now["id_verified"]:
+            if not payload.check_again:
+                raise ConflictError(
+                    "Your National ID was checked for the name and birth date you have now. "
+                    "Update RepLiT to change them and send your ID again.",
+                    error_code="checked_with_id",
+                )
+            await conn.execute(
+                """
+                update public.user_verifications
+                   set status = 'rejected', percent_awarded = 0, verified_at = null,
+                       review_notes = $2
+                 where user_id = $1 and type = 'national_id'
+                """,
+                user.id,
+                NATIONAL_ID_OTHER_NAME[language_of(user.language)],
+            )
+        row = await conn.fetchrow(
+            """
+            update public.users
+               set full_name     = coalesce($2, full_name),
+                   mobile        = coalesce($3, mobile),
+                   date_of_birth = coalesce($4, date_of_birth),
+                   gender        = coalesce($5, gender),
+                   updated_at    = now()
+             where id = $1
+            returning id, email, phone, role, agency_type, verified_percent, badge,
+                      full_name, primary_org_id, mobile, date_of_birth, gender
+            """,
+            user.id,
+            full_name,
+            payload.mobile,
+            payload.date_of_birth,
+            payload.gender,
+        )
     assert row is not None
     log.info("profile_updated", user_id=str(user.id))
     return AuthenticatedUser.model_validate(dict(row))
@@ -376,6 +411,7 @@ async def update_my_language(
 )
 async def change_my_password(
     payload: PasswordChangeRequest,
+    request: Request,
     user: SessionUser,
     token: AccessTokenDep,
     auth: AuthClientDep,
@@ -402,16 +438,17 @@ async def change_my_password(
             "This account has no email to check the password against.",
             error_code="no_email",
         )
-    password_attempts.check(user.email)
+    who = limits.customer(request)
+    password_attempts.check(user.email, who)
     try:
         await auth.sign_in_with_password(email=user.email, password=payload.current_password)
     except AuthError as exc:
         log.info("password_change_wrong_current", user_id=str(user.id))
-        password_attempts.failed(user.email)
+        password_attempts.failed(user.email, who)
         raise BadRequestError(
             "The current password is not right.", error_code="wrong_password"
         ) from exc
-    password_attempts.succeeded(user.email)
+    password_attempts.succeeded(user.email, who)
     try:
         await auth.update_user(
             access_token=token,
@@ -465,14 +502,15 @@ async def delete_my_account(
             "This account has no email to check the password against.",
             error_code="no_email",
         )
-    password_attempts.check(user.email)
+    who = limits.customer(request)
+    password_attempts.check(user.email, who)
     try:
         await auth.sign_in_with_password(email=user.email, password=payload.password)
     except AuthError as exc:
         log.info("account_delete_wrong_password", user_id=str(user.id))
-        password_attempts.failed(user.email)
+        password_attempts.failed(user.email, who)
         raise BadRequestError("The password is not right.", error_code="wrong_password") from exc
-    password_attempts.succeeded(user.email)
+    password_attempts.succeeded(user.email, who)
     when = await account_deletion.schedule(db, user.id)
     await record_audit(
         db,
@@ -503,7 +541,7 @@ async def delete_account(
     account can be deleted without the app. A wrong email or password is a 400
     ``wrong_password``; a staff account a 403 ``staff_account``.
     """
-    data = await _check_sign_in(auth, payload)
+    data = await _check_sign_in(auth, payload, limits.customer(request))
     user_id = UUID(data["user"]["id"])
     role = await db.fetchval("select role::text from public.users where id = $1", user_id)
     if role != "general_user":
@@ -540,7 +578,7 @@ async def restore_account(
     that is not frozen a 409 ``not_scheduled``. After the 30 days the account
     is gone, and signing in fails as for any unknown account.
     """
-    data = await _check_sign_in(auth, payload)
+    data = await _check_sign_in(auth, payload, limits.customer(request))
     user_id = UUID(data["user"]["id"])
     try:
         restored = await account_deletion.restore(db, user_id)
@@ -572,24 +610,26 @@ def _refuse_staff(role: str) -> None:
         )
 
 
-async def _check_sign_in(auth: Any, payload: EmailPasswordRequest) -> dict[str, Any]:
+async def _check_sign_in(
+    auth: Any, payload: EmailPasswordRequest, who: str
+) -> dict[str, Any]:
     """Sign in with the email and password, or a 400 ``wrong_password``.
 
-    Five wrong ones for the account and it waits: a 429 ``too_many_attempts``.
+    Five wrong ones for the account and ``who`` waits: a 429 ``too_many_attempts``.
     """
     email = str(payload.email)
-    password_attempts.check(email)
+    password_attempts.check(email, who)
     try:
         data: dict[str, Any] = await auth.sign_in_with_password(
             email=email, password=payload.password
         )
     except AuthError as exc:
-        password_attempts.failed(email)
+        password_attempts.failed(email, who)
         raise BadRequestError("Wrong email or password.", error_code="wrong_password") from exc
     if not (data.get("user") or {}).get("id"):
-        password_attempts.failed(email)
+        password_attempts.failed(email, who)
         raise BadRequestError("Wrong email or password.", error_code="wrong_password")
-    password_attempts.succeeded(email)
+    password_attempts.succeeded(email, who)
     return data
 
 

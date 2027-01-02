@@ -8,6 +8,7 @@ import OrgStanding, { standingLabel } from './OrgStanding.jsx';
 import Skeleton from './ui/Skeleton.jsx';
 import StatusChip from './ui/StatusChip.jsx';
 import { t } from '../i18n/i18n.jsx';
+import { proofName } from '../lib/proof.js';
 
 const ROLE = {
   get admin() { return t('Admin'); },
@@ -303,7 +304,7 @@ export default function OrgDialog({
                 <dl className="od-facts">
                   <Fact k={t('Submitted')}>{stamp(app.created_at)}</Fact>
                   <Fact k={t('Approved')}>{stamp(app.reviewed_at)}</Fact>
-                  <Fact k={t('SEC certificate')}>
+                  <Fact k={proofName(details.proof)}>
                     {details.sec_certificate_name && t('{name} (file name only: ask them for the file)', { name: details.sec_certificate_name })}
                   </Fact>
                   {app.review_notes && <Fact k={t('Review notes')}>{app.review_notes}</Fact>}

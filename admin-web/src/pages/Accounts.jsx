@@ -25,28 +25,55 @@ import Mark from '../components/ui/Mark.jsx';
  * fire. Dispatching stays with the Coordinators. A new account is emailed a
  * link to set its password. The system Admin and the central hub see every
  * organisation's, name the organisation when they create one, and move an
- * account within an agency. */
+ * account within an agency. They look after the Admins too (v1.12.75): one who
+ * left, or whose password was stolen, could only be stopped by suspending the
+ * whole organisation. */
 
 const DAY = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short', year: 'numeric' });
 const SHORT = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short' });
 // How often a tab asks again who is on a fire.
 const REFRESH_MS = 30000;
 
-// Each kind's calls: the same set, whichever tab.
-const CALLS = {
+// Each kind's calls and words: the same set, whichever tab.
+const KIND = {
   sub_admin: {
     list: api.adminCoordinators,
+    create: (who) => api.createCoordinator(who).then((r) => ({ ...r, made: r.coordinator })),
     save: api.updateCoordinator,
     link: api.coordinatorPasswordLink,
     off: api.deactivateCoordinator,
     on: api.reactivateCoordinator,
+    get one() { return t('Coordinator'); },
+    get many() { return t('Coordinators'); },
+    get add() { return t('Create Coordinator'); },
+    get nobody() { return t('No Coordinators yet'); },
+    created: (who) => t('Coordinator account created: {name} signs in as {address}', who),
   },
   response_team: {
     list: api.adminResponders,
+    create: (who) => api.createResponder(who).then((r) => ({ ...r, made: r.responder })),
     save: api.updateResponder,
     link: api.responderPasswordLink,
     off: api.deactivateResponder,
     on: api.reactivateResponder,
+    get one() { return t('Responder'); },
+    get many() { return t('Responders'); },
+    get add() { return t('Create Responder'); },
+    get nobody() { return t('No Responders yet'); },
+    created: (who) => t('Responder account created: {name} signs in as {address}', who),
+  },
+  admin: {
+    list: api.adminAdmins,
+    create: (who) => api.createAdmin(who).then((r) => ({ ...r, made: r.admin })),
+    save: api.updateAdmin,
+    link: api.adminPasswordLink,
+    off: api.deactivateAdmin,
+    on: api.reactivateAdmin,
+    get one() { return t('Admin'); },
+    get many() { return t('Admins'); },
+    get add() { return t('Create Admin'); },
+    get nobody() { return t('No Admins yet'); },
+    created: (who) => t('Admin account created: {name} signs in as {address}', who),
   },
 };
 const asRows = (role, list) => (list ?? []).map((p) => ({
@@ -81,6 +108,7 @@ export default function Accounts({ onOpenIncident }) {
   const everyOrg = governsAll(access);
   const manages = can(access, PERM.CREATE_COORDINATORS) && (everyOrg || Boolean(org?.id));
   const managesResponders = can(access, PERM.MANAGE_RESPONDERS) && (everyOrg || Boolean(org?.id));
+  const managesAdmins = everyOrg && can(access, PERM.MANAGE_ADMINS);
 
   const [people, setPeople] = useState([]);
   const [orgs, setOrgs] = useState([]);
@@ -88,7 +116,7 @@ export default function Accounts({ onOpenIncident }) {
   const [error, setError] = useState(null);
   const [tab, setTab] = useState('sub_admin');
   const [query, setQuery] = useState('');
-  // Which account is being created: a 'sub_admin' or a 'response_team' one.
+  // Which account is being created: one of KIND.
   const [creating, setCreating] = useState(null);
   const [turningOff, setTurningOff] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -109,11 +137,15 @@ export default function Accounts({ onOpenIncident }) {
     try {
       // Each kind this Admin manages, with its fire; one it only looks at
       // comes from its organization's roster.
-      const lists = { sub_admin: manages, response_team: managesResponders };
+      const lists = {
+        sub_admin: manages,
+        response_team: managesResponders,
+        ...(managesAdmins ? { admin: true } : {}),
+      };
       const [orgList, roster, ...managed] = await Promise.all([
         everyOrg ? api.organizations() : null,
         (!manages || !managesResponders) && org?.id ? api.orgPersonnel(org.id) : null,
-        ...Object.entries(lists).map(async ([role, mine]) => (mine ? asRows(role, await CALLS[role].list()) : [])),
+        ...Object.entries(lists).map(async ([role, mine]) => (mine ? asRows(role, await KIND[role].list()) : [])),
       ]);
       setOrgs(orgList ?? []);
       const looked = (roster ?? [])
@@ -125,25 +157,26 @@ export default function Accounts({ onOpenIncident }) {
     } finally {
       setLoading(false);
     }
-  }, [everyOrg, manages, managesResponders, org?.id, org?.name]);
+  }, [everyOrg, manages, managesResponders, managesAdmins, org?.id, org?.name]);
   useEffect(() => { load(); }, [load]);
+
+  const actsHere = { sub_admin: manages, response_team: managesResponders, admin: managesAdmins }[tab];
 
   // Who is on a fire changes while the tab is open.
   useEffect(() => {
-    const mine = tab === 'sub_admin' ? manages : managesResponders;
-    if (!mine || loading) return undefined;
+    if (!actsHere || loading) return undefined;
     let left = false;
     const timer = setInterval(async () => {
       if (document.visibilityState === 'hidden') return;
       try {
-        const fresh = asRows(tab, await CALLS[tab].list());
+        const fresh = asRows(tab, await KIND[tab].list());
         if (!left) setPeople((all) => all.filter((p) => p.role !== tab).concat(fresh));
       } catch {
         // The next refresh asks again; the list on screen stays.
       }
     }, REFRESH_MS);
     return () => { left = true; clearInterval(timer); };
-  }, [tab, manages, managesResponders, loading]);
+  }, [tab, actsHere, loading]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -152,40 +185,28 @@ export default function Accounts({ onOpenIncident }) {
       .filter((p) => !q || [p.full_name, p.email, p.title, p.org, p.mobile, p.responding_to].filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q)));
   }, [people, tab, query]);
-  const counts = useMemo(() => ({
-    sub_admin: people.filter((p) => p.role === 'sub_admin').length,
-    response_team: people.filter((p) => p.role === 'response_team').length,
-  }), [people]);
+  const counts = useMemo(
+    () => Object.fromEntries(Object.keys(KIND).map((role) => [role, people.filter((p) => p.role === role).length])),
+    [people],
+  );
   const inUse = people.filter((p) => p.role === tab && p.is_active !== false);
   const unheard = inUse.filter(hearsNothing).length;
   const { shown, pager } = usePager(rows, { key: 'accounts', reset: [tab, query] });
 
-  async function create({ firstName, lastName, personalEmail, title, mobile, organizationId }) {
-    if (creating === 'response_team') {
-      const made = await api.createResponder({ firstName, lastName, personalEmail, title, mobile, organizationId });
-      setCreating(null);
-      setTab('response_team');
-      setNotice(t('Responder account created: {name} signs in as {address}', {
-        name: made.responder?.full_name ?? `${firstName} ${lastName}`,
-        address: made.responder?.email ?? '—',
-      }));
-      setWarning(made.invite_email_sent ? null : (made.detail || t('The email with their password link was not sent.')));
-      await load();
-      return;
-    }
-    const result = await api.createCoordinator({ firstName, lastName, personalEmail, title, mobile, organizationId });
+  async function create(who) {
+    const result = await KIND[creating].create(who);
     setCreating(null);
-    setTab('sub_admin');
-    setNotice(t('Coordinator account created: {name} signs in as {address}', {
-      name: result.coordinator?.full_name ?? `${firstName} ${lastName}`,
-      address: result.coordinator?.email ?? '—',
+    setTab(creating);
+    setNotice(KIND[creating].created({
+      name: result.made?.full_name ?? `${who.firstName} ${who.lastName}`,
+      address: result.made?.email ?? '—',
     }));
     setWarning(result.invite_email_sent ? null : (result.detail || t('The email with their password link was not sent.')));
     await load();
   }
 
   async function turnOff(person) {
-    await CALLS[person.role].off(person.id);
+    await KIND[person.role].off(person.id);
     setTurningOff(null);
     setNotice(t('{full_name}’s account is turned off', { full_name: person.full_name || person.email }));
     await load();
@@ -194,7 +215,7 @@ export default function Accounts({ onOpenIncident }) {
   async function turnOn(person) {
     setFailed(null);
     try {
-      await CALLS[person.role].on(person.id);
+      await KIND[person.role].on(person.id);
       setNotice(t('{full_name}’s account is turned on', { full_name: person.full_name || person.email }));
       await load();
     } catch (e) {
@@ -203,7 +224,7 @@ export default function Accounts({ onOpenIncident }) {
   }
 
   async function saveEdit(person, changes) {
-    const saved = await CALLS[person.role].save(person.id, changes);
+    const saved = await KIND[person.role].save(person.id, changes);
     setEditing(null);
     setNotice(changes.organization_id
       ? t('{name} moved to {org}', { name: saved.full_name ?? person.email, org: saved.organization_name ?? '—' })
@@ -212,14 +233,15 @@ export default function Accounts({ onOpenIncident }) {
   }
 
   async function sendLink(person, personalEmail) {
-    const { sent_to: address } = await CALLS[person.role].link(person.id, personalEmail);
+    const { sent_to: address } = await KIND[person.role].link(person.id, personalEmail);
     setLinking(null);
     setNotice(t('Password link sent to {address}', { address }));
     await load();
   }
 
   const coordinators = tab === 'sub_admin';
-  const actsHere = coordinators ? manages : managesResponders;
+  const admins = tab === 'admin';
+  const kind = KIND[tab];
   const myName = user?.full_name ?? null;
 
   if (!everyOrg && !org?.id) {
@@ -237,14 +259,14 @@ export default function Accounts({ onOpenIncident }) {
         eyebrow={org?.name ?? t('Organization')}
         title={t('Accounts')}
         description={managesResponders
-          ? (everyOrg
-            ? t('Coordinators and Responders of every organization.')
-            : t('Your organization’s Coordinators and Responders.'))
+          ? (managesAdmins
+            ? t('Coordinators, Responders and Admins of every organization.')
+            : everyOrg
+              ? t('Coordinators and Responders of every organization.')
+              : t('Your organization’s Coordinators and Responders.'))
           : t('Responder accounts are created by Coordinators.')}
         actions={actsHere && (
-          <button type="button" className="rpl-button rpl-button--primary" onClick={() => setCreating(tab)}>
-            {coordinators ? t('Create Coordinator') : t('Create Responder')}
-          </button>
+          <button type="button" className="rpl-button rpl-button--primary" onClick={() => setCreating(tab)}>{kind.add}</button>
         )}
       />
 
@@ -278,6 +300,7 @@ export default function Accounts({ onOpenIncident }) {
           tabs={[
             { key: 'sub_admin', label: t('Coordinators') },
             { key: 'response_team', label: managesResponders ? t('Responders') : t('Responders · view only') },
+            ...(managesAdmins ? [{ key: 'admin', label: t('Admins') }] : []),
           ].map((one) => ({ ...one, badge: !loading && <span className="rpl-tab-count">{counts[one.key]}</span> }))}
         />
         <SearchBox label={t('Search accounts')} placeholder={t('Search names, emails and titles')} value={query} onChange={setQuery} />
@@ -288,9 +311,9 @@ export default function Accounts({ onOpenIncident }) {
       ) : error ? (
         <StatePanel kind="error" title={t('The accounts couldn’t load')} description={error} onRetry={load} />
       ) : counts[tab] === 0 ? (
-        <EmptyState icon="accounts" title={coordinators ? t('No Coordinators yet') : t('No Responders yet')}>
-          {coordinators
-            ? (manages ? t('Create the first one: they get an email with a link to set their password.') : t('A Coordinator account is created when an affiliate application is accepted.'))
+        <EmptyState icon="accounts" title={kind.nobody}>
+          {coordinators || admins
+            ? (actsHere ? t('Create the first one: they get an email with a link to set their password.') : t('A Coordinator account is created when an affiliate application is accepted.'))
             : managesResponders
               ? t('Create the first one here, or their Coordinator can on the mobile app.')
               : t('Coordinators create Responder accounts for their team on the mobile app.')}
@@ -308,12 +331,12 @@ export default function Accounts({ onOpenIncident }) {
           )}
           <div className="web-table-wrap">
             <table className="web-table">
-              <caption className="web-sr-only">{coordinators ? t('Coordinators') : t('Responders')}</caption>
+              <caption className="web-sr-only">{kind.many}</caption>
               <thead>
                 <tr>
-                  <th scope="col">{coordinators ? t('Coordinator') : t('Responder')}</th>
+                  <th scope="col">{kind.one}</th>
                   {everyOrg && <th scope="col">{t('Organization')}</th>}
-                  <th scope="col">{t('Title and mobile')}</th>
+                  <th scope="col">{admins ? t('Mobile') : t('Title and mobile')}</th>
                   <th scope="col">{t('Status')}</th>
                   <th scope="col">{t('Created')}</th>
                   {actsHere && <th scope="col"><span className="web-sr-only">{t('Actions')}</span></th>}
@@ -332,12 +355,16 @@ export default function Accounts({ onOpenIncident }) {
                       </span>
                     </th>
                     {everyOrg && <td data-label={t('Organization')}>{p.org || t('No organization')}</td>}
-                    <td data-label={t('Title and mobile')}>
-                      <span className="rpl-account-detail">
-                        <span>{p.title || '—'}</span>
-                        {p.mobile && <span className="rpl-cell-meta">{p.mobile}</span>}
-                      </span>
-                    </td>
+                    {admins ? (
+                      <td data-label={t('Mobile')}>{p.mobile || '—'}</td>
+                    ) : (
+                      <td data-label={t('Title and mobile')}>
+                        <span className="rpl-account-detail">
+                          <span>{p.title || '—'}</span>
+                          {p.mobile && <span className="rpl-cell-meta">{p.mobile}</span>}
+                        </span>
+                      </td>
+                    )}
                     <td>
                       <span className="rpl-account-detail">
                         <StatusChip
@@ -382,7 +409,7 @@ export default function Accounts({ onOpenIncident }) {
 
       <CreateCoordinatorDialog
         open={Boolean(creating)}
-        responder={creating === 'response_team'}
+        role={creating ?? undefined}
         organization={org?.name ?? t('your organization')}
         organizations={everyOrg ? orgs.filter((o) => o.is_active) : null}
         onCreate={create}
@@ -390,6 +417,7 @@ export default function Accounts({ onOpenIncident }) {
       />
       <ManageAccountDialog
         person={editing}
+        own={Boolean(editing) && editing.id === user?.id}
         organizations={everyOrg ? orgs : null}
         onSave={saveEdit}
         onLink={(person) => { setEditing(null); setLinking(person); }}
@@ -403,9 +431,11 @@ export default function Accounts({ onOpenIncident }) {
         open={Boolean(turningOff)}
         eyebrow={accountEyebrow(turningOff)}
         title={turningOff ? t('Turn off {full_name}’s account?', { full_name: turningOff.full_name || turningOff.email }) : ''}
-        description={turningOff?.responding
-          ? t('They’re responding to {fire} now and will be taken off it. They can’t sign in until you turn it back on. Their history stays.', { fire: fireAt(turningOff.responding_to) })
-          : t('They can’t sign in until you turn it back on. Their history stays, and any response they’re on is released.')}
+        description={turningOff?.role === 'admin'
+          ? t('They’re signed out at once and can’t sign in until you turn it back on. Their history stays.')
+          : turningOff?.responding
+            ? t('They’re responding to {fire} now and will be taken off it. They can’t sign in until you turn it back on. Their history stays.', { fire: fireAt(turningOff.responding_to) })
+            : t('They can’t sign in until you turn it back on. Their history stays, and any response they’re on is released.')}
         confirmLabel={t('Turn off')}
         destructive
         onClose={() => setTurningOff(null)}

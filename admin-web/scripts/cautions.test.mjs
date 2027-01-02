@@ -32,6 +32,10 @@ test('one put there by hand is as exact as the hand', () => {
   assert.deepEqual(said({ place_by_hand: true, device_gps_accuracy_m: 2000 }), ['Place set on the map by hand']);
 });
 
+test('one that an app on the phone made up says so, before anything else', () => {
+  assert.deepEqual(said({ place_mocked: true, place_by_hand: true, device_gps_accuracy_m: 2000 }), ['Place comes from a fake-GPS app']);
+});
+
 test('one that waited says when it was written, with the day if it was another', () => {
   assert.deepEqual(said({ written_at: '2027-01-02T00:05:00Z' }), ['Written 8:05 AM, sent later']);
   assert.deepEqual(said({ written_at: '2027-01-01T15:59:00Z' }), ['Written Jan 1, 11:59 PM, sent later']);

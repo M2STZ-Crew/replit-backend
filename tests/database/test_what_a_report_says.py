@@ -16,7 +16,7 @@ async def _as_staff_see(world: World, fire: str) -> tuple[dict, dict]:
     page = (await world.get("bfp-pasay.coordinator1", f"/incidents/{fire}")).json()
     reports = (await world.get("bfp-pasay.coordinator1", f"/incidents/{fire}/reports")).json()
     listed = next(f for f in shown if f["id"] == fire)
-    facts = ("place_exact_to_m", "place_by_hand", "written_at")
+    facts = ("place_exact_to_m", "place_by_hand", "place_mocked", "written_at")
     assert [page[k] for k in facts] == [listed[k] for k in facts]
     assert page["reports"][0]["written_at"] == reports[0]["written_at"]
     return listed, reports[0]
@@ -66,6 +66,22 @@ async def test_a_place_set_on_the_map(world: World) -> None:
     await world.report("citizen2", device_gps_accuracy_m="12")
     await world.quiet()
     assert (await _as_staff_see(world, fire))[0]["place_by_hand"] is False
+
+
+async def test_a_place_made_up_by_an_app(world: World) -> None:
+    answer = await world.report("citizen1", place="mocked", device_gps_accuracy_m="5")
+    fire = answer.json()["area_id"]
+    await world.quiet()
+    listed, report = await _as_staff_see(world, fire)
+    assert (listed["place_mocked"], report["place_mocked"]) == (True, True)
+    assert listed["place_by_hand"] is False and listed["place_exact_to_m"] is None
+    # A hand on the map is no proof of it; a phone that was there is.
+    await world.report("citizen2", place="by_hand")
+    await world.quiet()
+    assert (await _as_staff_see(world, fire))[0]["place_mocked"] is True
+    await world.report("citizen3", device_gps_accuracy_m="12")
+    await world.quiet()
+    assert (await _as_staff_see(world, fire))[0]["place_mocked"] is False
 
 
 @pytest.mark.parametrize(

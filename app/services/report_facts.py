@@ -4,7 +4,7 @@
 - How exact its place is. A phone that gives only its approximate location is up
   to 2 km off: the fire stood in the wrong city, and no page said so.
 - Whether its reporter put the place on the map by hand, because the phone could
-  not or may not say it.
+  not or may not say it, or an app on the phone made it up (v1.12.75).
 - When it was written. A report that waited on the phone for a signal arrived as
   a fire that started now.
 """
@@ -18,6 +18,7 @@ _VAGUEST_M = 100_000
 
 # What POST /reports/submit takes as `place`.
 BY_HAND = "by_hand"
+MOCKED = "mocked"
 
 # A report that took less than this to go out did not wait for anything.
 SAVED_FOR_S = 120.0
@@ -37,10 +38,10 @@ def waited(raw: str | None) -> float | None:
 
 
 def report_facts_sql(area: str) -> str:
-    """Three columns for the fire ``area``: how many metres off its place may be,
+    """Four columns for the fire ``area``: how many metres off its place may be,
     while no report of it is exact; whether nobody but a hand on the map says
-    where it is; and when it was last written about, while nobody has sent
-    anything fresh."""
+    where it is, or nobody but a fake-GPS app; and when it was last written
+    about, while nobody has sent anything fresh."""
 
     def of(what: str) -> str:
         return (
@@ -56,5 +57,7 @@ def report_facts_sql(area: str) -> str:
     return f"""
     {exact} as place_exact_to_m,
     {of("coalesce(bool_and(r.place_by_hand), false)")} as place_by_hand,
+    {of("coalesce(bool_or(r.place_mocked) and bool_and(r.place_mocked or r.place_by_hand), false)")}
+        as place_mocked,
     {of("case when bool_and(r.written_at is not null) then max(r.written_at) end")}
         as written_at"""

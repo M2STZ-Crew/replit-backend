@@ -123,7 +123,8 @@ ORGANIZATION_FROZEN = {
 
 # What a deactivated account is told — at sign-in, on a request, on the socket.
 DEACTIVATED_MESSAGE = (
-    "This account has been deactivated. Ask your coordinator to reactivate it."
+    "This account was turned off. Ask whoever manages your organization's accounts to "
+    "turn it on again."
 )
 
 
@@ -409,6 +410,15 @@ ResponderManager = Annotated[
             console_access.MANAGE_RESPONDERS,
             "Your organization's Admin account is not active, so it cannot manage "
             "Responder accounts.",
+        )
+    ),
+]
+AdminManager = Annotated[
+    AuthenticatedUser,
+    Depends(
+        require_admin_permission(
+            console_access.MANAGE_ADMINS,
+            "Admin accounts are made and turned off by the central hub's Admins.",
         )
     ),
 ]

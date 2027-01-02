@@ -54,7 +54,7 @@ from app.services.incident_notify import (
 )
 from app.services.map_feed import publish_area_change
 from app.services.place_names import outside_metro_manila
-from app.services.report_facts import BY_HAND, waited
+from app.services.report_facts import BY_HAND, MOCKED, waited
 from app.services.report_intake import (
     Media,
     NewReport,
@@ -257,7 +257,10 @@ async def submit_report(
     ] = None,
     place: Annotated[
         str | None,
-        Form(description="'by_hand' when its sender put it on the map (app v2.0.17)"),
+        Form(
+            description="'by_hand' when its sender put it on the map (app v2.0.17), "
+            "'mocked' when an app on the phone made it up (app v2.0.18)"
+        ),
     ] = None,
 ) -> ReportSubmitResponse:
     """Validate, store, EXIF-cross-reference, and persist a citizen incident report."""
@@ -354,6 +357,7 @@ async def submit_report(
         notes=(notes or "").replace("\x00", "").strip() or None,
         waited_s=waited(waited_s),
         place_by_hand=place == BY_HAND,
+        place_mocked=place == MOCKED,
     )
     saved = await save_report(db, report)
     area_id = saved.area_id

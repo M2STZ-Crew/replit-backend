@@ -271,12 +271,13 @@ def _media(report: dict[str, Any]) -> str | None:
 
 def _told(report: dict[str, Any], day: date | None) -> str | None:
     """What came with a report, when it was written if it waited for a signal, and
-    whether its place was set by hand (v1.12.74)."""
+    whether its place was set by hand (v1.12.74) or made up by an app (v1.12.75)."""
     written = report.get("written_at")
     told = [
         _media(report),
         f"written {_clock(written, day, seconds=False)}" if written else None,
         "place set on the map" if report.get("by_hand") else None,
+        "place from a fake-GPS app" if report.get("mocked") else None,
     ]
     return ", ".join(t for t in told if t) or None
 

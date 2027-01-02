@@ -229,8 +229,8 @@ async def register_affiliate(
 ) -> AffiliateRequestResponse:
     """Public affiliation form: an org applies before having an account.
 
-    requested_by is null; the contact person, roster, equipment and SEC-cert
-    metadata are captured in ``details`` (jsonb) and summarized into
+    requested_by is null; the contact person, roster, equipment and proof are
+    captured in ``details`` (jsonb) and summarized into
     ``message`` for the admin queue. The applicant is emailed straight away
     that it arrived, and again with the Coordinator's sign-in when the hub
     accepts, so a contact email that takes no mail is refused.
@@ -253,6 +253,7 @@ async def register_affiliate(
     details = {
         "roster": [m.model_dump() for m in payload.roster],
         "equipment": [e.model_dump() for e in payload.equipment],
+        "proof": payload.proof,
         "sec_certificate_name": payload.sec_certificate_name,
         "contact_first_name": first,
         "contact_last_name": last,
@@ -263,7 +264,7 @@ async def register_affiliate(
         f"City: {payload.city}" if payload.city else None,
         f"Roster: {len(payload.roster)} member(s)",
         f"Equipment: {len(payload.equipment)} unit(s)",
-        f"SEC certificate: {payload.sec_certificate_name}"
+        f"{_PROOF[payload.proof]}: {payload.sec_certificate_name}"
         if payload.sec_certificate_name
         else None,
     ]
@@ -300,8 +301,10 @@ async def register_affiliate(
 
 
 # --------------------------------------------------------------------------- #
-# The SEC certificate (v1.12.53; answered "Real private upload")
+# The SEC certificate (v1.12.53; answered "Real private upload"), or the signed
+# letter of a government office (v1.12.75)
 # --------------------------------------------------------------------------- #
+_PROOF = {"sec_certificate": "SEC certificate", "signed_letter": "Signed letter"}
 CERTIFICATE_BUCKET = "affiliate-documents"
 # The storage is shared with the photos of fires, so what strangers may put there is
 # little (v1.12.74): one file each, and so much for all who wait for an answer.
@@ -326,7 +329,7 @@ def certificate_kind(data: bytes) -> tuple[str, str] | None:
 @router.post(
     "/register/{request_id}/certificate",
     response_model=MessageResponse,
-    summary="Upload an application's SEC certificate (the public form, right after it)",
+    summary="Upload an application's proof (the public form, right after it)",
 )
 async def upload_certificate(
     request_id: UUID,
@@ -345,12 +348,12 @@ async def upload_certificate(
     data = await file.read(CERTIFICATE_MAX_BYTES + 1)
     if len(data) > CERTIFICATE_MAX_BYTES:
         raise BadRequestError(
-            "The certificate must be 5 MB or smaller.", error_code="too_large"
+            "The file must be 5 MB or smaller.", error_code="too_large"
         )
     kind = certificate_kind(data)
     if kind is None:
         raise BadRequestError(
-            "Upload the certificate as a PDF, JPEG or PNG.", error_code="unsupported_file"
+            "Upload the file as a PDF, JPEG or PNG.", error_code="unsupported_file"
         )
     content_type, extension = kind
     application = await db.fetchrow(
@@ -367,11 +370,11 @@ async def upload_certificate(
     if application["status"] != "pending":
         raise ConflictError("This application has already been reviewed.")
     if application["path"]:
-        raise ConflictError("This application already has its certificate.")
+        raise ConflictError("This application already has its file.")
     if int(application["waiting"]) + len(data) > _CERTIFICATES_WAITING_BYTES:
         log.warning("affiliate_certificates_full", request_id=str(request_id))
         raise limits.LimitReachedError(
-            "RepLiT can't take more certificates right now. The central hub will ask you for it."
+            "RepLiT can't take more files right now. The central hub will ask you for it."
         )
     path = f"{request_id}/certificate.{extension}"
     await storage.upload(
@@ -392,7 +395,7 @@ async def upload_certificate(
         len(data),
     )
     log.info("affiliate_certificate_uploaded", request_id=str(request_id))
-    return MessageResponse(message="Certificate received.")
+    return MessageResponse(message="File received.")
 
 
 async def _delete_certificate(
@@ -403,8 +406,8 @@ async def _delete_certificate(
         await storage.remove(bucket=CERTIFICATE_BUCKET, path=path)
         await db.execute(
             "update public.affiliate_requests set details = details - "
-            "array['sec_certificate_name', 'sec_certificate_path', 'sec_certificate_type', "
-            "'sec_certificate_bytes'] where id = $1",
+            "array['proof', 'sec_certificate_name', 'sec_certificate_path', "
+            "'sec_certificate_type', 'sec_certificate_bytes'] where id = $1",
             request_id,
         )
     except AppError:
@@ -414,7 +417,7 @@ async def _delete_certificate(
 @router.get(
     "/{request_id}/certificate",
     response_model=CertificateLink,
-    summary="A ten-minute link to an application's SEC certificate (the hub)",
+    summary="A ten-minute link to an application's proof (the hub)",
 )
 async def certificate_link(
     request_id: UUID,
@@ -431,7 +434,7 @@ async def certificate_link(
     )
     path = (details or {}).get("sec_certificate_path")
     if not path:
-        raise NotFoundError("No certificate was uploaded with this application.")
+        raise NotFoundError("No file was uploaded with this application.")
     url = await storage.create_signed_url(bucket=CERTIFICATE_BUCKET, path=str(path), expires_in=600)
     return CertificateLink(url=url)
 
@@ -737,6 +740,7 @@ async def accept_affiliate_request(
     )
     if new_id is not None:
         sent, detail = await lifecycle.send_welcome(
+            db,
             email_client,
             user_id=new_id,
             name=full_name,

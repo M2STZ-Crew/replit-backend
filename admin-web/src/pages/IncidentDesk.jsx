@@ -15,6 +15,7 @@ import { acknowledgedByUs, actsOn, concerns, overlapsToDecide, splitsIncidents, 
 import { degrees, fireAt, fireName } from '../lib/place.js';
 import { requestItems } from '../lib/requests.js';
 import { OFF_FEED } from '../lib/status.js';
+import { useClosedIncidents } from '../lib/useClosedIncidents.js';
 import { t as tr } from '../i18n/i18n.jsx';
 import SearchBox from '../components/ui/SearchBox.jsx';
 import BackButton from '../components/ui/BackButton.jsx';
@@ -41,7 +42,11 @@ import Mark from '../components/ui/Mark.jsx';
  *
  * v1.12.69 (27 Dec 2026): Routed to you and To acknowledge hold the incidents
  * that alerted this station. One of another city is under All active, marked
- * with its city; it can be opened and acknowledged all the same. */
+ * with its city; it can be opened and acknowledged all the same.
+ *
+ * v1.12.75: the closed ones are searched on the server, a page at a time
+ * (lib/useClosedIncidents.js). One whose report is due closes by itself after a
+ * week, so those are still read in one go. */
 
 
 const STATUSES = [
@@ -63,7 +68,6 @@ const EVERY_REQUEST = ['sent', 'acknowledged', 'accepted', 'declined', 'done', '
 const REREAD_MS = 30_000;
 // Nothing moves an incident any more.
 const ENDED = ['closed', 'rejected', 'declined', 'merged'];
-const OTHER_LISTS = ['post_incident_report', 'closed'];
 
 // What of an incident's row says that its page is to be read again.
 const stamp = (inc) => JSON.stringify([
@@ -96,8 +100,9 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
   const [status, setStatus] = useState('all');
   const [band, setBand] = useState('any');
   const [query, setQuery] = useState('');
-  const [fetched, setFetched] = useState({ post_incident_report: null, closed: null });
-  const [fetchError, setFetchError] = useState(null);
+  // Those whose report is due, once their list was asked for.
+  const [due, setDue] = useState(null);
+  const [dueError, setDueError] = useState(null);
 
   const [selectedId, setSelectedId] = useState(focusId);
   const [detail, setDetail] = useState(null);
@@ -137,28 +142,31 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
   const feedSig = live.map((i) => `${i.id}:${i.updated_at}`).join('|');
   useEffect(() => { loadOverlaps(); }, [feedSig, loadOverlaps]);
 
-  const needs = tab === 'closed' ? 'closed' : status === 'post_incident_report' ? 'post_incident_report' : null;
-  const loadList = useCallback(async (key, { quiet = false } = {}) => {
-    if (!key) return;
-    if (!quiet) setFetchError(null);
+  const inClosed = tab === 'closed';
+  const closed = useClosedIncidents(inClosed, { query, band: band === 'any' ? null : band });
+  const inDue = !inClosed && status === 'post_incident_report';
+  const loadDue = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setDueError(null);
     try {
-      const rows = await api.incidents({ activeOnly: false, status: key, limit: 200 });
-      setFetched((f) => ({ ...f, [key]: Array.isArray(rows) ? rows : [] }));
-      setFetchError(null);
+      const rows = await api.incidents({ activeOnly: false, status: 'post_incident_report', limit: 500 });
+      setDue(Array.isArray(rows) ? rows : []);
+      setDueError(null);
     } catch (e) {
       // A list that was read stays when only a later check of it fails.
-      if (!quiet) setFetchError(e.message || tr('The incidents could not be loaded.'));
+      if (!quiet) setDueError(e.message || tr('The incidents could not be loaded.'));
     }
   }, []);
-  useEffect(() => { loadList(needs); }, [needs, loadList]);
+  useEffect(() => { if (inDue) loadDue(); }, [inDue, loadDue]);
   // The lists read so far, again as incidents move.
   const rereadLists = useRef(null);
-  rereadLists.current = () => OTHER_LISTS
-    .filter((key) => key === needs || fetched[key])
-    .forEach((key) => loadList(key, { quiet: true }));
+  rereadLists.current = () => {
+    if (inDue || due) loadDue({ quiet: true });
+    if (inClosed) closed.reload({ quiet: true });
+  };
   useLiveEvents(() => rereadLists.current(), 'area');
 
-  const source = needs ? fetched[needs] : live;
+  const fetchError = inClosed ? closed.error : inDue ? dueError : null;
+  const source = inClosed ? closed.rows : inDue ? due : live;
   const routedCount = useMemo(() => live.filter((inc) => concerns(access, inc)).length, [live, access]);
   // Everything but the status: what each status's count is taken from.
   const matches = useCallback((inc, confidence) => {
@@ -167,17 +175,19 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
     const term = query.trim().toLowerCase();
     return !term || `${inc.designation} ${fireName(inc.designation)} ${inc.city ?? ''} ${inc.place_line ?? ''} ${degrees(inc.centroid_lat, inc.centroid_lng)}`.toLowerCase().includes(term);
   }, [tab, query, access]);
-  const statusKey = tab === 'closed' ? 'all' : status;
+  const statusKey = inClosed ? 'all' : status;
   const rows = useMemo(
-    () => (source ?? []).filter((inc) => matches(inc, band) && hasStatus(access, inc, statusKey)),
-    [source, matches, band, statusKey, access],
+    () => (inClosed ? closed.rows : (source ?? []).filter((inc) => matches(inc, band) && hasStatus(access, inc, statusKey))),
+    [inClosed, closed.rows, source, matches, band, statusKey, access],
   );
   const filtered = Boolean(query || band !== 'any' || statusKey !== 'all');
-  const { shown, pager } = usePager(rows, { key: 'incidents', reset: [tab, status, band, query] });
+  const own = usePager(rows, { key: 'incidents', reset: [tab, status, band, query] });
+  const shown = inClosed ? rows : own.shown;
+  const pager = inClosed ? closed.pager : own.pager;
 
   // How many each choice would list. Report due's once its list has been read.
   const statusOptions = STATUSES.map((s) => {
-    const from = s.key === 'post_incident_report' ? fetched[s.key] : loaded ? live : null;
+    const from = s.key === 'post_incident_report' ? due : loaded ? live : null;
     const count = s.key === 'all' || !from
       ? null
       : from.filter((inc) => matches(inc, band) && hasStatus(access, inc, s.key)).length;
@@ -186,9 +196,11 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
   const confidenceOptions = CONFIDENCE.map((c) => ({
     key: c.key,
     label: c.label,
-    count: c.key === 'any' || !(needs ? source : loaded)
+    count: c.key === 'any' || !(inClosed ? closed.bands : inDue ? due : loaded)
       ? null
-      : source.filter((inc) => matches(inc, c.key) && hasStatus(access, inc, statusKey)).length,
+      : inClosed
+        ? closed.bands[c.key] ?? 0
+        : source.filter((inc) => matches(inc, c.key) && hasStatus(access, inc, statusKey)).length,
   }));
 
   const selectedRef = useRef(selectedId);
@@ -409,7 +421,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
     );
   }
 
-  const listLoading = needs ? fetched[needs] == null && !fetchError : !loaded;
+  const listLoading = inClosed ? !closed.loaded && !fetchError : inDue ? due == null && !fetchError : !loaded;
   const emptyMessage = filtered
     ? tr('Nothing matches these filters.')
     : tab === 'closed'
@@ -423,9 +435,11 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
       <PageHeader
         eyebrow={org?.name ?? tr('Operations')}
         title={tr('Incidents')}
-        description={split
-          ? tr('Every active incident in Metro Manila. The ones for you are under Routed to you.')
-          : tr('Every active incident in Metro Manila.')}
+        description={inClosed
+          ? tr('Every closed incident, the newest first.')
+          : split
+            ? tr('Every active incident in Metro Manila. The ones for you are under Routed to you.')
+            : tr('Every active incident in Metro Manila.')}
       />
 
       <AwayNotice incidents={live} />
@@ -473,7 +487,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
       </div>
 
       {/* The feed's own failure is on top of the page after half a minute. */}
-      {(fetchError || (!needs && failed && !silent)) && (
+      {(fetchError || (!inClosed && !inDue && failed && !silent)) && (
         <div className="rpl-alert rpl-alert--danger" role="alert">
           <span className="rpl-alert-mark" aria-hidden="true">!</span>
           <div className="rpl-alert-text">
@@ -486,7 +500,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
             <button
               type="button"
               className="rpl-text-button"
-              onClick={() => (fetchError ? loadList(needs) : refreshFeed())}
+              onClick={() => (!fetchError ? refreshFeed() : inClosed ? closed.reload() : loadDue())}
             >{tr('Try again')}</button>
           </div>
         </div>
@@ -512,7 +526,7 @@ export default function IncidentDesk({ focusId = null, initialTab = null, onOpen
             lastViewed={tab !== 'closed' ? lastViewed : null}
             onOpen={open}
             emptyMessage={emptyMessage}
-            staleAt={!needs && failed ? loadedAt : null}
+            staleAt={!inClosed && !inDue && failed ? loadedAt : null}
             yourOrg={orgStatus}
             list={[tab, status, band, query, pager.page, pager.pageSize].join('|')}
           />

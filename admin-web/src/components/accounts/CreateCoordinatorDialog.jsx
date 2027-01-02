@@ -16,8 +16,11 @@ import { t } from '../../i18n/i18n.jsx';
  * and sets their password, and later password resets go there too. No
  * password passes through the console. `organizations`, when given, is for
  * the system Admin, which belongs to no organisation and names one.
- * With `responder`, the same form makes a Responder (v1.12.49; POST
- * /admin/responders). Both ask for a mobile (v1.12.51).
+ * The same form makes a Responder (v1.12.49; POST /admin/responders) and,
+ * for the central hub, an organisation's Admin (v1.12.75; POST /admin/admins):
+ * `role` says which. An Admin's address is the organisation's with the next
+ * number (bfp-pasay.admin2@replit.com), and there is no title. Each asks for a
+ * mobile (v1.12.51).
  * `onCreate({ firstName, lastName, personalEmail, title, mobile, organizationId })`
  * must resolve once the account exists; a rejected promise shows its message
  * in the dialog. */
@@ -25,7 +28,29 @@ import { t } from '../../i18n/i18n.jsx';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STAFF_DOMAIN = /@replit\.com$/i;
 
-export default function CreateCoordinatorDialog({ open, organization, organizations = null, responder = false, onCreate, onClose }) {
+const KIND = {
+  sub_admin: {
+    preview: api.coordinatorEmailPreview,
+    get heading() { return t('Create a Coordinator account'); },
+    note: (orgName) => t('They acknowledge incidents and create Responder accounts for {orgName}. We email them a link to set their password.', { orgName }),
+    get example() { return t('e.g. Lieutenant'); },
+  },
+  response_team: {
+    preview: api.responderEmailPreview,
+    get heading() { return t('Create a Responder account'); },
+    note: (orgName) => t('They join {orgName} as a Responder. We email them a link to set their password.', { orgName }),
+    get example() { return t('e.g. Nozzleman'); },
+  },
+  admin: {
+    preview: api.adminEmailPreview,
+    get heading() { return t('Create an Admin account'); },
+    note: (orgName) => t('They run {orgName} on this console. We email them a link to set their password.', { orgName }),
+  },
+};
+
+export default function CreateCoordinatorDialog({ open, organization, organizations = null, role = 'sub_admin', onCreate, onClose }) {
+  const kind = KIND[role];
+  const named = role !== 'admin';
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [personalEmail, setPersonalEmail] = useState('');
@@ -48,23 +73,24 @@ export default function CreateCoordinatorDialog({ open, organization, organizati
   const orgName = picking ? (chosen?.name ?? t('the organization')) : organization;
 
   // The address, as the server would make it now, a moment after typing stops.
+  // An Admin's has no name in it.
+  const first = named ? firstName.trim() : '';
+  const last = named ? lastName.trim() : '';
   useEffect(() => {
-    const first = firstName.trim();
-    const last = lastName.trim();
-    if (!open || !first || !last || (picking && !organizationId)) {
+    if (!open || (named && (!first || !last)) || (picking && !organizationId)) {
       setAddress(null);
       return undefined;
     }
     let stale = false;
     const timer = setTimeout(() => {
-      (responder ? api.responderEmailPreview : api.coordinatorEmailPreview)({
+      kind.preview({
         firstName: first, lastName: last, organizationId: picking ? organizationId : null,
       })
         .then((r) => { if (!stale) setAddress(r?.email ?? null); })
         .catch(() => { if (!stale) setAddress(null); });
     }, 300);
     return () => { stale = true; clearTimeout(timer); };
-  }, [open, firstName, lastName, organizationId, picking, responder]);
+  }, [open, first, last, organizationId, picking, named, kind]);
 
   const personal = personalEmail.trim();
   const firstError = tried && !firstName.trim() ? t('Enter their first name.') : null;
@@ -101,14 +127,12 @@ export default function CreateCoordinatorDialog({ open, organization, organizati
     <FormDialog
       open={open}
       eyebrow={t('Organization · {orgName}', { orgName })}
-      title={responder ? t('Create a Responder account') : t('Create a Coordinator account')}
+      title={kind.heading}
       onClose={onClose}
       onSubmit={submit}
       busy={busy}
       error={error}
-      note={responder
-        ? t('They join {orgName} as a Responder. We email them a link to set their password.', { orgName })
-        : t('They acknowledge incidents and create Responder accounts for {orgName}. We email them a link to set their password.', { orgName })}
+      note={kind.note(orgName)}
       submitLabel={t('Create account')}
       busyLabel={t('Creating…')}
     >
@@ -137,7 +161,11 @@ export default function CreateCoordinatorDialog({ open, organization, organizati
       <div className="rpl-field" aria-live="polite">
         <span className="rpl-field-label">{t('Sign-in address')}</span>
         <span className="rpl-coordinator-address">{address ?? '—'}</span>
-        <span className="rpl-field-help">{t('Made from their name. They sign in to the app with it.')}</span>
+        <span className="rpl-field-help">
+          {named
+            ? t('Made from their name. They sign in to the app with it.')
+            : t('Made from the organization’s address. They sign in to this console with it.')}
+        </span>
       </div>
       <label className="rpl-field">
         <span className="rpl-field-label">{t('Personal email')}</span>
@@ -146,10 +174,12 @@ export default function CreateCoordinatorDialog({ open, organization, organizati
           ? <span className="rpl-field-error">{emailError}</span>
           : <span className="rpl-field-help">{t('The link to set their password goes here, and so do password resets.')}</span>}
       </label>
-      <label className="rpl-field">
-        <span className="rpl-field-label">{t('Title (optional)')}</span>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy} placeholder={responder ? t('e.g. Nozzleman') : t('e.g. Lieutenant')} maxLength={80} />
-      </label>
+      {named && (
+        <label className="rpl-field">
+          <span className="rpl-field-label">{t('Title (optional)')}</span>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy} placeholder={kind.example} maxLength={80} />
+        </label>
+      )}
       <label className="rpl-field">
         <span className="rpl-field-label">{t('Mobile (optional)')}</span>
         <input type="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} disabled={busy} autoComplete="off" placeholder="0917 123 4567" maxLength={32} />

@@ -45,6 +45,10 @@ _YOURS = "Too many requests from this internet connection. Try again later."
 SIGN_UPS = Limit("sign_ups", 60, HOUR, _YOURS)
 CODES_BY_SMS = Limit("codes_by_sms", 60, DAY, _YOURS)
 EMAILS_ASKED_FOR = Limit("emails_asked_for", 100, DAY, _YOURS)
+EMAILS_OF_ONE = Limit(
+    "emails_of_one", 10, DAY,
+    "We've sent as many links for this account as we can today. Try again tomorrow.",
+)
 RESETS = Limit(
     "resets", 5, DAY,
     "We've sent as many reset links to this address as we can today. Use the newest one, "

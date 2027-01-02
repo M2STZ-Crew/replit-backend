@@ -319,10 +319,11 @@ class _AlertDb:
         status: str | None = "en_route",
         alerts_sent: int = 1,
         response: str | None = None,
+        near: bool = False,
     ) -> None:
         self.state = None if status is None else {
             "status": status, "alerts_sent": alerts_sent, "response": response,
-            "responded_at": None,
+            "responded_at": None, "near": near,
         }
         self.writes: list[tuple[str, tuple[Any, ...]]] = []
 
@@ -384,12 +385,17 @@ async def test_a_missing_area_is_not_found() -> None:
         await _say(_AlertDb(status=None))
 
 
-async def test_report_and_ignore_stay_open_to_anyone() -> None:
-    """A self-reporter is opted out of pushes without ever having been alerted."""
-    for response in ("report", "ignore"):
-        db = _AlertDb(alerts_sent=0, status="closed")
+async def test_report_and_ignore_need_no_alert_before() -> None:
+    """A self-reporter is opted out of pushes without ever having been alerted. Report
+    counts as a neighbour who saw it, so since v1.12.75 they have to be one."""
+    for response, near in (("report", True), ("ignore", True), ("ignore", False)):
+        db = _AlertDb(alerts_sent=0, status="closed", near=near)
         await _say(db, response)
         assert len(db.writes) == 1
+    db = _AlertDb(alerts_sent=0, near=False)
+    with pytest.raises(ForbiddenError):
+        await _say(db, "report")
+    assert db.writes == []
 
 
 async def test_safe_stands_once_given() -> None:

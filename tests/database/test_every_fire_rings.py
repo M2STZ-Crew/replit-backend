@@ -164,6 +164,35 @@ async def test_a_reject_never_takes_a_report_nobody_has_seen_with_it(world: Worl
         )
 
 
+async def test_a_reject_from_an_old_page_calls_no_crew_off(world: World) -> None:
+    """It still said "Reported" while the live line was down (v1.12.75)."""
+    fire = await world.fire()
+    reject = f"/incidents/{fire}/reject"
+    await world.post("fv-pasay.coordinator1", f"/incidents/{fire}/accept")
+    await world.going("fv-pasay.responder1", fire)
+    for before in ("reported", "verified"):
+        old = await world.post(
+            "fv-pasay.coordinator1", reject, reason="prank", status_seen=before
+        )
+        assert (old.status_code, old.json()["error"]) == (409, "moved_on"), before
+    assert await world.status(fire) == "en_route"
+    now = await world.post(
+        "fv-pasay.coordinator1", reject, reason="prank", status_seen="en_route"
+    )
+    assert now.status_code == 200 and await world.status(fire) == "rejected"
+
+
+async def test_a_crew_that_turned_back_is_no_news(world: World) -> None:
+    """The page knows more than is so by now: nobody is called off."""
+    fire = await world.fire()
+    await world.post("fv-pasay.coordinator1", f"/incidents/{fire}/accept")
+    answer = await world.post(
+        "fv-pasay.coordinator1", f"/incidents/{fire}/reject",
+        reason="prank", status_seen="en_route",
+    )
+    assert answer.status_code == 200, answer.text
+
+
 # --------------------------------------------------------------------------- #
 # Where, and how many
 # --------------------------------------------------------------------------- #

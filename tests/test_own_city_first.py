@@ -1012,12 +1012,25 @@ async def test_the_code_for_more_units_calls_the_neighbours(
         return None
 
     class _Db:
-        async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
+        @asynccontextmanager
+        async def acquire(self) -> AsyncIterator[_Db]:
+            yield self
+
+        @asynccontextmanager
+        async def transaction(self) -> AsyncIterator[None]:
+            yield
+
+        async def execute(self, *_: Any) -> None:
+            return None
+
+        async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
             if "from public.fire_codes" in query:
                 return {
                     "code_number": code, "name": "Additional Units Needed",
                     "target_role": "response_team", "target_agency": None, "is_active": True,
                 }
+            if "insert into" not in query:
+                return None  # not pressed just now
             return {
                 "id": uuid4(), "fire_code_id": args[0], "area_id": args[1],
                 "pressed_by": args[2], "pressed_at": NOW, "notes": args[3],

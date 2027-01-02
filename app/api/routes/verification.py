@@ -33,6 +33,7 @@ from app.core.config import get_settings
 from app.core.exceptions import (
     AppError,
     BadRequestError,
+    ConflictError,
     ExternalServiceError,
     UnauthorizedError,
 )
@@ -340,6 +341,8 @@ async def submit_national_id_manual(
 
     PSA's handbook asks for the holder's consent before PhilSys Check. The QR
     photo is optional only so that an older app is told why, not sent a 422.
+    An ID that was verified stays so: photos on their way while it was approved
+    don't take the badge away again.
     """
     if qr_image is None:
         raise BadRequestError("Update RepLiT to verify your National ID.")
@@ -360,19 +363,44 @@ async def submit_national_id_manual(
     except ExternalServiceError:
         await remove_photos(storage, paths.values())
         raise
-    await db.execute(
-        """
-        insert into public.user_verifications (user_id, type, status, provider, metadata)
-        values ($1, 'national_id', 'manual_review', 'manual', $2::jsonb)
-        on conflict (user_id, type) do update
-           set status = 'manual_review', provider = 'manual',
-               metadata = (public.user_verifications.metadata - 'philsys_result') || $2::jsonb,
-               review_notes = null,
-               submitted_at = now(), verified_at = null
-        """,
-        user.id,
-        json.dumps({**paths, "philsys_consent_at": datetime.now(UTC).isoformat()}),
-    )
+    async with db.acquire() as conn, conn.transaction():
+        # Not while a reviewer decides about the ones before (id_review.decide).
+        await conn.execute("select 1 from public.users where id = $1 for update", user.id)
+        before = await conn.fetchrow(
+            """
+            select status::text as status, metadata->>'id_path' as id_path,
+                   metadata->>'selfie_path' as selfie_path, metadata->>'qr_path' as qr_path
+              from public.user_verifications where user_id = $1 and type = 'national_id'
+            """,
+            user.id,
+        )
+        verified = before is not None and before["status"] == "verified"
+        if not verified:
+            await conn.execute(
+                """
+                insert into public.user_verifications (user_id, type, status, provider, metadata)
+                values ($1, 'national_id', 'manual_review', 'manual', $2::jsonb)
+                on conflict (user_id, type) do update
+                   set status = 'manual_review', provider = 'manual',
+                       metadata = (public.user_verifications.metadata - 'philsys_result')
+                                  || $2::jsonb,
+                       review_notes = null,
+                       submitted_at = now(), verified_at = null
+                """,
+                user.id,
+                json.dumps({**paths, "philsys_consent_at": datetime.now(UTC).isoformat()}),
+            )
+    if verified:
+        unused = list(paths.values())
+    else:
+        unused = [before[key] for key in paths] if before is not None else []
+    try:
+        await remove_photos(storage, unused)
+    except ExternalServiceError:
+        # id_review.tidy_up tries again.
+        log.warning("id_photos_left_behind", user_id=str(user.id))
+    if verified:
+        raise ConflictError("Your National ID is already verified.", error_code="already_verified")
     result = await db.fetchrow(
         "select verified_percent, badge from public.users where id = $1", user.id
     )
