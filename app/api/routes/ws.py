@@ -5,7 +5,9 @@ Authenticates the Supabase access token on the upgrade (``/ws?token=<jwt>`` or a
 location protocol over JSON text frames. Subscribable channels are bounded by the
 same agency-visibility rules as the REST incident feed. A response_team member may
 push GPS fixes ('location'), which are persisted and fanned out to the incident
-channel. A periodic server ping keeps idle connections alive.
+channel. A periodic server ping keeps idle connections alive; the Admin console
+answers each with one of its own, and one that stops answering is asleep: no fire
+rings there, and the alarm doesn't count it as reached (v1.12.76).
 
 Citizens connect too: ``map:areas`` is the live citizen map, one AreaSummary
 per change (app/services/map_feed.py), open to every signed-in user; and
@@ -243,11 +245,12 @@ async def _may_join(user: AuthenticatedUser, channel: str, db: Database) -> bool
     return False
 
 
-async def _heartbeat(websocket: WebSocket) -> None:
+async def _heartbeat(conn_id: str, websocket: WebSocket) -> None:
     """Send a periodic ping so idle connections (and proxies) stay alive."""
     try:
         while True:
             await asyncio.sleep(_HEARTBEAT_SECONDS)
+            manager.pinged(conn_id)
             await websocket.send_json({"type": "ping"})
     except Exception:
         return
@@ -314,6 +317,7 @@ async def _dispatch_message(conn_id: str, user: AuthenticatedUser, raw: str) -> 
 
     action = msg.get("action")
     if action == "ping":
+        manager.answered(conn_id)
         await manager.send_personal(conn_id, {"type": "pong"})
         return
     if action == "location":
@@ -374,7 +378,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     await manager.send_personal(
         conn_id, {"type": "connected", "user_id": str(user.id), "role": user.role}
     )
-    heartbeat_task = asyncio.create_task(_heartbeat(websocket))
+    heartbeat_task = asyncio.create_task(_heartbeat(conn_id, websocket))
     try:
         while True:
             raw = await websocket.receive_text()

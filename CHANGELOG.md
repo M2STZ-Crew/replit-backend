@@ -7,6 +7,23 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.76 — 2 January 2027 — A console in the background stays awake
+
+Server and Admin console. **No migration**, and the apps go on working as they are.
+
+- **A console in the background rings.** Edge puts a page to sleep that nobody has looked
+  at for 15 minutes, and then it heard of no new fire. The console now keeps itself awake
+  for as long as somebody is signed in.
+- **One that sleeps all the same isn't counted as reached.** The browser keeps a sleeping
+  page's line to the server open, and the alarm took it for a station: the next stations
+  were asked only after three minutes, and whoever reported the fire wasn't told at once to
+  call 911. The console now answers the server every 30 seconds, and after two missed
+  answers the alarm goes on without it. A page opened before this version counts as before,
+  until it is loaded again.
+- An incident's card shows its place in full, and the buttons of a row stand in line.
+
+---
+
 ## v1.12.75 — 2 January 2027 — An organization can have a second Admin, and older incidents are found again
 
 Server, Admin console and the citizens' website: the second part of what the check before
