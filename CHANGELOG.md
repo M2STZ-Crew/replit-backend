@@ -7,6 +7,22 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.77 — 2 January 2027 — Newer packages, and photos only as JPEG or PNG
+
+Server and Admin console. **No migration**, and the apps go on working as they are.
+
+- **22 packages are new**, 14 of the server and 8 of the console: each in the first version
+  without the holes that are known today, or close to it. GitHub says so from now on when
+  another one turns up. One of its warnings stays: it is about a part of Pillow that RepLiT
+  doesn't use, and no repaired version is listed yet.
+- **The server opens photos only as JPEG or PNG**, which is what phones send. Anything else
+  is refused, whatever it calls itself.
+- The console's pages look and work as before. Its router is a new major version and would
+  have shown an empty page after signing in on a slow line; "Opening the Admin console…"
+  stands there, as it did.
+
+---
+
 ## v1.12.76 — 2 January 2027 — A console in the background stays awake
 
 Server and Admin console. **No migration**, and the apps go on working as they are.
