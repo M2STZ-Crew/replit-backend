@@ -58,6 +58,24 @@ def test_a_picture_that_says_it_is_giant_is_refused() -> None:
         validate_image(b"\x89PNG\r\n\x1a\n" + chunk + _png_bytes()[33:])
 
 
+@pytest.mark.parametrize("kind", ["GIF", "TIFF", "WEBP", "BMP"])
+def test_a_picture_of_another_kind_is_refused(kind: str) -> None:
+    """Whatever it calls itself, only a JPEG or a PNG is opened (v1.12.77)."""
+    buf = BytesIO()
+    Image.new("RGB", (12, 8), "blue").save(buf, format=kind)
+    with pytest.raises(BadRequestError, match="not a valid image"):
+        validate_image(buf.getvalue())
+
+
+def test_a_phones_jpeg_with_more_pictures_in_it_is_one() -> None:
+    """Some phones put a preview or a second view behind the photo."""
+    buf = BytesIO()
+    photo, behind = (Image.new("RGB", (64, 48), c) for c in ("red", "blue"))
+    photo.save(buf, format="MPO", save_all=True, append_images=[behind])
+    assert buf.getvalue()[:3] == b"\xff\xd8\xff"
+    assert validate_image(buf.getvalue()) == (64, 48)
+
+
 @pytest.mark.parametrize("length", [20, 40, 60])
 def test_half_a_picture_is_refused(length: int) -> None:
     with pytest.raises(BadRequestError, match="not a valid image"):

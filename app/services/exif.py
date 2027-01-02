@@ -19,13 +19,17 @@ from app.core.logging import get_logger
 
 log = get_logger(__name__)
 
+# What phones send and the routes accept. Pillow can read dozens of other kinds, and
+# would try them all on whatever calls itself a JPEG (v1.12.77).
+_KINDS = ("JPEG", "PNG")
+
 
 def validate_image(content: bytes) -> tuple[int, int]:
     """Confirm bytes are a valid image and return (width, height); raise on invalid."""
     try:
-        with Image.open(io.BytesIO(content)) as img:
+        with Image.open(io.BytesIO(content), formats=_KINDS) as img:
             img.verify()
-        with Image.open(io.BytesIO(content)) as img2:
+        with Image.open(io.BytesIO(content), formats=_KINDS) as img2:
             return img2.size
     except Image.DecompressionBombError as exc:
         # A few KB can say they are a picture of 500 megapixels, which no phone takes.

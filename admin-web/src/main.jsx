@@ -43,7 +43,9 @@ function Localized({ children }) {
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter>
+    {/* Without transitions: with them the router keeps the page before until the
+        next one has loaded, and after signing in that one is empty. */}
+    <BrowserRouter useTransitions={false}>
       <AuthProvider>
         <Localized>
           <App />

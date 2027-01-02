@@ -1,6 +1,6 @@
 [project]
 name = "replit-backend"
-version = "1.12.76"
+version = "1.12.77"
 description = "RepLiT — fire reporting and response for Metro Manila (FastAPI backend)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -8,18 +8,18 @@ dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",
     "pydantic>=2.7.0",
-    "pydantic-settings>=2.3.0",
+    "pydantic-settings>=2.14.2",
     "structlog>=24.1.0",
     "httpx>=0.27.0",
     "asyncpg>=0.30.0",
-    "pyjwt[crypto]>=2.8.0",
+    "pyjwt[crypto]>=2.15.0",
     "email-validator>=2.1.0",
     "tenacity>=8.3.0",
-    "aiosmtplib>=3.0.0",
+    "aiosmtplib>=5.1.2",
     "python-multipart>=0.0.32",
     "firebase-admin>=7.4.0",
     "exifread>=3.5.1",
-    "pillow>=12.2.0",
+    "pillow>=13.0.0",
     "apscheduler>=3.10,<4",
     "reportlab>=5.0.0",
 ]
