@@ -13,9 +13,23 @@ IDs where applicable (master context Section 13, Code Style).
 from __future__ import annotations
 
 import logging
+import re
 import sys
 
 import structlog
+
+# Uvicorn writes down the address of every live line it opens, and a browser can
+# send its sign-in nowhere else (v1.12.74).
+_SIGN_IN = re.compile(r"((?:access_|refresh_)?token=)[^&\s\"']+")
+
+
+def _without_sign_ins(
+    _logger: object, _method: str, event: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    for key, value in event.items():
+        if isinstance(value, str) and "token=" in value:
+            event[key] = _SIGN_IN.sub(r"\1…", value)
+    return event
 
 
 def configure_logging() -> None:
@@ -40,6 +54,7 @@ def configure_logging() -> None:
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
         structlog.processors.UnicodeDecoder(),
+        _without_sign_ins,
     ]
 
     # Final renderer: structured JSON for non-dev, colored console for dev.

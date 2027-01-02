@@ -246,12 +246,23 @@ def test_a_missing_summary_is_written_without_anyone_asking(
 def test_an_outdated_summary_is_shown_while_it_is_rewritten(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    outdated = _row(last_filed_at=NOW, generated_at=NOW - timedelta(hours=1))
+    outdated = _row(
+        status="post_incident_report", last_filed_at=NOW, generated_at=NOW - timedelta(hours=1)
+    )
     _, started = _wire_list(monkeypatch, _user(), [outdated])
     [item] = client.get("/ai-summaries").json()
     assert item["state"] == "writing"
     assert item["summary_text"] == "A kitchen fire on Leveriza St."
     assert started == [outdated["area_id"]]
+
+
+def test_a_locked_one_is_not_written_again(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A report that comes in after the incident closed is beside its CIAR."""
+    locked = _row(last_filed_at=NOW, generated_at=NOW - timedelta(hours=1))
+    _, started = _wire_list(monkeypatch, _user(), [locked])
+    assert client.get("/ai-summaries").json()[0]["state"] == "ready" and started == []
 
 
 def test_without_an_ai_key_nothing_is_started(

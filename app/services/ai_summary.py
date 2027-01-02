@@ -43,7 +43,7 @@ from app.services.incident_records import (
     units_text,
     water_text,
 )
-from app.services.pir_queue import waiting_count_sql
+from app.services.pir_queue import NO_REPORT_SQL, OVERDUE_DAYS, waiting_count_sql
 from app.services.practice import same_world_sql
 
 # Agencies as coordinators and the BFP read them. Admin accepts carry no agency.
@@ -109,6 +109,15 @@ class IncidentFacts:
 
     structured: dict[str, Any]
     facts_text: str
+
+
+def why_no_report(missing: dict[str, Any]) -> str:
+    """Why the CIAR has nothing from a team that went (app/services/pir_queue.py)."""
+    if missing["cause"] == "overdue":
+        return f"none came within {OVERDUE_DAYS} days after the fire was out"
+    if missing["cause"] == "suspended":
+        return "its organization is suspended"
+    return f"let off by the central hub, {missing.get('reason') or 'no reason given'}"
 
 
 def _report_lines(report: dict[str, Any], index: int, total: int) -> list[str]:
@@ -235,12 +244,15 @@ def _render_facts(s: dict[str, Any]) -> str:
 
     # Each responding team's captain files their own; the summary covers them all.
     reports = s["post_incident_reports"]
+    missing = s.get("no_reports") or []
     if not reports:
-        lines.append("Post-Incident Reports: none filed yet")
+        lines.append(f"Post-Incident Reports: none filed{'' if missing else ' yet'}")
     else:
         lines.append(f"Post-Incident Reports filed: {len(reports)} (one per responding team)")
         for index, report in enumerate(reports, start=1):
             lines += _report_lines(report, index, len(reports))
+    for m in missing:
+        lines.append(f"No report from {m['team'] or 'any fire team'}: {why_no_report(m)}")
 
     if s["fire_codes"]:
         lines.append("Fire codes activated:")
@@ -344,6 +356,7 @@ async def gather_incident_facts(db: Database, area_id: UUID) -> IncidentFacts:
     )
 
     records = await gather_records(db, area_id)
+    no_reports = await db.fetch(NO_REPORT_SQL, area_id)
 
     structured: dict[str, Any] = {
         "designation": area["designation"],
@@ -416,6 +429,10 @@ async def gather_incident_facts(db: Database, area_id: UUID) -> IncidentFacts:
             }
             for report in reports
         ],
+        # Teams that went and that the CIAR no longer waits for (v1.12.74).
+        "no_reports": [
+            {"team": m["name"], "cause": m["cause"], "reason": m["reason"]} for m in no_reports
+        ],
         "fire_codes": [
             {
                 "code": c["code_number"],
@@ -469,14 +486,17 @@ def summary_state(row: dict[str, Any], *, configured: bool) -> str:
 
     A summary is owed when there is none, or when a team filed after it was
     written — the summary is rewritten for each report, and if that rewrite
-    failed the old one no longer covers the incident.
+    failed the old one no longer covers the incident. Not once it is closed: that
+    one is locked, and a later report is on record beside it (v1.12.74).
     """
-    generated = row.get("generated_at")
+    generated, filed = row.get("generated_at"), row.get("last_filed_at")
     # The CIAR waits for every team that joined (12 Nov 2026, "CIAR must not
     # initialize until every joined organization has filed its PIR").
     if (row.get("pir_waiting") or 0) > 0:
         return "waiting"
-    if generated is not None and generated >= row["last_filed_at"]:
+    if generated is not None and (
+        row.get("status") == "closed" or filed is None or generated >= filed
+    ):
         return "ready"
     return "writing" if configured else "unavailable"
 
@@ -490,7 +510,8 @@ async def list_summarized_incidents(
     organization: UUID | None = None,
     practice: bool = False,
 ) -> list[dict[str, Any]]:
-    """Every incident a team has filed a report for, with its newest summary.
+    """Every incident a team has filed a report for, with its newest summary; and
+    those that were closed without a report (v1.12.74).
 
     ``agencies`` is visible_agencies(user): None for admin (all). ``responder``
     is responded_params(user): only incidents they (or, a captain, their team)
@@ -500,7 +521,10 @@ async def list_summarized_incidents(
     caller's kind, practice or real (v1.12.54); only its fires are listed.
     """
     params: list[Any] = [limit]
-    conditions: list[str] = [same_world_sql(practice, "a")]
+    conditions: list[str] = [
+        same_world_sql(practice, "a"),
+        "(p.reports_filed > 0 or s.id is not null)",
+    ]
     if agencies is not None:
         params.append(agencies)
         conditions.append(visible_area_sql(2, "a"))
@@ -516,7 +540,8 @@ async def list_summarized_incidents(
         f"""
         select a.id as area_id, a.designation, a.status::text as status,
                a.reported_at, a.closed_at,
-               p.reports_filed, p.teams, p.last_filed_at,
+               p.reports_filed, p.teams,
+               coalesce(p.last_filed_at, s.generated_at) as last_filed_at,
                {waiting_count_sql('a.id')} as pir_waiting,
                s.id as summary_id, s.summary_text, s.model, s.generated_at
         from public.areas a
@@ -527,7 +552,7 @@ async def list_summarized_incidents(
             from public.post_incident_reports pr
             left join public.organizations o on o.id = pr.organization_id
             where pr.area_id = a.id
-        ) p on p.reports_filed > 0
+        ) p on true
         left join lateral (
             select x.id, x.summary_text, x.model, x.generated_at
             from public.ai_summaries x

@@ -8,7 +8,10 @@ the guarantees under test are about what survives a refusal:
 - a wrong code is counted even though the request fails, or the attempt cap
   would be decorative;
 - a failed send records nothing, so it neither spends the cooldown nor counts
-  toward a daily cap.
+  toward a daily cap, and the code before it still works.
+
+And that no database line is held while Semaphore takes its time (v1.12.74): there
+are ten of them, for fire reports too.
 """
 
 from __future__ import annotations
@@ -101,12 +104,9 @@ class _Conn:
         q = " ".join(query.split())
         if "pg_advisory_xact_lock" in q:
             return "SELECT 1"
-        if q.startswith("insert into public.phone_otp_sends"):
-            self.s.sends.append(
-                {"user_id": args[0], "phone": args[1], "message_id": args[2],
-                 "sent_at": self.db.now()}
-            )
-            return "INSERT 0 1"
+        if q.startswith("update public.phone_otp_sends set provider_message_id"):
+            next(s for s in self.s.sends if s["id"] == args[0])["message_id"] = args[1]
+            return "UPDATE 1"
         if q.startswith("insert into public.user_verifications"):
             user_id, _ref, meta = args[0], args[1], json.loads(args[2])
             row = self.s.verifications.get(user_id)
@@ -148,6 +148,12 @@ class _Conn:
 
     async def fetchval(self, query: str, *args: Any) -> Any:
         q = " ".join(query.split())
+        if q.startswith("insert into public.phone_otp_sends"):
+            self.s.sends.append(
+                {"id": uuid4(), "user_id": args[0], "phone": args[1], "message_id": None,
+                 "sent_at": self.db.now()}
+            )
+            return self.s.sends[-1]["id"]
         if "from public.users where phone = $1 and phone_verified and id <> $2" in q:
             if self.db.racing:
                 return False
@@ -188,13 +194,24 @@ class _FakeDb:
         # Simulates two confirmations passing the "number taken?" check at the
         # same instant, so only the unique index can tell them apart.
         self.racing = False
+        # Database lines somebody holds right now.
+        self.held = 0
 
     def now(self) -> datetime:
         return self.clock
 
     @asynccontextmanager
     async def acquire(self) -> AsyncIterator[_Conn]:
-        yield _Conn(self)
+        self.held += 1
+        try:
+            yield _Conn(self)
+        finally:
+            self.held -= 1
+
+    async def execute(self, query: str, *args: Any) -> str:
+        assert query.startswith("delete from public.phone_otp_sends where id"), query
+        self.state.sends = [s for s in self.state.sends if s["id"] != args[0]]
+        return "DELETE 1"
 
 
 class _Sms:
@@ -322,6 +339,32 @@ async def test_a_failed_send_spends_nothing(db: _FakeDb) -> None:
 
     sms.fail = False  # no cooldown to wait out: the failure was not counted
     assert (await request_code(db, sms, user, "09171234567")).sent  # type: ignore[arg-type]
+
+
+async def test_a_failed_send_leaves_the_code_before_it_working(db: _FakeDb) -> None:
+    user = _citizen()
+    sms = await _sent(db, user)
+    db.clock += timedelta(minutes=2)
+    sms.fail = True
+    with pytest.raises(ExternalServiceError):
+        await request_code(db, sms, user, "09171234567")  # type: ignore[arg-type]
+    assert (await check_code(db, user, sms.last_code)).verified  # type: ignore[arg-type]
+
+
+async def test_no_database_line_is_held_while_it_is_sent(db: _FakeDb) -> None:
+    user, held = _citizen(), []
+
+    class _Slow(_Sms):
+        async def send_otp(self, **message: Any) -> SentMessage:
+            held.append(db.held)
+            # Another tap on Resend while it is on its way is refused already.
+            with pytest.raises(PhoneCodeCooldownError):
+                await request_code(db, _Sms(), user, "09171234567")  # type: ignore[arg-type]
+            return await super().send_otp(**message)
+
+    assert (await request_code(db, _Slow(), user, "09171234567")).sent  # type: ignore[arg-type]
+    assert held == [0]
+    assert [s["message_id"] for s in db.state.sends] == ["1"]
 
 
 async def test_a_number_verified_elsewhere_cannot_be_claimed(db: _FakeDb) -> None:

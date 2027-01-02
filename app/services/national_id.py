@@ -15,6 +15,7 @@ from app.integrations.fcm import PushService, SoundCategory, token_versions
 from app.integrations.supabase_storage import SupabaseStorageClient
 from app.services.citizen_copy import NATIONAL_ID_APPROVED, NATIONAL_ID_RETRY, languages_of
 from app.services.notification_inbox import record_inbox
+from app.services.push_tokens import retire_tokens
 
 log = get_logger(__name__)
 
@@ -75,11 +76,6 @@ async def notify_review_decided(
         tag="national-id-review",
         versions=token_versions(token_rows),
     )
-    if result.invalid_tokens:
-        await db.execute(
-            "update public.device_tokens set is_active = false "
-            "where fcm_token = any($1::text[])",
-            result.invalid_tokens,
-        )
+    await retire_tokens(db, result.invalid_tokens)
     log.info("national_id_review_notified", user_id=str(user_id), devices=len(tokens))
     return len(tokens)

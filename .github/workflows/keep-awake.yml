@@ -7,7 +7,10 @@
 #
 #   - every 10 minutes (GitHub may run it a few minutes late), ask for /health;
 #   - if it does not answer twice in a row, start a deploy through Render's
-#     deploy hook, which is what fixed it by hand.
+#     deploy hook, which is what fixed it by hand;
+#   - if it does, ask for /health/ready, which needs the database (v1.12.74).
+#     /health answered while nobody could sign in or report a fire. A deploy
+#     brings no database back, so this only fails, and GitHub sends an email.
 #
 # One-time setup: Render > replit-backend-2li4 > Settings > Deploy Hook, copy
 # the URL, and save it here as the repository secret RENDER_DEPLOY_HOOK_URL
@@ -60,3 +63,17 @@ jobs:
           fi
           curl -fsS --max-time 30 -X POST -o /dev/null "$DEPLOY_HOOK"
           echo "::warning::The server was not answering; a deploy was started."
+
+      - name: Ask whether it can take a report
+        if: steps.health.outputs.up == 'true'
+        run: |
+          for attempt in 1 2 3; do
+            if curl -fsS --max-time 60 -o /dev/null "$HEALTH_URL/ready"; then
+              echo "Ready (attempt $attempt)."
+              exit 0
+            fi
+            echo "Not ready (attempt $attempt)."
+            sleep 20
+          done
+          echo "::error::The server runs, but its database does not answer: nobody can sign in or report a fire. The server connects again by itself. Look at the project in Supabase (it may be paused) and at https://status.supabase.com."
+          exit 1

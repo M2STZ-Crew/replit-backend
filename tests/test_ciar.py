@@ -481,10 +481,11 @@ class _Db:
         return self.status if "status::text" in query else self.last_by
 
     async def fetchrow(self, query: str, *args: Any) -> Any:
-        if "with expected as" in query:
+        if "with joined as" in query:
             waiting = [uuid4() for _ in range(self.waiting)]
             return {
                 "expected": waiting,
+                "waiting_ids": waiting,
                 "filed": [uuid4() for _ in range(self.reports)],
                 "waiting_names": ["BFP Pasay"] * self.waiting,
             }

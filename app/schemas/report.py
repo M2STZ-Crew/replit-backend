@@ -22,6 +22,13 @@ class ReportSubmitResponse(BaseModel):
     # A coordinator's or responder's report starts acknowledged by their
     # organisation (v1.12.44, 19 Nov 2026: "Acknowledged on sending").
     acknowledged: bool = False
+    stations_reached: int | None = Field(
+        default=None,
+        description=(
+            "How many phones and open consoles of the fire service the alarm reached "
+            "(v1.12.74). 0: none, so call 911. Null: not known yet, or a crew's own report."
+        ),
+    )
 
 
 class ReportResponse(BaseModel):
@@ -69,4 +76,12 @@ class ReportResponse(BaseModel):
     )
     area_confidence_band: str | None = Field(
         default=None, description="high | medium | low, from the area confidence score."
+    )
+    stations_reached: int | None = Field(
+        default=None,
+        description=(
+            "While nobody has acknowledged it: how many phones and open consoles of the "
+            "fire service its alarm reached (v1.12.74). 0: none, so call 911. Null: not "
+            "known, or no longer of interest."
+        ),
     )

@@ -7,6 +7,7 @@ import { useLiveFeed } from '../live/LiveFeed.jsx';
 import { useFirstReport } from '../live/useFirstReport.js';
 import { CATEGORY_LABEL, categoriesOf } from '../sound/cues.js';
 import { useConsole } from './ConsoleShell.jsx';
+import Cautions from './incidents/Cautions.jsx';
 import FirstPhoto from './incidents/FirstPhoto.jsx';
 import Icon from './ui/Icon.jsx';
 import {
@@ -100,6 +101,7 @@ function Ringing({ inc, city, heard, now, onOpen, onShowOnMap, onStop }) {
           <span title={new Date(inc.reported_at).toLocaleString()}>
             {clock(inc.reported_at)}, {ago(inc.reported_at, now)}
           </span>{t('. Opening it stops the sound; it doesn’t acknowledge it.')}</p>
+        <Cautions of={inc} />
       </div>
       <span className="rpl-alarm-loop">
         <img src="/icons/volume.svg" alt="" width="16" height="16" />{t('Looping until answered')}</span>

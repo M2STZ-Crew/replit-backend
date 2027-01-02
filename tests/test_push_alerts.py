@@ -36,6 +36,7 @@ from app.integrations.fcm import (
 )
 from app.main import app
 from app.services import incident_notify
+from app.services.clustering import Grouped
 from app.services.incident_notify import notify_staff_new_incident, staff_agencies_for
 from app.workers import neighborhood
 from tests.test_report_in_progress import _Db as _SubmitDb
@@ -235,8 +236,10 @@ async def test_a_new_fire_alerts_staff_each_with_their_agencys_sound(
     assert title == "Fire reported: Area 12"
     assert data == {"area_id": str(AREA), "event": "incident_new"}
 
-    by_sound = {s["sound"]: s["tokens"] for s in push.sent}
-    assert by_sound == {"fire": ["tok-0", "tok-1"], "medical": ["tok-2"]}
+    # The fire service first, an agency at a time (v1.12.74).
+    assert [(s["sound"], s["tokens"]) for s in push.sent] == [
+        ("fire", ["tok-1"]), ("fire", ["tok-0"]), ("medical", ["tok-2"])
+    ]
     for sent in push.sent:
         assert sent["data"] == {
             "type": "incident_new",
@@ -245,7 +248,7 @@ async def test_a_new_fire_alerts_staff_each_with_their_agencys_sound(
         }
         assert sent["tag"] == f"incident-{AREA}"
 
-    [(area, coordinators)] = db.pings
+    [(area, coordinators, *_)] = db.pings
     assert area == AREA and coordinators == [captain], "only coordinators are reminded"
 
 
@@ -275,19 +278,22 @@ def client() -> Iterator[TestClient]:
 
 
 class _JoinedDb(_SubmitDb):
-    """A report that joins a fire already known: the area has two now."""
+    """A report that joins a fire already known."""
 
-    async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
-        row = await super().fetchrow(query, *args)
-        if row is not None and "report_count" in row:
-            row = {**row, "report_count": 2}
-        return row
+    grouped = Grouped(_SubmitDb.grouped.area_id)
 
 
-ALERTS = ("notify_staff_new_incident", "alert_agencies_asked_later")
+class _QuietDb(_SubmitDb):
+    """One that joins a fire nobody has answered and that had gone quiet."""
+
+    grouped = Grouped(_SubmitDb.grouped.area_id, unanswered=True)
 
 
-@pytest.mark.parametrize(("db_class", "alert"), zip((_SubmitDb, _JoinedDb), ALERTS, strict=True))
+ALERTS = ("ring_stations", "alert_agencies_asked_later", "ring_again")
+DBS = (_SubmitDb, _JoinedDb, _QuietDb)
+
+
+@pytest.mark.parametrize(("db_class", "alert"), zip(DBS, ALERTS, strict=True))
 def test_the_report_that_makes_the_incident_alerts_staff_a_later_one_whom_it_adds(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, db_class: type, alert: str
 ) -> None:
@@ -295,7 +301,7 @@ def test_the_report_that_makes_the_incident_alerts_staff_a_later_one_whom_it_add
     called: list[str] = []
 
     def record(name: str) -> Any:
-        async def alerted(db: Any, area_id: UUID, *, reported_by: UUID) -> int:
+        async def alerted(db: Any, area_id: UUID, **_: Any) -> int:
             called.append(name)
             return 1
 
@@ -307,7 +313,7 @@ def test_the_report_that_makes_the_incident_alerts_staff_a_later_one_whom_it_add
     assert called == [alert]
 
 
-@pytest.mark.parametrize(("db_class", "alert"), zip((_SubmitDb, _JoinedDb), ALERTS, strict=True))
+@pytest.mark.parametrize(("db_class", "alert"), zip(DBS, ALERTS, strict=True))
 def test_a_failed_staff_alert_does_not_fail_the_report(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, db_class: type, alert: str
 ) -> None:

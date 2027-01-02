@@ -67,6 +67,9 @@ class AreaDetail(AreaSummary):
     # The full place for detail screens (v1.12.45): "Near F. Victor Street,
     # Barangay 76 Zone 10, Pasay"; designation is the short form.
     place_line: str | None = None
+    # While nobody has acknowledged it: how many phones and open consoles of the
+    # fire service its alarm reached (v1.12.74). 0: none, so call 911.
+    stations_reached: int | None = None
 
 class AreaOverlapItem(BaseModel):
     """A pending overlap awaiting a Merge / Keep-Separate decision."""

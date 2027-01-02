@@ -1,0 +1,119 @@
+# The tests of every change, before it is merged (v1.12.74).
+#
+# A merge into main runs on the server and in the Admin console minutes later.
+# Until now nothing tested it on the way: that was left to whoever merged.
+#
+#   Server     its rules, without a database or the internet
+#   Database   the same app on a real one, in a container of its own: what two
+#              people do in the same moment, and what a query finds
+#   Console    its tests, its Tagalog, and that it still builds
+#
+# Nothing here reaches the live system: no secrets, and made-up people only.
+#
+# To make a red one stop a merge, an owner adds a rule once: Settings > Rules >
+# Rulesets > New branch ruleset, for main: "Require a pull request before
+# merging" and "Require status checks to pass" with the names of these jobs.
+
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # As in the Dockerfile.
+  UV_VERSION: "0.11.18"
+  PYTHON_VERSION: "3.14"
+  # The settings have to be there. Nobody answers at these.
+  SUPABASE_URL: http://x.invalid
+  SUPABASE_ANON_KEY: x
+  SUPABASE_SERVICE_ROLE_KEY: x
+  DATABASE_URL: ""
+
+jobs:
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+      - run: uv run --frozen ruff check app tests
+      - run: uv run --frozen pytest --ignore tests/database
+
+  database:
+    name: Database (${{ matrix.part }} of 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    services:
+      postgis:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_PASSWORD: tests
+        ports:
+          - 127.0.0.1:55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:tests@127.0.0.1:55432/postgres
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+      - name: This part of the tests
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          uv run --frozen pytest --collect-only -o addopts= -q tests/database | grep "::" > all.txt
+          awk -v part="$PART" 'NR % 4 == part - 1' all.txt > part.txt
+          wc -l all.txt part.txt
+          test -s part.txt
+          tr '\n' '\0' < part.txt | xargs -0 uv run --frozen pytest
+
+  console:
+    name: Console
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: admin-web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: admin-web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run check:tagalog
+      - run: npm run build

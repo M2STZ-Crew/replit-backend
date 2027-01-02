@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { api } from '../api/client.js';
 import { t } from '../i18n/i18n.jsx';
+import { fireAt } from '../lib/place.js';
 import ButtonFace from './ui/ButtonFace.jsx';
 import Select from './ui/Select.jsx';
 
@@ -69,11 +70,29 @@ const ACTIONS = {
   },
 };
 
+/* Where its crews are right now (v1.12.74): freezing an organization takes them
+ * off a fire they may be the only ones at. `fires` is null while that is read,
+ * and false when it couldn't be. */
+function CrewsNow({ fires }) {
+  if (fires === false) {
+    return <p className="rpl-alert-body" role="status">{t('Couldn’t check whether its crews are at a fire now.')}</p>;
+  }
+  if (!fires?.length) return null;
+  const where = fires.map((f) => fireAt(f.designation)).join('; ');
+  return (
+    <p className="rpl-alert-body" role="status">
+      <strong>{t('Its crews are responding now: {fires}.', { fires: where })}</strong>{' '}
+      {t('They will be taken off, and stations are alerted again if nobody else is going.')}
+    </p>
+  );
+}
+
 export default function OrgStanding({ org, canManage, onChanged }) {
   const [action, setAction] = useState(null);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [name, setName] = useState('');
+  const [fires, setFires] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -92,6 +111,10 @@ export default function OrgStanding({ org, canManage, onChanged }) {
     setNote('');
     setName('');
     setError(null);
+    setFires(null);
+    if (key === 'suspend' || key === 'revoke') {
+      api.affiliateAtFires(org.id).then(setFires).catch(() => setFires(false));
+    }
   }
 
   async function confirm() {
@@ -171,6 +194,7 @@ export default function OrgStanding({ org, canManage, onChanged }) {
           <div className="rpl-alert-text">
             <p className="rpl-alert-title">{ACTIONS[action].title()}</p>
             <p className="rpl-alert-body">{ACTIONS[action].body()}</p>
+            <CrewsNow fires={fires} />
             {action !== 'restore' && (
               <Select
                 variant="field"

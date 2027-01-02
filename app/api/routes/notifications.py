@@ -35,8 +35,10 @@ from app.schemas.notification import (
     NotificationRespondRequest,
     UnreadCount,
 )
+from app.services import notification_inbox
 from app.services.incident import OFF_FEED_STATUSES
 from app.services.incident_notify import notify_help_requested
+from app.services.merging import goes_on_as
 
 log = get_logger(__name__)
 
@@ -120,17 +122,7 @@ async def list_notifications(
     user: CurrentUser, db: DatabaseDep, limit: int = 100
 ) -> list[NotificationItem]:
     """The caller's in-app notification inbox, newest first."""
-    rows = await db.fetch(
-        """
-        select id, type, title, body, data, is_read, created_at
-        from public.notifications
-        where user_id = $1
-        order by created_at desc
-        limit $2
-        """,
-        user.id,
-        min(max(limit, 1), 200),
-    )
+    rows = await notification_inbox.entries(db, user.id, min(max(limit, 1), 200))
     items: list[NotificationItem] = []
     for r in rows:
         data = dict(r)
@@ -145,21 +137,13 @@ async def list_notifications(
 )
 async def unread_count(user: CurrentUser, db: DatabaseDep) -> UnreadCount:
     """Count of the caller's unread notifications (for the bell badge)."""
-    n = await db.fetchval(
-        "select count(*) from public.notifications where user_id = $1 and is_read = false",
-        user.id,
-    )
-    return UnreadCount(count=int(n or 0))
+    return UnreadCount(count=await notification_inbox.unread(db, user.id))
 
 
 @router.post("/read-all", response_model=MessageResponse, summary="Mark all read")
 async def mark_all_read(user: CurrentUser, db: DatabaseDep) -> MessageResponse:
     """Mark all of the caller's notifications as read."""
-    await db.execute(
-        "update public.notifications set is_read = true "
-        "where user_id = $1 and is_read = false",
-        user.id,
-    )
+    await notification_inbox.mark_all_read(db, user.id)
     return MessageResponse(message="All notifications marked read.")
 
 
@@ -169,12 +153,8 @@ async def mark_all_read(user: CurrentUser, db: DatabaseDep) -> MessageResponse:
 async def mark_read(
     notification_id: UUID, user: CurrentUser, db: DatabaseDep
 ) -> MessageResponse:
-    """Mark a single notification (the caller's own) as read."""
-    await db.execute(
-        "update public.notifications set is_read = true where id = $1 and user_id = $2",
-        notification_id,
-        user.id,
-    )
+    """Mark a single notification in the caller's list as read."""
+    await notification_inbox.mark_read(db, user.id, notification_id)
     return MessageResponse(message="Notification marked read.")
 
 
@@ -187,7 +167,7 @@ async def my_alert_answer(
     area_id: UUID, user: CurrentUser, db: DatabaseDep
 ) -> AlertAnswer:
     """What the caller answered, and which roll-call answers they may still give."""
-    state = await _alert_state(db, area_id, user.id)
+    state = await _alert_state(db, await goes_on_as(db, area_id), user.id)
     may_answer = _may_answer_roll_call(state)
     return AlertAnswer(
         response=state["response"],
@@ -213,6 +193,8 @@ async def respond_to_alert(
     pushes). The roll call is not: it answers an alert, so the alert must have
     reached them and the fire must still be live.
     """
+    # A fire merged since the alert goes on as another: "I need help" is for that one.
+    payload.area_id = await goes_on_as(db, payload.area_id)
     state = await _alert_state(db, payload.area_id, user.id)
     roll_call = payload.response in ROLL_CALL_ANSWERS
     if roll_call:

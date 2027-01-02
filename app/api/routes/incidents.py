@@ -68,7 +68,7 @@ from app.schemas.incident import (
 from app.schemas.notification import ROLL_CALL_ANSWERS
 from app.schemas.roll_call import FIRE_OUT_WINDOW_MINUTES, HelpRequestItem, RollCall
 from app.schemas.statistics import IncidentStatistics, StatisticsScope
-from app.services import alarm_status, fire_broadcast, report_strikes
+from app.services import alarm_status, crews, fire_broadcast, report_strikes
 from app.services.access import ACKNOWLEDGE, acting_agency, admin_access
 from app.services.acknowledge import insert_acceptance
 from app.services.alert_reach import seen_by
@@ -95,14 +95,21 @@ from app.services.incident import (
     org_is_going,
     record_responder_location,
     visible_agencies,
+    visible_area_sql,
 )
 from app.services.incident_notify import (
     notify_incident_reporters,
 )
 from app.services.incident_statistics import PERIODS, incident_statistics
 from app.services.map_feed import publish_area_change
-from app.services.pir_queue import ciar_pending_sql, pir_progress, report_due_sql
+from app.services.pir_queue import (
+    ciar_pending_sql,
+    pir_progress,
+    report_due_sql,
+    waits_until,
+)
 from app.services.practice import recipients_sql, same_world_sql
+from app.services.report_facts import report_facts_sql
 from app.services.tracking import gps_arrival_distance, publish_tracking
 from app.services.verifier import fetch_verifier
 from app.workers.coordinator_pings import stop_pings
@@ -173,7 +180,8 @@ _SUMMARY_COLS = """
     -- The alarm status (v1.12.49).
     a.alarm_level_set_by, a.alarm_level_set_at,
 """ + f"""    {alarm_status.under_control_at_sql('a')} as under_control_at,
-    {ciar_pending_sql('a')} as ciar_pending
+    {ciar_pending_sql('a')} as ciar_pending,
+    {report_facts_sql('a')}
 """
 
 
@@ -195,6 +203,37 @@ async def _load_status(
     if status_val is None:
         raise NotFoundError("Incident not found.")
     return str(status_val)
+
+
+async def _assert_reports_seen(
+    conn: asyncpg.Connection, incident_id: UUID, seen: int | None
+) -> None:
+    """409 if a report came in that whoever rejects has not seen (v1.12.74).
+
+    The neighbour's report that proves the fire went away with the one being
+    rejected: no phone rang for it, and its sender read "Rejected". An app that
+    does not say how many reports it showed cannot have shown one of the last
+    seconds.
+    """
+    row = await conn.fetchrow(
+        """
+        select count(*)::int as reports,
+               coalesce(max(r.created_at) > now() - interval '20 seconds', false) as just_in
+          from public.area_reports ar
+          join public.reports r on r.id = ar.report_id
+         where ar.area_id = $1
+        """,
+        incident_id,
+    )
+    if row is None:
+        return
+    reports = int(row["reports"])
+    if reports > seen if seen is not None else reports > 1 and row["just_in"]:
+        raise ConflictError(
+            "A new report came in. Look at it before you reject.",
+            error_code="new_report",
+            details={"reports": reports},
+        )
 
 
 async def _lock_status(conn: asyncpg.Connection, incident_id: UUID) -> str:
@@ -254,14 +293,7 @@ async def _assert_visible(db: Database, incident_id: UUID, user: AuthenticatedUs
     if not agencies:
         raise ForbiddenError("This incident is not visible to your agency.")
     visible = await db.fetchval(
-        """
-        select exists (
-            select 1 from public.area_reports ar
-            join public.reports r on r.id = ar.report_id
-            where ar.area_id = $1
-              and r.selected_agencies && $2::public.agency_type[]
-        )
-        """,
+        f"select {visible_area_sql(2)} from public.areas a where a.id = $1",
         incident_id,
         agencies,
     )
@@ -311,17 +343,47 @@ async def _stamp_arrival(conn: Any, incident_id: UUID, responder_id: UUID) -> bo
     return str(result).endswith(" 1")
 
 
-async def _assert_responder_or_coordinator(
-    db: Database, incident_id: UUID, user: AuthenticatedUser
+async def _assert_going(
+    db: Database, incident_id: UUID, user: AuthenticatedUser, act: str
 ) -> None:
-    """Allow a coordinating sub-admin/admin, or a responder with an active dispatch."""
+    """Who is going says what happens there: a responder themself, a coordinator once
+    somebody of their organization is. Any other city's could (v1.12.74)."""
     if is_coordinator(user):
+        await assert_org_going(db, incident_id, user, act)
         return
     if user.role == "response_team" and await _active_dispatch_id(db, incident_id, user.id):
         return
     raise ForbiddenError(
         "Only an assigned responder or a sub-admin may advance the response."
     )
+
+
+async def _assert_alerted(
+    db: Database, incident_id: UUID, user: AuthenticatedUser, act: str
+) -> None:
+    """A coordinator of a station that the fire has not alerted follows it, no more
+    (v1.12.74). An Admin who coordinates acts for every city."""
+    if user.role == "admin":
+        return
+    seen = (await seen_by(db, user, [incident_id])).get(incident_id)
+    if seen is not None and seen.alerted is False:
+        raise ForbiddenError(
+            f"This fire hasn't alerted your station, so you can follow it but not {act}.",
+            error_code="not_alerted",
+        )
+
+
+async def _assert_no_others_crew(
+    conn: Any, incident_id: UUID, user: AuthenticatedUser, act: str
+) -> None:
+    """Once somebody goes, only an organization that is going may end it, as with
+    fire out: anyone could call back another station's crew (v1.12.74)."""
+    if await conn.fetchval(
+        "select exists (select 1 from public.dispatch_logs "
+        "where area_id = $1 and status = 'active')",
+        incident_id,
+    ):
+        await assert_org_going(conn, incident_id, user, act)
 
 
 async def build_incident_detail(
@@ -396,7 +458,7 @@ async def build_incident_detail(
         """
         select r.id, r.device_lat, r.device_lng, r.has_exif, r.gps_discrepancy_flag,
                r.user_verified_percent, r.selected_agencies::text[] as selected_agencies,
-               r.created_at
+               r.created_at, r.device_gps_accuracy_m, r.place_by_hand, r.written_at
         from public.area_reports ar
         join public.reports r on r.id = ar.report_id
         where ar.area_id = $1
@@ -446,6 +508,11 @@ async def build_incident_detail(
     data["pir_teams_expected"] = len(progress.expected)
     data["pir_teams_filed"] = len(progress.filed)
     data["pir_waiting_on"] = list(progress.waiting_names)
+    data["pir_waits_until"] = waits_until(data, progress)
+    data["pir_waiting"] = [
+        {"team_id": team, "name": name}
+        for team, name in zip(progress.waiting_ids, progress.waiting_names, strict=False)
+    ]
     data["routes"] = [dict(r) for r in routes]
     data["acceptances"] = [dict(r) for r in acceptances]
     data["reports"] = [dict(r) for r in reports]
@@ -754,7 +821,8 @@ async def list_incident_reports(
         select r.id, r.reporter_id, u.full_name as reporter_name, r.photo_url,
                r.device_lat, r.device_lng, r.has_exif, r.gps_discrepancy_flag,
                r.user_verified_percent, r.selected_agencies::text[] as selected_agencies,
-               r.notes, r.created_at, u.phone, u.phone_verified
+               r.notes, r.created_at, r.device_gps_accuracy_m, r.place_by_hand,
+               r.written_at, u.phone, u.phone_verified
         from public.area_reports ar
         join public.reports r on r.id = ar.report_id
         left join public.users u on u.id = r.reporter_id
@@ -886,14 +954,20 @@ async def reject_incident(
     be a slip of the thumb, and undoing it must not depend on nobody having set
     off yet. Anyone responding is released in the same transaction. Once someone
     is on scene it is fire out instead, with the false-alarm flag on the report.
+
+    Until somebody goes it is for the stations the fire alerted and the central
+    hub's Admin, and after that for the organizations that are going.
     """
     assert_coordinator(user, "reject incidents")
     current = await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
     assert_transition(current, "rejected")
+    await _assert_alerted(db, incident_id, user, "reject it")
     async with db.acquire() as conn, conn.transaction():
         current = await _lock_status(conn, incident_id)
         assert_transition(current, "rejected")
+        await _assert_no_others_crew(conn, incident_id, user, "reject it")
+        await _assert_reports_seen(conn, incident_id, payload.reports_seen)
         await conn.execute(
             """
             update public.areas
@@ -1376,6 +1450,9 @@ async def self_dispatch(
     active-response check is repeated there; the partial unique index on
     dispatch_logs (one active response per person per incident) settles any
     race the lock does not, as a 409 rather than an error.
+
+    They go as their own organization, whatever the request names, and leave a
+    fire they were going to before (v1.12.74, app/services/crews.py).
     """
     assert_can_respond(user)
     current = await _load_status(db, incident_id, user)
@@ -1385,14 +1462,19 @@ async def self_dispatch(
     if await _active_dispatch_id(db, incident_id, user.id):
         raise ConflictError(_ALREADY_RESPONDING)
 
-    org_id = payload.organization_id or user.primary_org_id
+    org_id = user.primary_org_id
     moved = False
+    left: list[crews.Left] = []
     try:
         async with db.acquire() as conn, conn.transaction():
-            current = await _lock_status(conn, incident_id)
+            going_to = await crews.on_duty(conn, user)
+            current = (await crews.hold(conn, {incident_id, *going_to}))[incident_id]
             _assert_attachable(current)
-            if await _active_dispatch_id(conn, incident_id, user.id):
+            if incident_id in going_to:
                 raise ConflictError(_ALREADY_RESPONDING)
+            left = await crews.leave(
+                conn, request, user, why="another_fire", person=user.id, but=incident_id
+            )
             dispatch_id = await conn.fetchval(
                 """
                 insert into public.dispatch_logs
@@ -1445,6 +1527,7 @@ async def self_dispatch(
         role=user.role,
         moved_status=moved,
     )
+    crews.tell(db, left, but=user.id)
     # Another unit on its way is no new stage: the tracker shows it, and nobody's
     # phone goes off (v1.12.65; it played the nearby alert).
     return await finish_incident_change(
@@ -1469,12 +1552,16 @@ async def list_dispatches(
     rows = await db.fetch(
         """
         select d.id, d.area_id, d.responder_id, u.full_name as responder_name,
-               d.organization_id, d.dispatch_type::text as dispatch_type, d.dispatched_by,
+               coalesce(d.organization_id, u.primary_org_id) as organization_id,
+               o.name as organization_name,
+               d.dispatch_type::text as dispatch_type, d.dispatched_by,
                d.status::text as status, d.dispatched_at, d.withdrawn_at, d.completed_at,
                (to_jsonb(d) ->> 'arrived_at')::timestamptz as arrived_at,
                d.vehicle_name, d.crew_role, d.notes
         from public.dispatch_logs d
         left join public.users u on u.id = d.responder_id
+        left join public.organizations o
+               on o.id = coalesce(d.organization_id, u.primary_org_id)
         where d.area_id = $1
         order by d.dispatched_at asc
         """,
@@ -1483,9 +1570,43 @@ async def list_dispatches(
     return [DispatchItem.model_validate(dict(r)) for r in rows]
 
 
-# v11 removed Withdraw along with manual dispatch (Section 2.5): there is no
-# assignment to take back any more. A responder who is no longer coming simply
-# does not appear on the Post-Incident Report roster.
+@router.post(
+    "/{incident_id}/withdraw",
+    response_model=IncidentDetail,
+    summary="I can't go after all",
+)
+async def withdraw_from_incident(
+    incident_id: UUID, request: Request, user: StaffUser, db: DatabaseDep
+) -> IncidentDetail:
+    """Take back "I am going", until one's own arrival (v1.12.74).
+
+    v11 had removed it with manual dispatch, for the report afterwards says who
+    went. But while somebody seems to be on the way, nobody else is asked. If
+    nobody else is going, the fire is open again and its stations hear of it
+    once more (app/services/crews.py). 409 ``not_going``, or ``already_there``.
+    """
+    await _load_status(db, incident_id, user)
+    await _assert_visible(db, incident_id, user)
+    async with db.acquire() as conn, conn.transaction():
+        await _lock_status(conn, incident_id)
+        mine = await conn.fetchrow(
+            "select arrived_at from public.dispatch_logs "
+            "where area_id = $1 and responder_id = $2 and status = 'active'",
+            incident_id,
+            user.id,
+        )
+        if mine is None:
+            raise ConflictError("You are not going to this fire.", error_code="not_going")
+        if mine["arrived_at"] is not None:
+            raise ConflictError(
+                "You are at the fire already. Its Coordinator marks it fire out.",
+                error_code="already_there",
+            )
+        left = await crews.leave(
+            conn, request, user, why="cannot_come", person=user.id, only=incident_id
+        )
+    crews.tell(db, left, but=user.id)
+    return await build_incident_detail(db, incident_id, user)
 
 
 # --------------------------------------------------------------------------- #
@@ -1505,7 +1626,8 @@ async def list_dispatches(
 async def mark_arrived(
     incident_id: UUID, request: Request, user: StaffUser, db: DatabaseDep
 ) -> IncidentDetail:
-    """Advance an en_route incident to arrived (assigned responder or sub-admin).
+    """Advance an en_route incident to arrived: whoever is going, or a coordinator
+    of an organization that is.
 
     A unit that gets there after the first (v1.12.56): the incident is already
     on scene, so only this unit's own arrival is recorded, for its Runs, and
@@ -1514,7 +1636,7 @@ async def mark_arrived(
     """
     current = await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
-    await _assert_responder_or_coordinator(db, incident_id, user)
+    await _assert_going(db, incident_id, user, "mark it arrived")
     if current == "arrived":
         async with db.acquire() as conn:
             if await _stamp_arrival(conn, incident_id, user.id):
@@ -1563,7 +1685,7 @@ async def set_fire_type(
     subtype = validate_fire_type(payload.fire_type, payload.fire_subtype)
     await _load_status(db, incident_id, user)
     await _assert_visible(db, incident_id, user)
-    await _assert_responder_or_coordinator(db, incident_id, user)
+    await _assert_going(db, incident_id, user, "say what is burning")
     assert_may_answer(
         agency=user.agency_type,
         org_id=user.primary_org_id,
@@ -1799,7 +1921,7 @@ async def list_responder_locations(
           and ($2::uuid is null or exists (
                 select 1 from public.users u
                 where u.id = l.responder_id and u.primary_org_id = $2))
-        order by l.responder_id, l.captured_at desc
+        order by l.responder_id, l.created_at desc
         """,
         incident_id,
         own_org,

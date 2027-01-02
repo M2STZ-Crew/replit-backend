@@ -17,6 +17,13 @@ class DeviceTokenCreate(BaseModel):
     device_id: str | None = Field(default=None, max_length=255)
     device_name: str | None = Field(default=None, max_length=255)
     app_version: str | None = Field(default=None, max_length=50)
+    alerts_on: bool | None = Field(
+        default=None,
+        description=(
+            "Whether the phone's settings let RepLiT alert (app v2.0.17). Null: the app "
+            "does not say."
+        ),
+    )
 
 
 class DeviceTokenResponse(BaseModel):

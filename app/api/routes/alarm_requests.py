@@ -175,6 +175,30 @@ def _may_decide(user: AuthenticatedUser) -> bool:
     return _is_bfp_subadmin(user) or (access is not None and access.can(DECIDE_ALARM))
 
 
+async def _assert_ours(db: Database, user: AuthenticatedUser, area_id: UUID) -> None:
+    """A fire's level is for the BFP stations that hear of it: a Coordinator of any
+    city could raise it, or decline what its crews asked for (v1.12.74)."""
+    if not (await answers_alarm(db, user, [area_id])).get(area_id, True):
+        raise ForbiddenError(
+            "This fire hasn't alerted your station. The BFP station that it has "
+            "alerted sets its alarm level.",
+            error_code="not_alerted",
+        )
+
+
+async def _assert_may_answer(db: Database, user: AuthenticatedUser, request_id: UUID) -> None:
+    """The request is on a fire of the caller's kind, testing or real, and theirs to
+    answer."""
+    area_id = await db.fetchval(
+        "select r.area_id from public.alarm_requests r join public.areas a on a.id = r.area_id "
+        f"where r.id = $1 and {same_world_sql(user.is_practice, 'a')}",
+        request_id,
+    )
+    if area_id is None:
+        raise NotFoundError("Alarm escalation not found.")
+    await _assert_ours(db, user, area_id)
+
+
 def _may_withdraw(
     user: AuthenticatedUser, requested_by: UUID, requester_org: UUID | None
 ) -> bool:
@@ -491,6 +515,7 @@ async def raise_alarm(
             "the BFP Admin here (Section 6)."
         )
     await assert_admin_routed(db, payload.area_id, user, "raise its alarm")
+    await _assert_ours(db, user, payload.area_id)
     level = payload.alarm_level
     if level == INITIAL_ALARM_LEVEL:
         raise ConflictError(
@@ -632,6 +657,7 @@ async def execute_alarm_request(
             "Only BFP sets the alarm level: a BFP Coordinator on the mobile app, or "
             "the BFP Admin here (Section 6)."
         )
+    await _assert_may_answer(db, user, request_id)
     async with db.acquire() as conn, conn.transaction():
         req = await conn.fetchrow(
             """
@@ -752,6 +778,7 @@ async def reject_alarm_request(
         raise ForbiddenError(
             "Only BFP (a Coordinator or the BFP Admin) may decline alarm escalations."
         )
+    await _assert_may_answer(db, user, request_id)
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(
             """

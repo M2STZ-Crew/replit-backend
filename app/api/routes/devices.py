@@ -21,6 +21,7 @@ from app.integrations.fcm import (
 from app.schemas.common import MessageResponse
 from app.schemas.device import DeviceTokenCreate, DeviceTokenResponse
 from app.services.citizen_copy import TEST_ALERT, languages_of
+from app.services.push_tokens import retire_tokens
 
 log = get_logger(__name__)
 
@@ -40,12 +41,13 @@ async def register_device(
     row = await db.fetchrow(
         """
         insert into public.device_tokens
-            (user_id, fcm_token, platform, device_id, device_name, app_version,
+            (user_id, fcm_token, platform, device_id, device_name, app_version, alerts_on,
              is_active, last_used_at)
-        values ($1, $2, $3::public.device_platform, $4, $5, $6, true, now())
+        values ($1, $2, $3::public.device_platform, $4, $5, $6, $7, true, now())
         on conflict (fcm_token) do update
            set user_id = $1, platform = $3::public.device_platform, device_id = $4,
-               device_name = $5, app_version = $6, is_active = true, last_used_at = now()
+               device_name = $5, app_version = $6, alerts_on = $7, is_active = true,
+               last_used_at = now()
         returning id, fcm_token, platform, device_name, is_active, created_at
         """,
         user.id,
@@ -54,6 +56,7 @@ async def register_device(
         payload.device_id,
         payload.device_name,
         payload.app_version,
+        payload.alerts_on,
     )
     assert row is not None
     log.info("device_registered", user_id=str(user.id), platform=payload.platform)
@@ -140,11 +143,7 @@ async def send_test_push(
         tag="test-alert",
         versions=token_versions(rows),
     )
-    if result.invalid_tokens:
-        await db.execute(
-            "update public.device_tokens set is_active = false where fcm_token = any($1::text[])",
-            result.invalid_tokens,
-        )
+    await retire_tokens(db, result.invalid_tokens)
     log.info(
         "test_push_sent",
         user_id=str(user.id),

@@ -55,7 +55,8 @@ class _Going:
         self.asked = 0
 
     async def fetchval(self, query: str, *_: Any) -> bool:
-        assert "from public.dispatch_logs d" in query and "d.status = 'active'" in query
+        assert "from public.dispatch_logs d" in query
+        assert "d.status in ('active', 'completed')" in query
         self.asked += 1
         return self.going
 

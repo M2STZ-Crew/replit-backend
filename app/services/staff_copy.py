@@ -69,6 +69,11 @@ _WHY: dict[str, dict[Language, str]] = {
         "en": "Nobody is on the way to this fire yet.",
         "tl": "Wala pang papunta sa sunog na ito.",
     },
+    # To the stations it had alerted already (v1.12.74).
+    "crew_left": {
+        "en": "Whoever was on the way can't come, and nobody else is going.",
+        "tl": "Hindi na makakarating ang papunta sana, at wala nang ibang papunta.",
+    },
     "alarm": {
         "en": "This fire is at {level}.",
         "tl": "Nasa {level} na ang sunog na ito.",

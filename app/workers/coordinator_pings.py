@@ -37,6 +37,7 @@ from app.services import staff_copy
 from app.services.citizen_copy import language_of
 from app.services.incident import active_area_sql
 from app.services.org_standing import not_frozen_sql
+from app.services.push_tokens import retire_tokens
 
 log = get_logger(__name__)
 
@@ -116,12 +117,7 @@ async def _send_reminder(
         tag=f"incident-{area_id}",
         versions=token_versions(token_rows),
     )
-    if result.invalid_tokens:
-        await db.execute(
-            "update public.device_tokens set is_active = false "
-            "where fcm_token = any($1::text[])",
-            result.invalid_tokens,
-        )
+    await retire_tokens(db, result.invalid_tokens)
 
 
 async def run_pings(db: Database, push: PushService) -> int:

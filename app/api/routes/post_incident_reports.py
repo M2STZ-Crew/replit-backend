@@ -17,7 +17,8 @@ and each captain records their own units, crew and equipment. Since v1.12.27
 (12 Nov 2026) only a fire team that joined the incident files, the incident
 stays at "To file" until every one of them has (app/services/pir_queue.py). An
 incident no fire team joined needs one report. /post-incident-reports/owed is
-each captain's tray of the ones their team has still to file.
+each captain's tray of the ones their team has still to file. The central hub's
+Admin can let a team off, and after a week nobody waits for it (v1.12.74).
 
 Since v1.12.57 the last report starts the CIAR, and the CIAR closes the
 incident when it is attached (Figma COO-14 "Incident closes - when the CIAR is
@@ -31,30 +32,32 @@ backup that arrived, filled in from the readings and arrivals on record
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Query, Request, status
 
-from app.api.deps import DatabaseDep, StaffUser
+from app.api.deps import AdminUser, DatabaseDep, StaffUser
 from app.api.routes.incidents import _SUMMARY_COLS, finish_incident_change
 from app.core.config import get_settings
 from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.logging import get_logger
 from app.db.session import Database
 from app.schemas.auth import AuthenticatedUser
-from app.schemas.incident import IncidentSummary
+from app.schemas.incident import IncidentDetail, IncidentSummary
 from app.schemas.post_incident_report import (
     BackupOption,
     PostIncidentReportCreate,
     PostIncidentReportPrefill,
     PostIncidentReportResponse,
+    ReportLetOff,
     WaterUsed,
 )
 from app.services.access import ALL_RECORDS, admin_access
 from app.services.audit import record_audit
-from app.services.ciar import summarize_in_background
+from app.services.ciar import is_locked, summarize_in_background
 from app.services.incident import (
     COORDINATING_AGENCIES,
     assert_incident_visible,
@@ -68,7 +71,12 @@ from app.services.incident import (
     visible_area_sql,
 )
 from app.services.incident_records import ANSWERED_SQL, water_used_sql
-from app.services.pir_queue import PirProgress, expected_teams_sql, pir_progress
+from app.services.pir_queue import (
+    PirProgress,
+    expected_teams_sql,
+    nobody_joined_sql,
+    pir_progress,
+)
 from app.services.practice import same_world_sql
 from app.services.water_names import named_by_the_map
 
@@ -100,7 +108,7 @@ _REPORT_SELECT = """
 
 _ALREADY_FILED = "Your team has already filed its Post-Incident Report for this incident."
 _NOT_JOINED = (
-    "Only the teams that joined this incident file a Post-Incident Report for it, "
+    "Only the teams that went to this fire file a Post-Incident Report for it, "
     "and yours did not."
 )
 
@@ -184,10 +192,11 @@ async def file_post_incident_report(
     last joined team has filed: one team's report does not clear it for the
     others. With no fire team joined, one report is enough.
 
-    The CIAR is started only once every joined team has filed, so it covers all
-    of them (12 Nov 2026), and it closes the incident when it is attached
-    (v1.12.57). With no AI key there is none to wait for: the last report
-    closes the incident itself.
+    The CIAR is started only once every joined team has filed or was let off, so
+    it covers all of them (12 Nov 2026), and it closes the incident when it is
+    attached (v1.12.57). With no AI key there is none to wait for: the last report
+    closes the incident itself. A report that comes after the CIAR was locked is
+    on record beside it (v1.12.74).
     """
     assert_team_captain(user)
     await assert_incident_visible(db, incident_id, user)
@@ -232,7 +241,12 @@ async def file_post_incident_report(
         _assert_may_file(before, team)
         if team in before.filed:
             raise ConflictError(_ALREADY_FILED)
-        after = PirProgress(before.expected, before.filed | {team})
+        after = replace(
+            before,
+            expected=before.expected | ({team} & before.let_off),
+            filed=before.filed | {team},
+            let_off=before.let_off - {team},
+        )
         # Until the last joined team has filed it stays "To file" for the
         # others. Then the CIAR closes it, or this report does when the server
         # writes none.
@@ -321,12 +335,70 @@ async def file_post_incident_report(
     await finish_incident_change(
         db, incident_id, "incident_closed" if closing else "post_incident_report_added"
     )
-    # The CIAR, once every team that joined has filed. It closes the incident.
-    if after.complete:
+    # The CIAR, once no report is waited for. It closes the incident.
+    if after.complete and not await is_locked(db, incident_id):
         background.add_task(summarize_in_background, incident_id)
     report = await _load_team_report(db, incident_id, team)
     assert report is not None
     return report
+
+
+@router.post(
+    "/incidents/{incident_id}/post-incident-report/let-off",
+    response_model=IncidentDetail,
+    summary="Let a team off its Post-Incident Report (central hub)",
+)
+async def let_a_team_off(
+    incident_id: UUID,
+    payload: ReportLetOff,
+    request: Request,
+    user: AdminUser,
+    db: DatabaseDep,
+    background: BackgroundTasks,
+) -> IncidentDetail:
+    """The CIAR no longer waits for this team, and says so and why (v1.12.74). It is
+    written at once if no other report is owed. 409 ``not_waiting`` for a team that
+    doesn't owe one."""
+    access = admin_access(user)
+    if access is None or not access.governs_all:
+        raise ForbiddenError(
+            "Only the central hub can let a team off its Post-Incident Report.",
+            error_code="central_hub_only",
+        )
+    await assert_incident_visible(db, incident_id, user)
+    async with db.acquire() as conn, conn.transaction():
+        status_now = await conn.fetchval(
+            "select status::text from public.areas where id = $1 for update", incident_id
+        )
+        before = await pir_progress(conn, incident_id)
+        owed = dict(zip(before.waiting_ids, before.waiting_names, strict=True))
+        if status_now != "post_incident_report" or payload.team_id not in owed:
+            raise ConflictError(
+                "Nobody waits for this team's report any more.", error_code="not_waiting"
+            )
+        await conn.execute(
+            "insert into public.report_releases (area_id, team_id, cause, reason, released_by) "
+            "values ($1, $2, 'hub', $3, $4)",
+            incident_id,
+            payload.team_id,
+            payload.reason,
+            user.id,
+        )
+        await record_audit(
+            conn,
+            request,
+            user,
+            action="incident.report_let_off",
+            entity_type="area",
+            entity_id=incident_id,
+            area_id=incident_id,
+            metadata={"team": owed[payload.team_id], "cause": "hub", "reason": payload.reason},
+        )
+        after = await pir_progress(conn, incident_id)
+    log.info("report_let_off", incident_id=str(incident_id), team_id=str(payload.team_id))
+    if after.complete:
+        background.add_task(summarize_in_background, incident_id)
+    return await finish_incident_change(db, incident_id, "post_incident_report_added")
 
 
 # This team's own readings, whoever of it wrote them down.
@@ -419,8 +491,8 @@ async def list_owed_post_incident_reports(
     longer takes it out of the others' trays. One that no fire team joined is
     owed by every captain who can see it, until the first files. An incident
     closed before v1.12.27 by another team's report stays owed by a team that
-    responded to it and has not filed. Anyone who is not a team captain owes
-    nothing.
+    responded to it and has not filed, unless its CIAR is locked (v1.12.74).
+    Anyone who is not a team captain owes nothing.
     """
     if not (user.role == "sub_admin" and user.agency_type in COORDINATING_AGENCIES):
         return []
@@ -438,13 +510,7 @@ async def list_owed_post_incident_reports(
               a.status = 'post_incident_report'
               and (
                 exists (select 1 from ({expected_teams_sql('a.id')}) e where e.team = $2)
-                or (
-                  not exists (select 1 from ({expected_teams_sql('a.id')}) e2)
-                  -- One report is enough: it waits only for its CIAR now.
-                  and not exists (
-                    select 1 from public.post_incident_reports p2 where p2.area_id = a.id
-                  )
-                )
+                or {nobody_joined_sql('a.id')}
               )
             )
             or (
@@ -454,6 +520,9 @@ async def list_owed_post_incident_reports(
                 where d.area_id = a.id and d.status <> 'withdrawn'
                   and (d.organization_id = $2 or d.responder_id = $3)
               )
+              and not exists (select 1 from public.ai_summaries s where s.area_id = a.id)
+              and not exists (select 1 from public.report_releases r
+                               where r.area_id = a.id and r.team_id = $2)
             )
           )
           and not exists (

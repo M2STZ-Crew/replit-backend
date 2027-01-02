@@ -9,7 +9,10 @@ GET /auth/staff/password-link   the emailed link: confirms the personal email,
                                 fresh Supabase recovery link.
 GET /auth/personal-email/verify the emailed link: confirms the personal email.
 PUT /auth/me/personal-email     a coordinator or responder sets theirs from
-                                Profile; a link to confirm it goes there.
+                                Profile, with their password (v1.12.74); a
+                                link to confirm it goes there. One confirmed
+                                before stays until that link is opened, and is
+                                told of the change.
 
 Forgot password? for such an account (routes/password_reset.py) sends its link
 to the personal email through :func:`send_staff_resets`.
@@ -25,18 +28,22 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.api.deps import AuthClientDep, DatabaseDep, EmailClientDep, SessionUser
 from app.api.routes.password_reset import reset_page_url
+from app.core import limits
 from app.core.exceptions import AppError, BadRequestError, ForbiddenError
 from app.core.logging import get_logger
 from app.db.session import Database
 from app.integrations.brevo_email import BrevoEmailClient
 from app.schemas.auth import PersonalEmailRequest
 from app.schemas.common import MessageResponse
+from app.services import own_password
 from app.services.disposable_email import ensure_not_disposable
 from app.services.link_page import link_page
 from app.services.responder_accounts import is_staff_address
 from app.services.staff_links import (
     RESET_FOR,
     LinkError,
+    changed_email,
+    instead_of,
     password_link,
     read_token,
     reset_email,
@@ -127,6 +134,8 @@ async def staff_password_link(
 @router.get("/personal-email/verify", include_in_schema=False)
 async def verify_personal_email(
     db: DatabaseDep,
+    email_client: EmailClientDep,
+    background: BackgroundTasks,
     token: str = Query(min_length=10, max_length=2048),
 ) -> HTMLResponse:
     """Confirm a personal email added from Profile."""
@@ -141,7 +150,9 @@ async def verify_personal_email(
             status_code=400,
         )
     row = await _staff_row(db, user_id)
-    if not _matches(row, sent_to):
+    was = instead_of(token)
+    changes = was is not None and _matches(row, was)
+    if not changes and not _matches(row, sent_to):
         return link_page(
             "Link expired",
             "This link is out of date",
@@ -150,9 +161,13 @@ async def verify_personal_email(
             status_code=400,
         )
     await db.execute(
-        "update public.users set personal_email_verified_at = now() where id = $1",
+        "update public.users set personal_email = $2, personal_email_verified_at = now(), "
+        "updated_at = now() where id = $1",
         user_id,
+        sent_to,
     )
+    if changes and row is not None:
+        background.add_task(_tell_the_old_one, email_client, str(was), str(row["email"]))
     log.info("personal_email_verified", user_id=str(user_id))
     return link_page(
         "Email confirmed",
@@ -169,11 +184,24 @@ _VERIFY_COOLDOWN = timedelta(seconds=60)
 _last_verify: dict[UUID, datetime] = {}
 
 
+async def _tell_the_old_one(email_client: BrevoEmailClient, to: str, address: str) -> None:
+    try:
+        message = changed_email(address=address)
+        await email_client.send(
+            to=to,
+            subject="Your personal email for RepLiT was changed",
+            html=message.html,
+            text=message.text,
+        )
+    except AppError:
+        log.warning("personal_email_change_not_told", exc_info=True)
+
+
 async def _send_verify(
-    email_client: BrevoEmailClient, user_id: UUID, to: str, address: str
+    email_client: BrevoEmailClient, user_id: UUID, to: str, address: str, was: str | None
 ) -> None:
     try:
-        message = verify_email(address=address, link=verify_link(user_id, to))
+        message = verify_email(address=address, link=verify_link(user_id, to, was))
         await email_client.send(
             to=to,
             subject="Confirm your personal email for RepLiT",
@@ -193,10 +221,14 @@ async def set_personal_email(
     payload: PersonalEmailRequest,
     user: SessionUser,
     db: DatabaseDep,
+    auth: AuthClientDep,
     email_client: EmailClientDep,
     background: BackgroundTasks,
 ) -> MessageResponse:
-    """Where this staff account's password links go; a link to confirm it is sent."""
+    """Where this staff account's password links go; a link to confirm it is sent.
+
+    Whoever reads those links has the account, so it takes the password: a phone
+    left unlocked for a minute isn't enough (v1.12.74)."""
     if user.role not in STAFF_ROLES:
         raise ForbiddenError("Only coordinators and responders have a personal email.")
     email = str(payload.email).strip().lower()
@@ -213,7 +245,15 @@ async def set_personal_email(
     same = row is not None and str(row["personal_email"] or "").lower() == email
     if same and row is not None and row["personal_email_verified_at"] is not None:
         return MessageResponse(message="That email is already confirmed.")
-    if not same:
+    if not payload.current_password:
+        raise BadRequestError(
+            "Update RepLiT, then enter your password to change this email.",
+            error_code="password_needed",
+        )
+    await own_password.confirm(auth, user, payload.current_password)
+    confirmed = row is not None and row["personal_email_verified_at"] is not None
+    was = str(row["personal_email"]) if row is not None and confirmed else None
+    if not same and not confirmed:
         await db.execute(
             "update public.users set personal_email = $2, "
             "personal_email_verified_at = null, updated_at = now() where id = $1",
@@ -224,7 +264,7 @@ async def set_personal_email(
     last = _last_verify.get(user.id)
     if last is None or now - last >= _VERIFY_COOLDOWN or not same:
         _last_verify[user.id] = now
-        background.add_task(_send_verify, email_client, user.id, email, user.email or "")
+        background.add_task(_send_verify, email_client, user.id, email, user.email or "", was)
     log.info("personal_email_set", user_id=str(user.id))
     return MessageResponse(message=f"We sent a link to {email}. Open it to confirm.")
 
@@ -261,5 +301,6 @@ async def send_staff_resets(
             html=message.html,
             text=message.text,
         )
+        limits.count(limits.RESETS_IN_ALL)
     log.info("staff_reset_email_sent", accounts=len(rows))
     return True

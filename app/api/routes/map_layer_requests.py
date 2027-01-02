@@ -15,7 +15,7 @@ import json
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, status
 
 from app.api.deps import CurrentUser, DatabaseDep, MapRequestReviewer, StaffUser
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
@@ -152,7 +152,11 @@ async def list_requests(
     summary="Approve a request (admin) — applies the change",
 )
 async def approve_request(
-    request_id: UUID, payload: MapLayerReviewRequest, admin: MapRequestReviewer, db: DatabaseDep
+    request_id: UUID,
+    payload: MapLayerReviewRequest,
+    request: Request,
+    admin: MapRequestReviewer,
+    db: DatabaseDep,
 ) -> MapLayerRequestResponse:
     """Approve a pending request and apply the proposed change to the target layer.
 
@@ -177,7 +181,7 @@ async def approve_request(
         pd = req["proposed_data"]
         proposed = json.loads(pd) if isinstance(pd, str) else (pd or {})
         affected = await apply_map_layer_request(
-            db, req["layer_type"], req["operation"], req["target_id"], proposed
+            db, request, admin, req["layer_type"], req["operation"], req["target_id"], proposed
         )
 
     row = await db.fetchrow(

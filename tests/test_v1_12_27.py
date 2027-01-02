@@ -209,11 +209,12 @@ def test_the_last_joined_team_completes_the_queue() -> None:
     assert not PirProgress(frozenset(), frozenset()).complete
 
 
-def test_a_joined_team_is_a_fire_team_that_acknowledged_or_went() -> None:
+def test_a_joined_team_is_a_fire_team_that_went() -> None:
     from app.services.pir_queue import expected_teams_sql, waiting_count_sql
 
     sql = " ".join(expected_teams_sql("$1").split())
-    assert "from public.area_acceptances x" in sql
+    # One that only acknowledged has no truck to report on (v1.12.74).
+    assert "area_acceptances" not in sql
     assert "from public.dispatch_logs d" in sql and "d.status <> 'withdrawn'" in sql
     assert "in ('fire_volunteer', 'bfp')" in sql
     # A responder with no organisation is no team; a captain with none is one.

@@ -16,7 +16,8 @@ How sending is limited. Each text costs Semaphore credit and nothing upstream
 rate-limits the OTP route, so three limits apply before anything is sent: a
 cooldown per account, a daily cap per account, and a daily cap per number
 counted across every account, so creating accounts does not buy more texts to
-someone else's phone. phone_otp_sends is the ledger all three read.
+someone else's phone. phone_otp_sends is the ledger all three read. The route
+counts the texts per internet address as well (app/core/limits.py).
 
 How a number is claimed. One verified account per number, checked here with a
 readable message and guaranteed by a partial unique index underneath.
@@ -160,10 +161,12 @@ async def request_code(
 ) -> CodeRequestOutcome:
     """Text a fresh code to ``raw_phone`` for ``user``, within every limit.
 
-    Runs under an advisory lock keyed on the account, so two taps on Resend
-    cannot both pass the cooldown. The SMS is sent inside the transaction: if
-    Semaphore refuses, nothing is recorded, so a failed send neither spends the
-    cooldown nor counts toward a daily cap.
+    The send is written down first, under an advisory lock keyed on the account,
+    so two taps on Resend cannot both pass the cooldown. If Semaphore then
+    refuses, it is taken back, so a failed send neither spends the cooldown nor
+    counts toward a daily cap, and the code before it goes on working. No
+    database line is held while Semaphore takes its time (v1.12.74): ten of them
+    are all there are, for fire reports too.
     """
     settings = get_settings()
     phone = normalize_ph_mobile(raw_phone)
@@ -237,26 +240,35 @@ async def request_code(
                 details={"retry_after_seconds": wait, "scope": "number"},
             )
 
-        code = _generate_code(settings.phone_otp_length)
+        send_id = await conn.fetchval(
+            "insert into public.phone_otp_sends (user_id, phone) values ($1, $2) returning id",
+            user.id,
+            phone,
+        )
+
+    code = _generate_code(settings.phone_otp_length)
+    try:
         sent = await sms.send_otp(
             number=to_semaphore_number(phone),
             code=code,
             message=_MESSAGE.replace("{minutes}", str(max(1, ttl // 60))),
         )
+    except Exception:
+        await db.execute("delete from public.phone_otp_sends where id = $1", send_id)
+        raise
 
+    pending = {
+        "phone": phone,
+        "code_mac": code_mac(user.id, phone, code),
+        "expires_at": (datetime.now(UTC) + timedelta(seconds=ttl)).isoformat(),
+        "attempts": 0,
+    }
+    async with db.acquire() as conn, conn.transaction():
         await conn.execute(
-            "insert into public.phone_otp_sends (user_id, phone, provider_message_id) "
-            "values ($1, $2, $3)",
-            user.id,
-            phone,
+            "update public.phone_otp_sends set provider_message_id = $2 where id = $1",
+            send_id,
             sent.message_id,
         )
-        pending = {
-            "phone": phone,
-            "code_mac": code_mac(user.id, phone, code),
-            "expires_at": (now + timedelta(seconds=ttl)).isoformat(),
-            "attempts": 0,
-        }
         await conn.execute(
             """
             insert into public.user_verifications

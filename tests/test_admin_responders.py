@@ -28,11 +28,13 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_auth_client, get_current_user, get_database, get_email_client
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
+from app.services import crews
 from app.services.practice import org_kind_sql, recipients_sql
 from app.services.responder_accounts import ROLE_CODES
 from app.services.responder_lifecycle import COORDINATOR, RESPONDER, StaffKind
 
 PASAY, MAKATI, POLICE, HUB, CLOSED = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+FIRE = uuid4()
 ORGS: dict[UUID, dict[str, Any]] = {
     PASAY: {"name": "Pasay Fire Volunteers", "agency_type": "fire_volunteer", "is_active": True},
     MAKATI: {"name": "Makati Fire Volunteers", "agency_type": "fire_volunteer", "is_active": True},
@@ -104,6 +106,7 @@ class _Db:
             "responding_area_id": uuid4() if user["responding"] else None,
             "responding_to": "Near F. Victor Street" if user["responding"] else None,
             "responding_since": datetime.now(UTC) if user["responding"] else None,
+            "phone": "none",
         }
 
     @asynccontextmanager
@@ -119,11 +122,16 @@ class _Db:
             stem, tail = args[0].split("%")
             emails = [str(u["email"]) for u in self.users.values()]
             return [{"email": e} for e in emails if e.startswith(stem) and e.endswith(tail)]
+        if query.lstrip().startswith("select distinct d.area_id from public.dispatch_logs"):
+            return [{"area_id": FIRE}] if self.users[args[1]]["responding"] else []
+        if "for no key update" in query:
+            return [{"id": FIRE, "status": "en_route"}]
         if "update public.dispatch_logs" in query:
             self.written.append(query)
-            was = self.users[args[0]]["responding"]
-            self.users[args[0]]["responding"] = False
-            return [{"area_id": uuid4()}] if was else []
+            self.users[args[1]]["responding"] = False
+            return [{"area_id": FIRE}]
+        if "from public.areas a" in query:
+            return []  # somebody else is still going
         assert f"u.role = '{self.kind.role}'" in query
         assert recipients_sql(False) in query
         return [self._row(u) for u in self.users.values() if self._in_scope(u, args[0])]
@@ -542,11 +550,20 @@ def test_a_link_that_does_not_go_says_so(api: _Api) -> None:
 # --------------------------------------------------------------------------- #
 # Off and on
 # --------------------------------------------------------------------------- #
-def test_off_releases_the_fire_and_on_lifts_the_ban(api: _Api) -> None:
+def test_off_releases_the_fire_and_on_lifts_the_ban(
+    api: _Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told: list[Any] = []
+    monkeypatch.setattr(crews, "tell", lambda _db, left, **_: told.extend(left))
     uid = api.db.add(responding=True)
     off = api.call("POST", f"/{uid}/deactivate").json()
     assert (off["is_active"], off["responding"]) == (False, False)
+    assert told == [crews.Left(FIRE, open_again=False)]
     on = api.call("POST", f"/{uid}/reactivate").json()
     assert on["is_active"]
     assert [u["ban_duration"] for u in api.auth.updates] == ["876000h", "none"]
-    assert api.db.audit == [f"user.{api.kind.key}_deactivated", f"user.{api.kind.key}_reactivated"]
+    assert api.db.audit == [
+        "incident.withdraw",
+        f"user.{api.kind.key}_deactivated",
+        f"user.{api.kind.key}_reactivated",
+    ]

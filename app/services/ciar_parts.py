@@ -20,7 +20,7 @@ from typing import Any
 
 from app.schemas.alarm import alarm_label
 from app.schemas.post_incident_report import source_worked
-from app.services.ai_summary import PH_TIME
+from app.services.ai_summary import PH_TIME, why_no_report
 from app.services.fire_type import fire_type_text
 from app.services.incident_records import (
     ANSWER,
@@ -269,6 +269,18 @@ def _media(report: dict[str, Any]) -> str | None:
     return " and ".join(kinds) or None
 
 
+def _told(report: dict[str, Any], day: date | None) -> str | None:
+    """What came with a report, when it was written if it waited for a signal, and
+    whether its place was set by hand (v1.12.74)."""
+    written = report.get("written_at")
+    told = [
+        _media(report),
+        f"written {_clock(written, day, seconds=False)}" if written else None,
+        "place set on the map" if report.get("by_hand") else None,
+    ]
+    return ", ".join(t for t in told if t) or None
+
+
 def _evidence(facts: dict[str, Any], day: date | None) -> Part:
     records = facts.get("records") or {}
     reports = records.get("reports") or []
@@ -313,7 +325,7 @@ def _evidence(facts: dict[str, Any], day: date | None) -> Part:
             f"Report {number}",
             _clock(report["at"], day),
             report["badge"] if report["badge"] == "green check" else f"{report['badge']} badge",
-            _media(report),
+            _told(report, day),
         )
         for number, report in enumerate(reports[:_MOST_REPORT_ROWS], start=1)
     ]
@@ -460,6 +472,9 @@ def _resources(facts: dict[str, Any], day: date | None) -> Part:
                 " ".join(p for p in (code.get("code"), code.get("name")) if p),
             )
         )
+    for missing in facts.get("no_reports") or []:
+        team = missing["team"] or "Any fire team"
+        rows.append(_row("No report from", f"{team}: {why_no_report(missing)}"))
     agencies = len(came) or len({_team(r) for r in reports})
     return _part(
         "resources",

@@ -194,7 +194,7 @@ async def test_without_a_fix_the_last_recent_location_is_used(
 ) -> None:
     db = _Db(rows=[_alert(), {"lat": 14.5, "lng": 121.0}])
     await _answer(db, "need_help")
-    where = db.queries[1]
+    where = db.queries[-1]
     assert "u.location_updated_at > now() - make_interval" in where[0]
     help_args = db.writes[1][1]
     assert help_args[2:] == (14.5, 121.0, None)

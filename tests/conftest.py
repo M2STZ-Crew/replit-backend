@@ -30,6 +30,17 @@ def _forget_wrong_passwords() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _nothing_was_asked_for() -> Iterator[None]:
+    """And with nothing counted against a limit (v1.12.74): every test comes from the
+    same address."""
+    from app.core import limits
+
+    limits.reset()
+    yield
+    limits.reset()
+
+
+@pytest.fixture(autouse=True)
 def _no_alert_is_playing() -> Iterator[None]:
     """Each test starts with every phone free (v1.12.65): an alert waits until the
     one before it has been heard, and tests share the names of their phones."""
@@ -38,3 +49,13 @@ def _no_alert_is_playing() -> Iterator[None]:
     fcm.forget_turns()
     yield
     fcm.forget_turns()
+
+
+@pytest.fixture(autouse=True)
+def _no_map_is_kept() -> Iterator[None]:
+    """And with no map layer in memory (v1.12.74), so that each reads its own."""
+    from app.services import map_layer_cache
+
+    map_layer_cache.forget()
+    yield
+    map_layer_cache.forget()

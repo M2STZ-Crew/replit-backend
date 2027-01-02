@@ -62,8 +62,9 @@ def _rule(method: str, path_regex: str, action: str, entity: str, is_area: bool 
 # The v10 actions — Admin routing, observer Accept, filing a Post-Incident Report
 # — write their own rows for the same reason, carrying what was decided (which
 # agencies, which truck). So do alarm escalation requests — asked, set,
-# declined, cancelled, deleted (app/api/routes/alarm_requests.py). A rule here
-# would record any of them twice.
+# declined, cancelled, deleted (app/api/routes/alarm_requests.py), and changing or
+# deleting what is on the map, with what was there (app/services/map_layer_apply.py).
+# A rule here would record any of them twice.
 _RULES: list[_Rule] = [
     _rule("POST", r"^/admin/users$", "user.create", "user"),
     _rule("POST", rf"^/admin/verifications/({_UUID})/approve$", "kyc.approve", "user_verification"),
@@ -73,8 +74,6 @@ _RULES: list[_Rule] = [
           "map_layer.request_approve", 
           "map_layer_request"),
     _rule("POST", rf"^{_MAP_LAYER}$", "map_layer.create", "map_layer"),
-    _rule("PATCH", rf"^{_MAP_LAYER}/({_UUID})$", "map_layer.update", "map_layer"),
-    _rule("DELETE", rf"^{_MAP_LAYER}/({_UUID})$", "map_layer.delete", "map_layer"),
 ]
 
 

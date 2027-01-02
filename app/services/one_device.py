@@ -18,6 +18,7 @@ an account on two phones is better than nobody signed in at all.
 from __future__ import annotations
 
 import time
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
@@ -47,6 +48,35 @@ def reset() -> None:
     global _unavailable
     _newest.clear()
     _unavailable = False
+
+
+def forget(user_id: UUID) -> None:
+    """Somebody signed in: the phone before it is refused from its next request on."""
+    _newest.pop(user_id, None)
+
+
+def keep(user_id: UUID, session_id: str | None) -> None:
+    """This phone's sign-in stays the newest for the moment, while its password is
+    checked by signing in with it (own_password.py)."""
+    if session_id:
+        _newest[user_id] = (session_id, time.monotonic())
+
+
+async def newest_sessions(db: Any, user_ids: Collection[UUID]) -> dict[UUID, str] | None:
+    """Each account's newest session, without those that have none; None if they
+    can't be read."""
+    if _unavailable:
+        return None
+    rows = await db.fetch(
+        """
+        select distinct on (s.user_id) s.user_id, s.id::text as id
+          from auth.sessions s
+         where s.user_id = any($1::uuid[])
+         order by s.user_id, s.created_at desc
+        """,
+        list(user_ids),
+    )
+    return {row["user_id"]: row["id"] for row in rows}
 
 
 async def assert_newest_session(

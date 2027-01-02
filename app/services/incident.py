@@ -192,12 +192,13 @@ def visible_area_sql(agencies_param: int, alias: str = "a") -> str:
 
     ``agencies_param`` is the positional parameter holding the agency list. This
     is the whole of incident visibility (Section 2.6.1): an agency sees the areas
-    a reporter asked it to, BFP and Fire Volunteer see each other's.
+    a reporter asked it to, BFP and Fire Volunteer see each other's. The reports
+    of a merged one are with the fire it went into.
     """
     return (
         "exists (select 1 from public.area_reports ar "
         "join public.reports r on r.id = ar.report_id "
-        f"where ar.area_id = {alias}.id "
+        f"where ar.area_id = coalesce({alias}.merged_into_area_id, {alias}.id) "
         f"and r.selected_agencies && ${agencies_param}::public.agency_type[])"
     )
 
@@ -459,12 +460,13 @@ async def record_responder_location(
 
 async def org_is_going(db: Database, area_id: UUID, user: AuthenticatedUser) -> bool:
     """Somebody of the caller's organization is on the way or on scene (an active
-    dispatch), or the caller is (v1.12.53)."""
+    dispatch), or the caller is (v1.12.53). Or was: a crew that went on to another
+    fire leaves this one to its Coordinator (v1.12.74)."""
     found = await db.fetchval(
         """
         select exists (
             select 1 from public.dispatch_logs d
-             where d.area_id = $1 and d.status = 'active'
+             where d.area_id = $1 and d.status in ('active', 'completed')
                and (d.responder_id = $2
                     or ($3::uuid is not null and d.organization_id = $3))
         )

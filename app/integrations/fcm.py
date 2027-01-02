@@ -19,6 +19,9 @@ recording when the push arrives while it is open.
 v1.12.65: each recording plays only for what it was made for (``recordings_for``),
 an alert without one of its own only vibrates, and alerts that come close
 together wait for each other, so every one is heard to its end.
+
+v1.12.74: news for every citizen goes to Google once, for all phones of a topic
+(app/services/citizen_phones.py).
 """
 
 from __future__ import annotations
@@ -30,13 +33,14 @@ import json
 import re
 import time
 from collections.abc import Callable, Coroutine, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 import firebase_admin
-from firebase_admin import credentials, messaging
+from firebase_admin import credentials, exceptions, messaging
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
@@ -45,6 +49,20 @@ log = get_logger(__name__)
 
 _FCM_APP_NAME = "replit-fcm"
 _fcm_app: firebase_admin.App | None = None
+
+# Google's library opens a thread for each phone of a message and keeps ten
+# connections, so ten phones at a time cost it a fifth of what five hundred do;
+# and it takes no more than five hundred at all: one more, and nobody was told
+# (v1.12.74).
+_PHONES_AT_ONCE = 10
+# How long it waits for Google's answer; it was two minutes.
+_ANSWER_S = 15
+# A phone that Google could not reach just now is tried again after these.
+_AGAIN_S = (1.0, 4.0)
+
+# A new fire is never behind anything else that is being sent.
+_alarms = ThreadPoolExecutor(max_workers=3, thread_name_prefix="fcm-alarm")
+_news = ThreadPoolExecutor(max_workers=2, thread_name_prefix="fcm-news")
 
 FcmState = Literal["unconfigured", "failed", "ready"]
 
@@ -502,7 +520,9 @@ def init_fcm() -> None:
                     "contents instead."
                 )
             cred = credentials.Certificate(str(path))
-        _fcm_app = firebase_admin.initialize_app(cred, name=_FCM_APP_NAME)
+        _fcm_app = firebase_admin.initialize_app(
+            cred, options={"httpTimeout": _ANSWER_S}, name=_FCM_APP_NAME
+        )
         _fcm_state = "ready"
         log.info("fcm_initialized")
     except _CredentialsError as exc:
@@ -595,6 +615,12 @@ class PushResult:
     failure_count: int = 0
     invalid_tokens: list[str] = field(default_factory=list)
 
+    @property
+    def undelivered(self) -> bool:
+        """No phone took it, though there are some that could have: worth
+        another try. Not so for phones that are gone."""
+        return not self.success_count and self.failure_count > len(self.invalid_tokens)
+
     def add(self, other: PushResult) -> None:
         """Count ``other`` in."""
         self.success_count += other.success_count
@@ -655,6 +681,105 @@ async def send_waiting_alerts() -> None:
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
+# What Google says of a phone it could not reach just now, and may in a moment.
+_PASSING = (
+    exceptions.UnavailableError,
+    exceptions.InternalError,
+    exceptions.DeadlineExceededError,
+    exceptions.ResourceExhaustedError,
+    exceptions.UnknownError,
+)
+
+
+# The message for some phones.
+_Build = Callable[[list[str]], messaging.MulticastMessage]
+
+
+def _send_to(build: _Build, phones: list[str]) -> tuple[PushResult, list[str]]:
+    """Send a message to these phones, ten at a time; what came of it, and the
+    phones worth another try, which are not counted as failed yet. Blocks."""
+    total = PushResult()
+    again: list[str] = []
+    silence = 0
+    for start in range(0, len(phones), _PHONES_AT_ONCE):
+        part = phones[start : start + _PHONES_AT_ONCE]
+        # Three times ten phones in a row without an answer: Google is not to be
+        # reached, and each of the others would wait for it as long.
+        if silence >= 3:
+            again += phones[start:]
+            break
+        try:
+            answers = messaging.send_each_for_multicast(build(part), app=_fcm_app).responses
+        except Exception:
+            log.error("fcm_multicast_failed", phones=len(part), exc_info=True)
+            again += part
+            silence += 1
+            continue
+        passing = 0
+        for token, answer in zip(part, answers, strict=False):
+            if answer.success:
+                total.success_count += 1
+            elif isinstance(answer.exception, _PASSING):
+                again.append(token)
+                passing += 1
+            else:
+                total.failure_count += 1
+                if isinstance(
+                    answer.exception,
+                    (messaging.UnregisteredError, messaging.SenderIdMismatchError),
+                ):
+                    total.invalid_tokens.append(token)
+        silence = silence + 1 if passing == len(part) else 0
+    return total, again
+
+
+def _its_own(
+    sound: SoundCategory | None, about: Mapping[str, str]
+) -> SoundCategory | None:
+    """``sound``, if this alert may play it (``recordings_for``)."""
+    if sound is None or sound in recordings_for(about):
+        return sound
+    log.error("push_recording_not_its_own", type=about.get("type"), sound=sound)
+    return None
+
+
+def _content(
+    about: Mapping[str, str],
+    *,
+    title: str,
+    body: str,
+    sound: SoundCategory | None,
+    silent: bool = False,
+    channel: str | None = None,
+    **android: Any,
+) -> dict[str, Any]:
+    """What an alert says and how it sounds, for one phone or a whole topic."""
+    payload = dict(about)
+    felt = silent or (sound is None and channel is None)
+    if felt:
+        payload["silent"] = "true"
+    elif sound is not None:
+        payload["sound_category"] = sound
+    return {
+        "notification": messaging.Notification(title=title, body=body),
+        "data": payload,
+        "android": android_config(sound=sound, silent=felt, channel=channel, **android),
+    }
+
+
+@dataclass(frozen=True)
+class TopicChange:
+    """Phones put into a topic, or taken out of it: ``done``, and ``gone``, which
+    have no RepLiT any more. Any other may work the next time."""
+
+    done: list[str]
+    gone: list[str]
+
+
+# What Google says of a phone that has no RepLiT any more.
+_NO_LONGER_THERE = ("NOT_FOUND", "INVALID_ARGUMENT")
+
+
 def forget_turns() -> None:
     """Every phone is free again (the tests: each starts with no alert out)."""
     _free_at.clear()
@@ -702,14 +827,11 @@ class PushService:
         A phone still playing the alert before gets this one when that has
         ended (``_in_turn``). This does not wait for it, and counts it as sent.
         """
+        tokens = list(dict.fromkeys(token for token in tokens if token))
         if not tokens or _fcm_app is None:
             return PushResult()
         about = data or {}
-        if silent:
-            sound = None
-        elif sound is not None and sound not in recordings_for(about):
-            log.error("push_recording_not_its_own", type=about.get("type"), sound=sound)
-            sound = None
+        sound = None if silent else _its_own(sound, about)
 
         def _heard(token: str) -> tuple[bool, bool, SoundCategory | None]:
             """Whether this phone has the new channels and the rhythms, and the
@@ -730,21 +852,16 @@ class PushService:
             rhythms: bool,
             group_sound: SoundCategory | None,
         ) -> messaging.MulticastMessage:
-            payload = dict(about)
-            felt = silent or (group_sound is None and channel is None)
-            if felt:
-                payload["silent"] = "true"
-            elif group_sound is not None:
-                payload["sound_category"] = group_sound
             return messaging.MulticastMessage(
                 tokens=group,
-                notification=messaging.Notification(title=title, body=body),
-                data=payload,
-                android=android_config(
+                **_content(
+                    about,
+                    title=title,
+                    body=body,
                     sound=group_sound,
-                    silent=felt,
-                    tag=tag,
+                    silent=silent,
                     channel=channel,
+                    tag=tag,
                     recording=recording,
                     modern=modern,
                     rhythms=rhythms,
@@ -752,42 +869,45 @@ class PushService:
             )
 
         now = time.monotonic()
-        turns: dict[float, list[messaging.MulticastMessage]] = {}
+        turns: dict[float, list[tuple[list[str], _Build]]] = {}
         for (modern, rhythms, group_sound), group in groups.items():
-            for wait, part in _in_turn(group, group_sound, now).items():
-                turns.setdefault(wait, []).append(_message(part, modern, rhythms, group_sound))
+            build = partial(
+                _message, modern=modern, rhythms=rhythms, group_sound=group_sound
+            )
+            for wait, phones in _in_turn(group, group_sound, now).items():
+                turns.setdefault(wait, []).append((phones, build))
 
         total = PushResult()
+        pool = _alarms if about.get("type") == "incident_new" else _news
         for wait, batch in turns.items():
             if wait > 0:
-                _send_after(wait, partial(self._multicast, batch))
-                total.success_count += sum(len(message.tokens) for message in batch)
+                _send_after(wait, partial(self._multicast, batch, pool))
+                total.success_count += sum(len(phones) for phones, _ in batch)
             else:
-                total.add(await self._multicast(batch))
+                total.add(await self._multicast(batch, pool))
         return total
 
-    async def _multicast(self, batch: list[messaging.MulticastMessage]) -> PushResult:
-        """Send these messages now; a failure is counted, never raised."""
-
-        def _send() -> PushResult:
-            total = PushResult()
-            for message in batch:
-                sent = messaging.send_each_for_multicast(message, app=_fcm_app)
-                total.success_count += sent.success_count
-                total.failure_count += sent.failure_count
-                for token, resp in zip(message.tokens, sent.responses, strict=False):
-                    if not resp.success and isinstance(
-                        resp.exception,
-                        (messaging.UnregisteredError, messaging.SenderIdMismatchError),
-                    ):
-                        total.invalid_tokens.append(token)
-            return total
-
-        try:
-            return await asyncio.to_thread(_send)
-        except Exception:
-            log.error("fcm_multicast_failed", exc_info=True)
-            return PushResult(failure_count=sum(len(message.tokens) for message in batch))
+    async def _multicast(
+        self, batch: list[tuple[list[str], _Build]], pool: ThreadPoolExecutor
+    ) -> PushResult:
+        """Send each message to its phones now. A failure is counted, never
+        raised, and keeps nobody else from being told."""
+        loop = asyncio.get_running_loop()
+        total = PushResult()
+        for phones, build in batch:
+            waiting, took = phones, 0
+            for wait in (0.0, *_AGAIN_S):
+                if wait:
+                    await asyncio.sleep(wait)
+                sent, waiting = await loop.run_in_executor(pool, _send_to, build, waiting)
+                total.add(sent)
+                took += sent.success_count
+                # Nobody at all took it: that is Google or the network, and the
+                # caller's to try again when it is back.
+                if not waiting or not took:
+                    break
+            total.failure_count += len(waiting)
+        return total
 
     async def send_to_topic(
         self,
@@ -796,21 +916,62 @@ class PushService:
         title: str,
         body: str,
         data: dict[str, str] | None = None,
-    ) -> str | None:
-        """Send a notification to an FCM topic; return the message id or None."""
+        sound: SoundCategory | None = None,
+        tag: str | None = None,
+    ) -> bool:
+        """One message for every phone in ``topic``; True once Google has it. Which
+        phones got it, Google does not say.
+
+        They all have to have the recording ``sound``; without one they vibrate.
+        """
+        if _fcm_app is None:
+            return False
+        about = data or {}
+        message = messaging.Message(
+            topic=topic,
+            **_content(
+                about, title=title, body=body, sound=_its_own(sound, about), tag=tag, modern=True
+            ),
+        )
+        loop = asyncio.get_running_loop()
+        for wait in (0.0, *_AGAIN_S):
+            if wait:
+                await asyncio.sleep(wait)
+            try:
+                await loop.run_in_executor(
+                    _news, partial(messaging.send, message, app=_fcm_app)
+                )
+                return True
+            except _PASSING:
+                log.warning("fcm_topic_not_taken_yet", topic=topic, exc_info=True)
+            except Exception:
+                log.error("fcm_topic_failed", topic=topic, exc_info=True)
+                return False
+        return False
+
+    async def join_topic(self, topic: str, tokens: list[str]) -> TopicChange | None:
+        """Put these phones into ``topic``, a thousand at most; None: Google is not
+        to be reached."""
+        return await self._change_topic(messaging.subscribe_to_topic, topic, tokens)
+
+    async def leave_topic(self, topic: str, tokens: list[str]) -> TopicChange | None:
+        """Take them out again, as :meth:`join_topic`."""
+        return await self._change_topic(messaging.unsubscribe_from_topic, topic, tokens)
+
+    async def _change_topic(
+        self, change: Callable[..., Any], topic: str, tokens: list[str]
+    ) -> TopicChange | None:
         if _fcm_app is None:
             return None
-
-        def _send() -> str:
-            message = messaging.Message(
-                topic=topic,
-                notification=messaging.Notification(title=title, body=body),
-                data=data or {},
-            )
-            return str(messaging.send(message, app=_fcm_app))
-
         try:
-            return await asyncio.to_thread(_send)
+            answer = await asyncio.get_running_loop().run_in_executor(
+                _news, partial(change, tokens, topic, app=_fcm_app)
+            )
         except Exception:
-            log.error("fcm_topic_failed", topic=topic, exc_info=True)
+            log.warning("fcm_topic_not_changed", topic=topic, phones=len(tokens), exc_info=True)
             return None
+        wrong = {error.index: error.reason for error in answer.errors}
+        return TopicChange(
+            done=[token for n, token in enumerate(tokens) if n not in wrong],
+            gone=[token for n, token in enumerate(tokens) if wrong.get(n) in _NO_LONGER_THERE],
+        )

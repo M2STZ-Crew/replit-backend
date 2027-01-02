@@ -55,6 +55,9 @@ class AuthenticatedUser(BaseModel):
             "and the Admin console start in it, and its alerts follow it."
         ),
     )
+    session_id: str | None = Field(
+        default=None, exclude=True, description="The sign-in this request came with."
+    )
     personal_email: str | None = Field(
         default=None,
         description=(
@@ -239,6 +242,11 @@ class PersonalEmailRequest(BaseModel):
     """A staff member's own email, for their password links."""
 
     email: EmailStr
+    current_password: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Needed since v1.12.74; an app before v2.0.17 doesn't ask for it.",
+    )
 
 
 class RecoverRequest(BaseModel):

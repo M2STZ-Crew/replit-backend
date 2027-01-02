@@ -554,6 +554,9 @@ async def test_need_more_help_alerts_the_agency_it_adds(monkeypatch: pytest.Monk
     class _Db:
         reports = [{"id": uuid4(), "selected_agencies": ["fire_volunteer"]}]
 
+        async def fetchval(self, *_: Any) -> None:
+            return None  # never merged into another
+
         async def fetch(self, *_: Any) -> list[dict[str, Any]]:
             return self.reports
 

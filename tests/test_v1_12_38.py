@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, datetime
-from types import SimpleNamespace
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
@@ -13,10 +12,9 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import get_current_user, get_database
 from app.core.config import get_settings
-from app.integrations import fcm
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
-from app.services import account_deletion, fire_broadcast
+from app.services import account_deletion
 
 # --------------------------------------------------------------------------- #
 # Confirm before use: "an illegitimate email can still sign up (the account
@@ -143,150 +141,5 @@ def test_accounts_from_before_the_change_are_kept() -> None:
     assert since.isoformat() == "2026-11-19T00:00:00+08:00"
 
 
-# --------------------------------------------------------------------------- #
-# "even outside of 100m everyone get notified (but in the 100m can only
-# corroborate)": every resident, once staff verify the fire.
-# --------------------------------------------------------------------------- #
-
-
-class _Push:
-    def __init__(self) -> None:
-        self.sent: list[dict[str, Any]] = []
-
-    async def send_to_tokens(self, **kw: Any) -> Any:
-        self.sent.append(kw)
-        return SimpleNamespace(invalid_tokens=[])
-
-
-def _fire_db(
-    residents: list[dict[str, Any]],
-    tokens_each: int = 1,
-    versions: tuple[str, ...] = ("1.12.49",),
-) -> Any:
-    class Db:
-        async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
-            return {
-                "designation": "Near Taft Avenue",
-                "centroid_lat": 14.5378,
-                "centroid_lng": 121.0014,
-                "created_at": datetime(2026, 11, 18, 9, 30, tzinfo=UTC),
-            }
-
-        async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
-            if "from public.users u" in query:
-                # Residents only; the fire's reporters and the 100 m
-                # corroborators (fresh location, within the radius) are out.
-                assert "general_user" in query
-                assert "reporter_id" in query
-                assert "not (" in query and "ST_DWithin" in query
-                assert args[2] == 100
-                return residents
-            if "device_tokens" in query:
-                return [
-                    {"fcm_token": f"{uid}-{n}-{version}", "app_version": version}
-                    for uid in args[0]
-                    for n in range(tokens_each)
-                    for version in versions
-                ]
-            return []
-
-        async def execute(self, query: str, *args: Any) -> str:
-            return "OK"
-
-    return Db()
-
-
-async def test_a_verified_fire_alerts_every_resident_in_their_language(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    inbox: list[tuple[str, str]] = []
-
-    async def record(db: Any, ids: Any, type_: str, title: str, body: str, data: Any) -> None:
-        inbox.append((type_, title))
-
-    monkeypatch.setattr(fire_broadcast, "record_inbox", record)
-    push = _Push()
-    residents = [
-        {"user_id": uuid4(), "language": "tl"},
-        {"user_id": uuid4(), "language": "en"},
-    ]
-    alerted = await fire_broadcast.notify_residents_of_verified_fire(
-        _fire_db(residents), uuid4(), push
-    )
-    assert alerted == 2
-    by_title = {s["title"]: s for s in push.sent}
-    assert set(by_title) == {"Fire verified", "Kumpirmadong sunog"}
-    # The fire's street (v1.12.42); it said "on Area 3" before.
-    assert "verified a fire near Taft Avenue." in by_title["Fire verified"]["body"]
-    assert "ang sunog malapit sa Taft Avenue." in by_title["Kumpirmadong sunog"]["body"]
-    assert {s["title"]: s["sound"] for s in push.sent} == {
-        "Fire verified": "far_en", "Kumpirmadong sunog": "far_tl",
-    }
-    for sent in push.sent:
-        assert sent["data"]["type"] == "fire_verified"
-        assert sent["data"]["designation"] == "Near Taft Avenue"
-        assert sent["data"]["reported_at"].startswith("2026-11-18T09:30")
-    assert sorted(inbox) == [
-        ("fire_verified", "Fire verified"),
-        ("fire_verified", "Kumpirmadong sunog"),
-    ]
-
-
-async def test_a_far_fire_has_its_own_voice_on_new_phones(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """v1.12.42: "create a placeholder for voice for far incidents (outside
-    100m). and remain the sound of near incident". A phone on app v1.12.53 or
-    later hears the far-fire voice in its reader's language; an older one has
-    neither the recording nor its channel, so it vibrates (v1.12.65: "Nearby
-    incident" is for a fire nearby)."""
-
-    async def record(*args: Any, **kw: Any) -> None:
-        return None
-
-    sent: list[Any] = []
-
-    def multicast(message: Any, app: Any = None) -> Any:
-        sent.append(message)
-        return SimpleNamespace(success_count=1, failure_count=0, responses=[])
-
-    monkeypatch.setattr(fire_broadcast, "record_inbox", record)
-    monkeypatch.setattr(fcm, "_fcm_app", object())
-    monkeypatch.setattr(fcm.messaging, "send_each_for_multicast", multicast)
-    residents = [
-        {"user_id": uuid4(), "language": "tl"},
-        {"user_id": uuid4(), "language": "en"},
-    ]
-    await fire_broadcast.notify_residents_of_verified_fire(
-        _fire_db(residents, versions=("1.12.53 (80)", "1.12.52")), uuid4(), fcm.PushService()
-    )
-    heard = {
-        (m.notification.title, token.endswith("1.12.52")): m.data.get("sound_category")
-        for m in sent
-        for token in m.tokens
-    }
-    assert heard == {
-        ("Kumpirmadong sunog", False): "far_tl",
-        ("Kumpirmadong sunog", True): None,
-        ("Fire verified", False): "far_en",
-        ("Fire verified", True): None,
-    }
-
-
-async def test_a_city_of_phones_goes_in_batches_of_500(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def record(*args: Any, **kw: Any) -> None:
-        return None
-
-    monkeypatch.setattr(fire_broadcast, "record_inbox", record)
-    push = _Push()
-    residents = [{"user_id": uuid4(), "language": "en"} for _ in range(400)]
-    await fire_broadcast.notify_residents_of_verified_fire(
-        _fire_db(residents, tokens_each=3), uuid4(), push
-    )
-    assert [len(s["tokens"]) for s in push.sent] == [500, 500, 200]
-
-
-async def test_nobody_to_tell_sends_nothing() -> None:
-    push = _Push()
-    assert await fire_broadcast.notify_residents_of_verified_fire(_fire_db([]), uuid4(), push) == 0
-    assert push.sent == []
+# "Even outside of 100m everyone get notified (but in the 100m can only
+# corroborate)" is tests/database/test_citizen_news.py since v1.12.74.

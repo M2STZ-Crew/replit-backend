@@ -14,10 +14,11 @@ import Mark from '../components/ui/Mark.jsx';
  *
  * 19 Nov 2026: "a false alarm or prank report can be temporarily cannot report
  * and has a progressive penalty". A coordinator gives the everyday strike while
- * rejecting a fire in the app. Here the central hub checks a 3rd or 4th step
- * (never the one who gave it), decides residents' appeals, and keeps the record
- * BFP or the LGU can act on: RA 9514 §8(i) makes a false or malicious fire
- * alarm a prohibited act. 911 and fire alerts are never blocked. */
+ * rejecting a fire in the app. Here the central hub checks a 3rd or 4th step,
+ * decides residents' appeals, and keeps the record BFP or the LGU can act on:
+ * RA 9514 §8(i) makes a false or malicious fire alarm a prohibited act. Whoever
+ * gave a strike leaves both to another reviewer for 3 days, then may decide too
+ * (v1.12.74). 911 and fire alerts are never blocked. */
 
 const DAY = new Intl.DateTimeFormat('en-PH', {
   timeZone: 'Asia/Manila', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -141,8 +142,8 @@ export default function PrankReports() {
   }
 
   const empty = {
-    to_check: t('3rd and 4th strikes wait here for a second staff member, not the one who gave them.'),
-    appeals: t('Appeals wait here. Whoever gave the strike can’t decide it.'),
+    to_check: t('3rd and 4th strikes wait here for a second reviewer. After 3 days, whoever gave them can decide too.'),
+    appeals: t('Appeals wait here for another reviewer. After 3 days, whoever gave the strike can decide too.'),
     all: t('Strikes appear here for 12 months, then they are deleted.'),
   }[view];
 
@@ -231,7 +232,7 @@ function Strike({ s, view, onAct }) {
     ...(s.appeal_text ? [[t('Appeal'), `${at(s.appealed_at)} · “${s.appeal_text}”`]] : []),
     ...(s.appeal_decided_at ? [[t('Answer'), `${at(s.appeal_decided_at)}${s.appeal_decided_by_name ? ` · ${s.appeal_decided_by_name}` : ''}${s.appeal_note ? ` · “${s.appeal_note}”` : ''}`]] : []),
   ];
-  const mine = s.given_by_me;
+  const mine = s.given_by_me && !(new Date(s.giver_may_decide_from ?? NaN) <= new Date());
   return (
     <li className="rpl-strike">
       <div className="rpl-strike-head">
@@ -254,14 +255,14 @@ function Strike({ s, view, onAct }) {
       </dl>
       {view === 'to_check' && s.status === 'awaiting_confirmation' && (
         <div className="rpl-strike-actions">
-          {mine && <p className="rpl-field-help">{t('You gave this strike, so another reviewer checks it.')}</p>}
+          {mine && <p className="rpl-field-help">{t('You gave this strike, so another reviewer checks it. You can from {when}.', { when: at(s.giver_may_decide_from) })}</p>}
           <button type="button" className="rpl-button rpl-button--secondary" onClick={() => onAct(s, 'decline')} disabled={mine}>{t('Decline')}</button>
           <button type="button" className="rpl-button rpl-button--primary" onClick={() => onAct(s, 'confirm')} disabled={mine}>{t('Confirm')}</button>
         </div>
       )}
       {view === 'appeals' && s.appeal_state === 'pending' && (
         <div className="rpl-strike-actions">
-          {mine && <p className="rpl-field-help">{t('You gave this strike, so another reviewer decides its appeal.')}</p>}
+          {mine && <p className="rpl-field-help">{t('You gave this strike, so another reviewer decides its appeal. You can from {when}.', { when: at(s.giver_may_decide_from) })}</p>}
           <button type="button" className="rpl-button rpl-button--secondary" onClick={() => onAct(s, 'upheld')} disabled={mine}>{t('Uphold')}</button>
           <button type="button" className="rpl-button rpl-button--primary" onClick={() => onAct(s, 'overturned')} disabled={mine}>{t('Overturn')}</button>
         </div>

@@ -1,16 +1,18 @@
 import { useState } from 'react';
 
 import { api } from '../../api/client.js';
-import { PERM, acknowledgedByUs, actsOn, askBlocked, can, routedWord } from '../../lib/access.js';
+import { PERM, acknowledgedByUs, actsOn, askBlocked, can, governsAll, routedWord } from '../../lib/access.js';
 import { agencyWords } from '../../lib/availability.js';
 import { cityWords } from '../../lib/cities.js';
 import { AGENCY_LABEL, OFF_FEED, alarmLabel, fireTypeText, statusLabel } from '../../lib/status.js';
 import { nextStep, stepText } from '../../lib/strikes.js';
+import { unitsAt } from '../../lib/units.js';
 import AwayNotice from '../AwayNotice.jsx';
 import Place from '../Place.jsx';
 import { ConfirmDialog, Icon, StatusChip } from '../ui/index.js';
 import ZoomablePhoto from '../ui/ZoomablePhoto.jsx';
 import AreaMap from './AreaMap.jsx';
+import Cautions from './Cautions.jsx';
 import { agenciesOf, confidenceOf } from './IncidentTable.jsx';
 import LifecycleChip from './LifecycleChip.jsx';
 import LifecycleProgress from './LifecycleProgress.jsx';
@@ -345,18 +347,10 @@ function RequestLine({ item, onOpen }) {
 /* Each vehicle once, with who is on it: on route, or on scene since the unit's
  * own arrival (server v1.12.56). */
 function Units({ active, arrived }) {
-  const units = new Map();
-  active.forEach((x) => {
-    const name = x.vehicle_name || x.responder_name || t('A responder');
-    const unit = units.get(name) ?? { name, there: false, crew: [] };
-    unit.there = unit.there || Boolean(x.arrived_at);
-    if (x.vehicle_name && x.responder_name) unit.crew.push(x.responder_name);
-    units.set(name, unit);
-  });
-  const list = [...units.values()];
+  const list = unitsAt(active).map((u) => ({ ...u, there: u.crew.some((x) => x.arrived_at) }));
   // An arrival from before units had their own says only that somebody did.
   const known = !arrived || list.some((u) => u.there);
-  const crew = list.flatMap((u) => u.crew);
+  const crew = list.filter((u) => u.vehicle).flatMap((u) => u.crew.map((x) => x.responder_name)).filter(Boolean);
   return (
     <span className="rpl-place is-stacked">
       <span>
@@ -398,6 +392,57 @@ function OnScene({ d, units, rollCall, requests, onOpenRequest, onAskAlarm, notY
       )}
       {onAskAlarm && !pending && notYet && <p className="rpl-decision-note" id="rpl-ask-not-yet">{notYet}</p>}
     </section>
+  );
+}
+
+const DAY = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', day: 'numeric', month: 'long' });
+const dayOf = (iso) => DAY.format(new Date(iso)).replace(' ', '\u00a0');
+
+/* The teams whose report the CIAR waits for, and the central hub's way out
+ * (v1.12.74): one that never files kept its incident open for good. */
+function StillToReport({ d, onStopped }) {
+  const [team, setTeam] = useState(null);
+  const [reason, setReason] = useState('');
+
+  async function confirm() {
+    if (reason.trim().length < 3) throw new Error(t('Say why no report will come.'));
+    await api.stopWaitingForReport(d.id, team.team_id, reason.trim());
+    setTeam(null);
+    onStopped?.();
+  }
+
+  return (
+    <>
+      <ul className="rpl-owed">
+        {d.pir_waiting.map((one) => (
+          <li key={one.team_id}>
+            <span>{one.name}</span>
+            <button
+              type="button"
+              className="rpl-button rpl-button--secondary rpl-button--compact"
+              onClick={() => { setReason(''); setTeam(one); }}
+            >
+              {t('Stop waiting')}<span className="web-sr-only">{t(' for {team}', { team: one.name })}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={Boolean(team)}
+        eyebrow={t('Post-incident report')}
+        title={t('Stop waiting for {team}’s report?', { team: team?.name ?? '' })}
+        description={t('The CIAR says that none came, and why. They can still send it until the CIAR is written.')}
+        confirmLabel={t('Stop waiting')}
+        onClose={() => setTeam(null)}
+        onConfirm={confirm}
+      >
+        <label className="rpl-field">
+          <span className="rpl-field-label">{t('Why will no report come?')}</span>
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={3} placeholder={t('e.g. Their truck turned back before it arrived.')} />
+          <span className="rpl-field-help">{t('The CIAR and the audit log show this.')}</span>
+        </label>
+      </ConfirmDialog>
+    </>
   );
 }
 
@@ -489,6 +534,7 @@ export default function IncidentDetail({
           {/* The full place (v1.12.45): street, barangay, district, city. */}
           <h1 className="web-page-title">{fireName(d.place_line || d.designation)}</h1>
           <p className="web-page-description">{sub}</p>
+          {live && <Cautions of={d} />}
         </div>
       </header>
 
@@ -565,7 +611,11 @@ export default function IncidentDetail({
                 <h2 className="rpl-decision-title" id="rpl-pir-title">{t('Post-incident report')}</h2>
                 <LifecycleChip status={d.status} ciarPending={d.ciar_pending} />
               </div>
-              <p className="rpl-decision-body">{recordSays(d, reports)}</p>
+              <p className="rpl-decision-body">
+                {recordSays(d, reports)}
+                {d.pir_waits_until && ` ${t('Without a report, it closes on {date}.', { date: dayOf(d.pir_waits_until) })}`}
+              </p>
+              {d.pir_waiting?.length > 0 && governsAll(access) && <StillToReport d={d} onStopped={onEvidenceChanged} />}
               {reports.length > 0 && (
                 <div className="rpl-record-actions">
                   {onOpenReport && (
@@ -625,6 +675,7 @@ export default function IncidentDetail({
                       {!r.has_exif ? t(' · no photo GPS') : ''}
                     </span>
                     <span className="rpl-cell-meta"><Place lat={r.device_lat} lng={r.device_lng} named /></span>
+                    <Cautions of={r} />
                     {r.notes && <span className="rpl-evidence-note">“{r.notes}”</span>}
                     {(r.strike_id || r.reporter_strikes > 0 || (canMark && r.reporter_id)) && (
                       <span className="rpl-evidence-strike">

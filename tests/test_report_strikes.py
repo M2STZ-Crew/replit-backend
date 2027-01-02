@@ -139,6 +139,28 @@ def test_overturned_and_expired_strikes_do_not_count() -> None:
     assert rs.next_step(standing.counted, serious=False) == 1
 
 
+def test_whoever_gave_it_decides_only_once_nobody_else_has() -> None:
+    """One reviewer alone: a check or an appeal would wait for ever (v1.12.74)."""
+    giver, other = uuid4(), uuid4()
+    unchecked = _strike(
+        step=3, status="awaiting_confirmation", given_at=NOW, given_by=giver
+    )
+    appealed = _strike(
+        given_at=NOW - timedelta(days=2), given_by=giver, appealed_at=NOW,
+        appeal_text="It was a real fire.",
+    )
+    for strike in (unchecked, appealed):
+        assert strike.giver_may_decide_from() == NOW + timedelta(days=3)
+        assert strike.left_to_others(giver, NOW + timedelta(days=2, hours=23))
+        assert not strike.left_to_others(giver, NOW + timedelta(days=3))
+        assert not strike.left_to_others(other, NOW)
+
+
+def test_a_strike_nobody_confirms_stops_counting_after_30_days() -> None:
+    waiting = _strike(step=3, status="awaiting_confirmation", given_at=NOW)
+    assert waiting.counts(NOW + timedelta(days=29)) and not waiting.counts(NOW + timedelta(days=30))
+
+
 def test_the_lesson_is_due_once_per_strike() -> None:
     fresh = _strike(step=1)
     assert _standing(fresh).lesson_due == fresh

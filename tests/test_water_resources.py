@@ -31,7 +31,7 @@ from app.core.config import get_settings
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.map_layer import CisternUpdate, HydrantCreate, HydrantUpdate, WaterCheckRequest
-from app.services import water_status
+from app.services import map_layer_cache, water_status
 from app.services.staff_copy import map_request_decided
 
 NOW = datetime(2026, 11, 20, 2, 0, tzinfo=UTC)
@@ -320,6 +320,7 @@ def test_citizens_see_where_water_is_never_whether_it_works(
         db.hydrants = [_hydrant(ground_truth_status="operational", **works)]
     else:
         db.cisterns = [_cistern(**works)]
+    map_layer_cache.forget()
     (citizen_view,) = client.get(f"/map/{path}").json()
     assert (citizen_view[status], citizen_view["verified"]) == ("unknown", True)
 
@@ -448,7 +449,7 @@ class _BeforeMigration(_Db):
         if "update public.bodies_of_water" in query:
             if "is_active" in query:
                 raise _no_column()
-            return _water(name=args[1])
+            return {"whole_row": json.dumps({"name": args[1]}), **_water(name=args[1])}
         if "select layer_type::text" in query:
             return {
                 "layer_type": "bodies_of_water", "operation": "update",
@@ -459,10 +460,14 @@ class _BeforeMigration(_Db):
             self.approved = True
         return await super().fetchrow(query, *args)
 
+    async def fetchval(self, query: str, *args: Any) -> Any:
+        if "from public.bodies_of_water" in query:
+            return json.dumps({"name": "Tripa de Gallina"})
+        return await super().fetchval(query, *args)
+
     async def execute(self, query: str, *args: Any) -> str:
-        if "update public.bodies_of_water" in query and "is_active" in query:
-            raise _no_column()
-        return "UPDATE 1"
+        assert "insert into public.audit_logs" in query
+        return "INSERT 0 1"
 
 
 @contextmanager

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -85,16 +86,26 @@ class _Db:
         }
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+        if "insert into public.area_alerts" in query:
+            return [{"agency": row["agency"]} for row in json.loads(args[3])]
+        if "public.barangays" in query:
+            return []  # nowhere: everybody is alerted at once
+        if "d.id > $4" in query and args[3] == PERSON:
+            return []  # the next phones after the only one
         return [dict(self.person)]
 
     async def fetchval(self, query: str, *args: Any) -> Any:
         if "selected_agencies" in query:
             return ["fire_volunteer"]
+        if "select count(*)" in query:
+            return 1
+        if "select is_practice" in query:
+            return False
         return "Near F. Victor Street"
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
         return {
-            "designation": "Near F. Victor Street", "asked": ["fire_volunteer"],
+            "designation": "Near F. Victor Street", "asked": [self.person["agency_type"]],
             "is_practice": False, "centroid_lat": 14.54, "centroid_lng": 121.0,
             "created_at": datetime(2026, 12, 27, tzinfo=UTC),
             "full_name": "Ana Cruz", "org": "BFP Pasay",
@@ -114,7 +125,7 @@ def _only_the_push(monkeypatch: pytest.MonkeyPatch) -> None:
         return []
 
     for module in (
-        alarm_notify, fire_broadcast, fire_code_notify, incident_notify,
+        alarm_notify, fire_code_notify, incident_notify,
         national_id, neighborhood, report_strikes,
     ):
         monkeypatch.setattr(module, "record_inbox", nothing)
@@ -403,7 +414,8 @@ async def test_no_nearby_alert_after_the_fire_is_out() -> None:
 
 
 async def test_news_of_a_fire_nearby_reaches_more_than_500_phones(messages: list[Any]) -> None:
-    """FCM takes 500 at once; more at once, and nobody was alerted."""
+    """FCM takes 500 at once; more at once, and nobody was alerted. Ten at a time
+    since v1.12.74, whoever sends (tests/test_push_sending.py)."""
 
     class Crowd(_Db):
         async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
@@ -413,7 +425,8 @@ async def test_news_of_a_fire_nearby_reaches_more_than_500_phones(messages: list
 
     db: Any = Crowd()
     await neighborhood.notify_neighbors_fire_out(db, AREA)
-    assert [len(m.tokens) for m in messages] == [500, 1]
+    assert {len(m.tokens) for m in messages} == {10, 1}
+    assert len({t for m in messages for t in m.tokens}) == 501
 
 
 @pytest.mark.parametrize("event", [*STAGE_SOUNDS, "responder_dispatched"])
@@ -525,7 +538,9 @@ async def test_stages_seconds_apart_are_heard_one_after_the_other(
     assert clock.waits == [2.2, 4.7]
     clock.rung.set()
     await _settled()
-    assert _heard(messages) == ["verified", "on_route", "on_scene"]
+    # Both waits end at once here, and two threads send.
+    assert _heard(messages)[0] == "verified"
+    assert set(_heard(messages)[1:]) == {"on_route", "on_scene"}
 
 
 async def _alert(

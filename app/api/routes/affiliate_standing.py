@@ -6,7 +6,8 @@ Admin and the central hub — may:
 
 - **Suspend** (freeze): nobody of the organisation signs in or acts until it
   is restored (app/api/deps.py refuses them, ``organization_suspended``).
-  Restore undoes it at any time.
+  Restore undoes it at any time. Its crews are taken off the fires they are
+  going to, which are open again if nobody else is (v1.12.74).
 - **Revoke** (soft delete): the same, and it leaves the network; its records
   stay. Restore undoes it for [RESTORE_DAYS] days.
 - **Delete permanently**: only an organisation with no incidents on record —
@@ -42,12 +43,14 @@ from app.db.session import Database
 from app.realtime.manager import manager
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.organization import (
+    CrewAtFire,
     OrganizationDelete,
     OrganizationDeleted,
     OrganizationSummary,
     StandingChange,
     StandingRestore,
 )
+from app.services import crews
 from app.services.audit import record_audit
 from app.services.practice import org_kind_sql
 
@@ -70,7 +73,8 @@ REASON_LABELS = {
 
 async def _locked(conn: Any, org_id: UUID, user: AuthenticatedUser) -> dict[str, Any]:
     """The organisation, locked for the change; 404 when there is none of the
-    reviewer's kind, testing or real."""
+    reviewer's kind, testing or real. Not "for update": that would also hold up
+    whoever acknowledges a fire in its name, whose fire this may need next."""
     row = await conn.fetchrow(
         f"""
         select o.id, o.name,
@@ -79,7 +83,7 @@ async def _locked(conn: Any, org_id: UUID, user: AuthenticatedUser) -> dict[str,
                coalesce((to_jsonb(o) ->> 'is_central_hub')::boolean, false) as is_central_hub
           from public.organizations o
          where o.id = $1 and {org_kind_sql(user.is_practice)}
-         for update
+         for no key update
         """,
         org_id,
     )
@@ -134,6 +138,7 @@ async def _set_standing(
     note: str | None,
     allowed_from: tuple[str, ...],
 ) -> OrganizationSummary:
+    left: list[crews.Left] = []
     async with db.acquire() as conn, conn.transaction():
         org = await _locked(conn, org_id, user)
         _guard(user, org)
@@ -174,6 +179,10 @@ async def _set_standing(
             note,
             user.id,
         )
+        if to != "active":
+            left = await crews.leave(
+                conn, request, user, why=f"organization_{to}", organization=org_id
+            )
         await record_audit(
             conn,
             request,
@@ -185,10 +194,16 @@ async def _set_standing(
             entity_id=org_id,
             before_state={"standing": current},
             after_state={"standing": to},
-            metadata={"reason": reason, "note": note, "organization": org["name"]},
+            metadata={
+                "reason": reason,
+                "note": note,
+                "organization": org["name"],
+                "responses_released": [str(fire.area_id) for fire in left],
+            },
         )
     if to != "active":
         await manager.close_organization(org_id)
+        crews.tell(db, left)
     log.info(
         "affiliate_standing_changed",
         organization_id=str(org_id),
@@ -197,6 +212,35 @@ async def _set_standing(
         user_id=str(user.id),
     )
     return await _summary(db, org_id)
+
+
+@router.get(
+    "/{org_id}/at-fires",
+    response_model=list[CrewAtFire],
+    summary="The fires this organization's crews are going to or at",
+)
+async def crews_at_fires(
+    org_id: UUID, user: AffiliateReviewer, db: DatabaseDep
+) -> list[CrewAtFire]:
+    """What suspending or revoking it would leave without its crews (v1.12.74): the
+    console says so before."""
+    rows = await db.fetch(
+        f"""
+        select a.id as area_id, a.designation, count(*) as people,
+               bool_or(d.arrived_at is not null) as on_scene
+          from public.dispatch_logs d
+          join public.areas a on a.id = d.area_id
+         where d.status = 'active'
+           and (d.organization_id = $1 or d.responder_id in (
+                 select m.id from public.users m where m.primary_org_id = $1))
+           and exists (select 1 from public.organizations o
+                        where o.id = $1 and {org_kind_sql(user.is_practice)})
+         group by a.id
+         order by min(d.dispatched_at)
+        """,
+        org_id,
+    )
+    return [CrewAtFire.model_validate(dict(r)) for r in rows]
 
 
 @router.post(

@@ -36,6 +36,7 @@ from app.services.citizen_copy import by_language, languages_of
 from app.services.notification_inbox import record_inbox
 from app.services.org_standing import not_frozen_sql
 from app.services.practice import same_kind_as_area_sql
+from app.services.push_tokens import retire_tokens
 
 log = get_logger(__name__)
 
@@ -156,11 +157,6 @@ async def notify_fire_code(
             tag=f"code-{area_id}-{code_number}",
             versions=token_versions(rows),
         )
-        if result.invalid_tokens:
-            await db.execute(
-                "update public.device_tokens set is_active = false "
-                "where fcm_token = any($1::text[])",
-                result.invalid_tokens,
-            )
+        await retire_tokens(db, result.invalid_tokens)
     log.info("fire_code_notified", area_id=str(area_id), code=code_number, people=len(ids))
     return len(ids)

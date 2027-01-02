@@ -9,7 +9,9 @@ What these pin:
   account that no longer has that address or is turned off;
 - the verify link confirms a personal email added from Profile;
 - only coordinators and responders set one, never an @replit.com address, and
-  a link to confirm it goes there.
+  a link to confirm it goes there;
+- it takes their password (v1.12.74), and one that is confirmed stays until the new
+  one is, and hears of it (tests/database/test_strangers.py has the rest).
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import get_auth_client, get_current_user, get_database, get_email_client
 from app.api.routes import staff_email
+from app.integrations.supabase_auth import AuthError
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
 from app.services.staff_links import (
@@ -35,7 +38,7 @@ from app.services.staff_links import (
 )
 
 ADDRESS = "obryan.fircor@replit.com"
-PERSONAL = "odyssey.bryan@gmail.com"
+PERSONAL = "old.address@example.com"
 
 
 # --------------------------------------------------------------------------- #
@@ -43,7 +46,7 @@ PERSONAL = "odyssey.bryan@gmail.com"
 # --------------------------------------------------------------------------- #
 def test_a_token_says_whose_account_and_where_it_went() -> None:
     uid = uuid4()
-    token = make_token(uid, "Odyssey.Bryan@Gmail.com", "password", timedelta(hours=1))
+    token = make_token(uid, "Old.Address@Example.com", "password", timedelta(hours=1))
     assert read_token(token, "password") == (uid, PERSONAL)
 
 
@@ -83,6 +86,9 @@ class _Db:
         self.updates.append(q)
         if "set personal_email_verified_at" in q:
             self.user["personal_email_verified_at"] = datetime.now(UTC)
+        elif "set personal_email = $2, personal_email_verified_at = now()" in q:
+            self.user["personal_email"] = args[1]
+            self.user["personal_email_verified_at"] = datetime.now(UTC)
         elif "set personal_email = $2" in q:
             self.user["personal_email"] = args[1]
             self.user["personal_email_verified_at"] = None
@@ -92,6 +98,15 @@ class _Db:
 class _Auth:
     def __init__(self) -> None:
         self.links: list[dict[str, Any]] = []
+        self.signed_out: list[dict[str, Any]] = []
+
+    async def sign_in_with_password(self, *, email: str, password: str) -> dict[str, Any]:
+        if password != "right-password":
+            raise AuthError("Invalid login credentials")
+        return {"access_token": "of-the-check"}
+
+    async def sign_out(self, **kwargs: Any) -> None:
+        self.signed_out.append(kwargs)
 
     async def admin_generate_link(self, **kwargs: Any) -> dict[str, Any]:
         self.links.append(kwargs)
@@ -141,7 +156,7 @@ def test_the_password_link_confirms_then_opens_the_page(client: TestClient) -> N
 
 
 @pytest.mark.parametrize(
-    "user", [{"personal_email": "someone.else@gmail.com"}, {"is_active": False}]
+    "user", [{"personal_email": "someone.else@example.com"}, {"is_active": False}]
 )
 def test_the_password_link_does_nothing_for_another_address_or_a_closed_account(
     client: TestClient, user: dict[str, Any]
@@ -170,22 +185,61 @@ def _staff(role: str = "response_team") -> AuthenticatedUser:
     )
 
 
+def _asks_for(email: str, password: str | None = "right-password") -> dict[str, Any]:
+    return {"json": {"email": email, "current_password": password}}
+
+
 def test_staff_set_their_own_and_a_link_goes_there(client: TestClient) -> None:
-    db, mail = _Db(personal_email=None), _Mail()
-    _wire(db, mail=mail)
+    db, mail, auth = _Db(personal_email=None), _Mail(), _Auth()
+    _wire(db, auth, mail)
     user = _staff()
     app.dependency_overrides[get_current_user] = lambda: user
 
-    r = client.put("/auth/me/personal-email", json={"email": "New.Me@Gmail.com"})
+    r = client.put("/auth/me/personal-email", **_asks_for("New.Me@Example.com"))
 
     assert r.status_code == 200, r.text
-    assert r.json()["message"] == "We sent a link to new.me@gmail.com. Open it to confirm."
-    assert db.user["personal_email"] == "new.me@gmail.com"
+    # The sign-in that checked the password is over again.
+    assert auth.signed_out == [{"access_token": "of-the-check", "scope": "local"}]
+    assert r.json()["message"] == "We sent a link to new.me@example.com. Open it to confirm."
+    assert db.user["personal_email"] == "new.me@example.com"
     (sent,) = mail.sent
-    assert sent["to"] == "new.me@gmail.com"
+    assert sent["to"] == "new.me@example.com"
     assert "/auth/personal-email/verify?token=" in sent["text"]
     token = sent["text"].split("token=", 1)[1].split()[0]
-    assert read_token(token, "verify") == (user.id, "new.me@gmail.com")
+    assert read_token(token, "verify") == (user.id, "new.me@example.com")
+
+
+@pytest.mark.parametrize(
+    ("password", "why"), [(None, "password_needed"), ("a-guess", "wrong_password")]
+)
+def test_it_takes_their_password(client: TestClient, password: str | None, why: str) -> None:
+    db, mail = _Db(personal_email_verified_at=datetime.now(UTC)), _Mail()
+    _wire(db, mail=mail)
+    app.dependency_overrides[get_current_user] = _staff
+    r = client.put("/auth/me/personal-email", **_asks_for("somebody.else@example.com", password))
+    assert (r.status_code, r.json()["error"]) == (400, why)
+    assert db.user["personal_email"] == PERSONAL and mail.sent == []
+
+
+def test_a_confirmed_one_stays_until_the_new_one_is(client: TestClient) -> None:
+    db, mail = _Db(personal_email_verified_at=datetime.now(UTC)), _Mail()
+    _wire(db, mail=mail)
+    app.dependency_overrides[get_current_user] = _staff
+    r = client.put("/auth/me/personal-email", **_asks_for("new.me@example.com"))
+    assert r.status_code == 200, r.text
+    assert db.user["personal_email"] == PERSONAL and db.user["personal_email_verified_at"]
+
+    link = next(w for w in mail.sent[0]["text"].split() if "/personal-email/verify?" in w)
+    assert client.get(_path(link)).status_code == 200
+    assert db.user["personal_email"] == "new.me@example.com"
+    assert [m["to"] for m in mail.sent] == ["new.me@example.com", PERSONAL]
+    assert "was changed" in mail.sent[1]["subject"] and ADDRESS in mail.sent[1]["text"]
+
+    # Once more, and it stays; but not after yet another change.
+    assert client.get(_path(link)).status_code == 200
+    assert len(mail.sent) == 2
+    db.user["personal_email"] = "a.third@example.com"
+    assert client.get(_path(link)).status_code == 400
 
 
 def test_a_confirmed_address_is_not_sent_again(client: TestClient) -> None:
@@ -205,7 +259,7 @@ def test_not_a_replit_address_and_not_for_residents(client: TestClient) -> None:
     assert r.status_code == 400 and r.json()["error"] == "not_personal"
 
     app.dependency_overrides[get_current_user] = lambda: _staff("general_user")
-    r = client.put("/auth/me/personal-email", json={"email": "me@gmail.com"})
+    r = client.put("/auth/me/personal-email", json={"email": "me@example.com"})
     assert r.status_code == 403
     assert db.updates == []
 

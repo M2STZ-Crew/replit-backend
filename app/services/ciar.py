@@ -1,10 +1,11 @@
 """Writing the CIAR and locking it, which closes the incident (v1.12.57).
 
-Once every team that joined has sent its Post-Incident Report, the server
-gathers the records (app/services/ai_summary.py), asks DeepSeek for the
-narrative, and stores it with the other five parts (app/services/ciar_parts.py)
-in public.ai_summaries. The incident closes in the same transaction: "closes
-when the CIAR is attached" (Figma ADM-63, COO-14).
+Once every team that went has sent its Post-Incident Report, or was let off
+(app/services/pir_queue.py), the server gathers the records
+(app/services/ai_summary.py), asks DeepSeek for the narrative, and stores it with
+the other five parts (app/services/ciar_parts.py) in public.ai_summaries. The
+incident closes in the same transaction: "closes when the CIAR is attached" (Figma
+ADM-63, COO-14).
 
 A locked CIAR is never edited or written again. What turns out to be wrong in it
 is put right by a correction on record beside it (app/services/corrections.py).
@@ -38,7 +39,12 @@ from app.services.ai_summary import (
 from app.services.audit import record_audit
 from app.services.ciar_parts import build_parts
 from app.services.incident_records import CIAR_LOCKED
-from app.services.pir_queue import pir_progress, reports_complete_sql
+from app.services.pir_queue import (
+    let_off_overdue,
+    pir_progress,
+    reports_complete_sql,
+    write_down_suspended,
+)
 
 log = get_logger(__name__)
 
@@ -75,7 +81,7 @@ def _writing(area_id: UUID) -> Iterator[None]:
 async def write_ciar(db: Database, client: DeepSeekClient, area_id: UUID) -> dict[str, Any]:
     """Write the CIAR, lock it and close the incident; the stored row.
 
-    The caller has checked that every team filed. A report that comes in while
+    The caller has checked that no report is waited for. One that comes in while
     DeepSeek is writing sends it back to the records once more.
     """
     with _writing(area_id):
@@ -120,7 +126,7 @@ async def _lock(
         row = await conn.fetchrow(
             f"""
             select {_STORED_COLS} from public.ai_summaries
-             where area_id = $1 and generated_at >= $2
+             where area_id = $1 and generated_at >= coalesce($2::timestamptz, '-infinity')
              order by generated_at desc limit 1
             """,
             area_id,
@@ -159,6 +165,7 @@ async def _lock(
             status == "post_incident_report" and (await pir_progress(conn, area_id)).complete
         )
         if closing:
+            await write_down_suspended(conn, area_id)
             await _close(conn, area_id, filed["last_by"])
         if written or closing:
             await record_audit(
@@ -182,7 +189,8 @@ async def _lock(
 
 
 async def _close(conn: Any, area_id: UUID, closed_by: UUID | None) -> None:
-    """Closed by whoever sent the last report, which is what it waited for."""
+    """Closed by whoever sent the last report, which is what it waited for; by
+    nobody if none came."""
     await conn.execute(
         "update public.areas set status = 'closed', closed_by = $2 where id = $1",
         area_id,
@@ -226,8 +234,30 @@ async def summarize_in_background(area_id: UUID) -> None:
 # --------------------------------------------------------------------------- #
 # The incidents that wait only for it
 # --------------------------------------------------------------------------- #
+async def let_go_overdue(db: Database) -> None:
+    """A week after a fire is out its CIAR no longer waits for a report. Never raises:
+    the CIARs that are due are written all the same."""
+    try:
+        teams = await let_off_overdue(db)
+        if teams:
+            log.warning("reports_overdue", teams=teams)
+    except Exception:
+        log.error("overdue_reports_failed", exc_info=True)
+
+
+async def is_locked(db: Database, area_id: UUID) -> bool:
+    """Closed, with its CIAR: a report that comes in later is on record beside it."""
+    return bool(
+        await db.fetchval(
+            "select exists (select 1 from public.areas a join public.ai_summaries s "
+            "on s.area_id = a.id where a.id = $1 and a.status = 'closed')",
+            area_id,
+        )
+    )
+
+
 async def awaiting_ciar(db: Database, *, limit: int) -> list[UUID]:
-    """Fire out, every report in, and still open: the CIAR is all that is left."""
+    """Fire out, no report to wait for, and still open: the CIAR is all that is left."""
     rows = await db.fetch(
         f"""
         select a.id from public.areas a
@@ -254,6 +284,7 @@ async def close_without_ciar(db: Database, area_id: UUID) -> bool:
             "order by submitted_at desc limit 1",
             area_id,
         )
+        await write_down_suspended(conn, area_id)
         await _close(conn, area_id, last_by)
         await record_audit(
             conn,
@@ -279,7 +310,7 @@ def ciar_state(
 ) -> tuple[str, str | None]:
     """Where an incident's CIAR stands, and why when it failed. ``row`` is what
     :func:`read_ciar` reads."""
-    if row["last_filed_at"] is None:
+    if row["last_filed_at"] is None and not row.get("reports_complete"):
         return "waiting", None
     state = summary_state(row, configured=configured)
     if state == "unavailable":
@@ -330,7 +361,7 @@ async def read_ciar(db: Database, area_id: UUID) -> dict[str, Any]:
         raise NotFoundError("Incident not found.")
     row = dict(area)
     progress = await pir_progress(db, area_id)
-    row["pir_waiting"] = len(progress.waiting)
+    row["pir_waiting"], row["reports_complete"] = len(progress.waiting), progress.complete
     state, reason = ciar_state(area_id, row, configured=get_settings().deepseek_configured)
     ready = state == "ready"
     return {
@@ -392,7 +423,9 @@ async def document(db: Database, area_id: UUID) -> dict[str, Any]:
     )
     last_filed = facts.structured.get("last_filed_at")
     if stored is not None and (
-        last_filed is None or stored["generated_at"] >= datetime.fromisoformat(last_filed)
+        last_filed is None
+        or facts.structured.get("status") == "closed"
+        or stored["generated_at"] >= datetime.fromisoformat(last_filed)
     ):
         return {
             "facts": facts.structured,

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import asyncpg
 from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -25,6 +26,9 @@ from app.core.logging import get_logger
 from app.schemas.common import ErrorResponse
 
 log = get_logger(__name__)
+
+# From PostgreSQL itself, and from asyncpg before it asks.
+_NOT_A_VALUE = (asyncpg.DataError, asyncpg.exceptions._base.DataError)
 
 
 class AppError(Exception):
@@ -158,12 +162,12 @@ def _request_id(request: Request) -> str | None:
     return rid if isinstance(rid, str) else None
 
 
-def _json_error(
+def error_answer(
     *,
     status_code: int,
     error_code: str,
     message: str,
-    request_id: str | None,
+    request_id: str | None = None,
     details: dict[str, Any] | None = None,
 ) -> JSONResponse:
     """Build a JSONResponse from the standard :class:`ErrorResponse` envelope."""
@@ -178,6 +182,31 @@ def _json_error(
         status_code=status_code,
         content=jsonable_encoder(payload),
         headers=headers,
+    )
+
+
+def answer_unexpected(request: Request, exc: Exception) -> JSONResponse:
+    """What no handler below knows: the traceback goes to the log, and the client
+    gets a safe message.
+
+    A question with a value the database can't read, a status that doesn't exist or
+    a number past its range, is a 422. Never a change: the app gives up a saved
+    report at a 4xx, and tries again at a 5xx.
+    """
+    if request.method == "GET" and isinstance(exc, _NOT_A_VALUE):
+        log.warning("request_value_refused", error=str(exc))
+        return error_answer(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            error_code="invalid_value",
+            message="One of the values in this request isn't valid.",
+            request_id=_request_id(request),
+        )
+    log.error("unhandled_exception", exc_type=type(exc).__name__, exc_info=exc)
+    return error_answer(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        error_code="internal_error",
+        message="An unexpected error occurred.",
+        request_id=_request_id(request),
     )
 
 
@@ -203,7 +232,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                 message=exc.message,
                 details=exc.details,
             )
-        return _json_error(
+        return error_answer(
             status_code=exc.status_code,
             error_code=exc.error_code,
             message=exc.message,
@@ -217,7 +246,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         errors = exc.errors()
         log.warning("request_validation_error", error_count=len(errors))
-        return _json_error(
+        return error_answer(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             error_code="validation_error",
             message="Request validation failed.",
@@ -231,7 +260,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         detail = exc.detail if isinstance(exc.detail, str) else "HTTP error."
         log.warning("http_exception", status_code=exc.status_code, detail=detail)
-        return _json_error(
+        return error_answer(
             status_code=exc.status_code,
             error_code=f"http_{exc.status_code}",
             message=detail,
@@ -240,11 +269,4 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def _handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-        # Full traceback is logged server-side; the client gets a safe generic message.
-        log.exception("unhandled_exception", exc_type=type(exc).__name__)
-        return _json_error(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            error_code="internal_error",
-            message="An unexpected error occurred.",
-            request_id=_request_id(request),
-        )
+        return answer_unexpected(request, exc)

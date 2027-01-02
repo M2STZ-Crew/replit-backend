@@ -100,6 +100,16 @@ async def broadcast_responder_location(
         },
     )
 
+
+async def broadcast_report_photo(incident_id: UUID) -> None:
+    """A report's photo is there (v1.12.74): it follows beside the alarm, so
+    whoever has the fire open by then reads its reports again."""
+    await manager.broadcast(
+        f"incident:{incident_id}",
+        {"type": "report_photo", "incident_id": str(incident_id)},
+    )
+
+
 async def broadcast_roll_call(incident_id: UUID) -> None:
     """Tell screens watching an incident that its roll call or fire-out votes
     changed (v1.12.55), so they read GET /incidents/{id}/roll-call again. It

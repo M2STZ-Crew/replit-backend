@@ -41,8 +41,8 @@ barangays are loaded, the name is v1.12.42's.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, replace
+from typing import Any, Literal
 from uuid import UUID
 
 from app.core.logging import get_logger
@@ -294,13 +294,11 @@ async def find_barangay(db: Database, lat: float, lng: float) -> Barangay | None
     )
 
 
-async def find_place(
-    db: Database, lat: float, lng: float, *, leave_out: UUID | None = None
-) -> Place:
-    """Name a fire at ([lat], [lng]) from the streets and barangay around it.
-    Never raises: with nothing loaded, or a lookup that fails, the fire is
-    unnamed and is called by its coordinates rather than not reported.
-    [leave_out] is the Area itself when one is named again."""
+async def look_up(db: Database, lat: float, lng: float) -> Place:
+    """The streets and the barangay around ([lat], [lng]), without the number of
+    a fire there. Never raises: with nothing loaded, or a lookup that fails, the
+    place is unnamed and a fire is called by its coordinates rather than not
+    reported."""
     barangay = await find_barangay(db, lat, lng)
     try:
         corner = await db.fetchrow(_CORNER_SQL, lat, lng, CORNER_RADIUS_M, MEET_M)
@@ -314,17 +312,66 @@ async def find_place(
                 near = await db.fetchrow(_NEAR_SQL, lat, lng, radius)
                 if near is not None:
                     break
-            if near is None and barangay is None:
-                return Place()
             street, cross = (str(near["name"]), None) if near is not None else (None, None)
-        if barangay is not None:
-            taken = await db.fetchval(
-                _TAKEN_IN_BARANGAY_SQL, street, cross, leave_out, barangay.pcode
-            )
-        else:
-            taken = await db.fetchval(_TAKEN_SQL, street, cross, leave_out)
     except Exception:
         log.warning("place_lookup_failed", lat=lat, lng=lng, exc_info=True)
         return Place(barangay=barangay)
-    number = int(taken) + 1 if taken is not None else None
-    return Place(street, cross, number, barangay)
+    return Place(street, cross, None, barangay)
+
+
+async def with_number(db: Any, place: Place, *, leave_out: UUID | None = None) -> Place:
+    """The place with its number among the live fires of the same name: the
+    second one near F. Victor Street is "(2)". [leave_out] is the Area itself
+    when one is named again."""
+    if place.barangay is not None:
+        taken = await db.fetchval(
+            _TAKEN_IN_BARANGAY_SQL, place.street, place.cross, leave_out, place.barangay.pcode
+        )
+    elif place.street is not None:
+        taken = await db.fetchval(_TAKEN_SQL, place.street, place.cross, leave_out)
+    else:
+        return place
+    return replace(place, number=int(taken) + 1 if taken is not None else None)
+
+
+async def find_place(
+    db: Database, lat: float, lng: float, *, leave_out: UUID | None = None
+) -> Place:
+    """Name a fire at ([lat], [lng]) from the streets and barangay around it.
+    Never raises, as [look_up]."""
+    place = await look_up(db, lat, lng)
+    try:
+        return await with_number(db, place, leave_out=leave_out)
+    except Exception:
+        log.warning("place_number_failed", lat=lat, lng=lng, exc_info=True)
+        return Place(barangay=place.barangay)
+
+
+# Metro Manila's edge (v1.12.74). A report from farther than this from every
+# barangay is not RepLiT's to answer: a phone that gave 0,0, or one abroad, rang
+# every station there is. Closer, it is the nearest city's: Manila Bay's boats,
+# the houses across a border.
+EDGE_M = 2000.0
+_VAGUEST_M = 50_000.0
+
+_COVERED_SQL = f"""
+with {_POINT_SQL}
+select exists (select 1 from public.barangays b, p
+                where extensions.ST_DWithin(b.geom, p.g, $3)) as covered,
+       exists (select 1 from public.barangays) as loaded
+"""
+
+
+async def outside_metro_manila(
+    db: Database, lat: float, lng: float, *, accuracy_m: float | None = None
+) -> bool:
+    """Whether ([lat], [lng]) is outside Metro Manila. False when that cannot be
+    told, by a place no more exact than its distance too: better one alarm too
+    many than none."""
+    edge = min(max(EDGE_M, accuracy_m or 0.0), _VAGUEST_M)
+    try:
+        row = await db.fetchrow(_COVERED_SQL, lat, lng, edge)
+    except Exception:
+        log.warning("metro_manila_lookup_failed", lat=lat, lng=lng, exc_info=True)
+        return False
+    return row is not None and bool(row["loaded"]) and not row["covered"]

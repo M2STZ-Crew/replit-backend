@@ -40,6 +40,7 @@ const CATEGORY = {
 // About a fire's record rather than the fire.
 const ON_RECORD = {
   get 'incident.post_incident_report'() { return t('Report'); },
+  get 'incident.report_let_off'() { return t('Report'); },
   get 'incident.ciar_locked'() { return t('Report'); },
   get 'incident.close'() { return t('Report'); },
   get [CORRECTION]() { return t('Correction'); },
@@ -55,6 +56,8 @@ const VERB = {
   get 'incident.accept.participate'() { return t('Also acknowledged'); },
   get 'incident.en_route'() { return t('First unit on the way'); },
   get 'incident.self_dispatch'() { return t('Joined the response'); },
+  get 'incident.withdraw'() { return t('Left the response'); },
+  get 'incident.open_again'() { return t('Nobody going any more'); },
   get 'incident.arrived'() { return t('Arrived on scene'); },
   get 'incident.fire_type'() { return t('Set the fire type'); },
   get 'incident.under_control'() { return t('Declared under control'); },
@@ -63,6 +66,7 @@ const VERB = {
   get 'incident.reject'() { return t('Rejected the report'); },
   get 'incident.decline'() { return t('Declined: no fire found'); },
   get 'incident.post_incident_report'() { return t('Sent the post-incident report'); },
+  get 'incident.report_let_off'() { return t('Stopped waiting for a team’s report'); },
   get 'incident.close'() { return t('Closed without a CIAR'); },
   get 'incident.ciar_locked'() { return t('CIAR locked'); },
   get [CORRECTION]() { return t('Correction'); },
@@ -156,11 +160,26 @@ const SOURCE = {
 };
 
 const joined = (...parts) => parts.filter(Boolean).join(' · ') || null;
+
+/* Which place on the map was edited or deleted (server v1.12.74): "Hydrant ·
+ * H-074". The layers by their tables. */
+const LAYER = {
+  get hydrants() { return t('Hydrant'); },
+  get underground_cisterns() { return t('Cistern'); },
+  get bodies_of_water() { return t('Body of water'); },
+  get evacuation_sites() { return t('Evacuation site'); },
+  get risk_zones() { return t('Risk area'); },
+  get facilities() { return t('Station or hospital'); },
+};
+const mapEntry = (m) => joined(LAYER[m.table], m.name);
 const levelAnd = (m, before, after) => {
   const level = after.requested_alarm_level ?? after.alarm_level;
   return joined(level ? alarmLabel(level) : null, after.justification ?? m.notes);
 };
-const strike = (m) => (m.step ? t('Strike {step}', { step: m.step }) : null);
+const strike = (m) => joined(
+  m.step ? t('Strike {step}', { step: m.step }) : null,
+  m.by_giver ? t('decided by who gave it') : null,
+);
 const checkFound = (m, before, after) => joined(WATER_STATUS[after.ground_truth_status]?.label, m.notes);
 
 /// "H-074, worked": a water source a team drew from.
@@ -171,11 +190,21 @@ export function sourceWorked(name, worked) {
 
 /* What each action adds, from what its entry kept: metadata, and the state
  * before and after. */
+// Why a crew left a fire it was going to (app/services/crews.py).
+const LEFT = {
+  get another_fire() { return t('Went to another fire'); },
+  get cannot_come() { return t('Can’t come'); },
+  get account_off() { return t('Account deactivated'); },
+  get organization_suspended() { return t('Organization suspended'); },
+  get organization_revoked() { return t('Organization revoked'); },
+};
+
 const DETAIL = {
   'incident.route': (m) => (Array.isArray(m.routes)
     ? m.routes.map((x) => `${agencyLabel(x.agency)}${x.organization_name ? ` (${x.organization_name})` : ''}`).join(', ')
     : null),
   'incident.self_dispatch': (m) => m.vehicle_name,
+  'incident.withdraw': (m) => LEFT[m.why],
   'incident.arrived': (m) => {
     if (m.detected !== 'gps') return null;
     return m.distance_m == null
@@ -193,6 +222,10 @@ const DETAIL = {
     after.false_alarm ? t('False alarm') : null,
     Array.isArray(after.units) ? after.units.join(', ') : null,
   ),
+  'incident.report_let_off': (m) => {
+    const why = m.reason || t('None came within {days} days', { days: m.days });
+    return m.team ? `${m.team}: ${why}` : why;
+  },
   'incident.ciar_locked': (m) => joined(
     m.reference ? t('{reference} locked', { reference: m.reference }) : null,
     m.closed_the_incident ? t('{fire} closed', { fire: fireName(m.designation) }) : null,
@@ -210,6 +243,8 @@ const DETAIL = {
     return m.note ? `${said} (${m.note})` : said;
   },
   'water_reading.create': (m) => sourceWorked(SOURCE[m.source_type], m.worked ?? (m.level_pct == null ? null : m.level_pct > 0)),
+  'map_layer.update': mapEntry,
+  'map_layer.delete': mapEntry,
   'hydrant.override': checkFound,
   'cistern.override': checkFound,
   'report_strike.give': strike,

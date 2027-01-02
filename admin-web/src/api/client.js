@@ -49,6 +49,15 @@ const OWN_WORDS = new Map([
     minutes: Math.max(1, Math.ceil((data?.details?.retry_after_seconds ?? 900) / 60)),
   })],
   ['too_many_requests', () => tr('Too many sign-ins right now. Try again in a few minutes.')],
+  // Since v1.12.74: too many from one address or for one person; the server is
+  // full for a moment; and what a fire or a place on the map no longer allows.
+  ['limit_reached', () => tr('Too many tries for now. Try again later.')],
+  ['database_busy', () => tr('The server is busy. Try again in a minute.')],
+  ['another_city', () => tr('Only Admins of its own city and the central hub can delete it.')],
+  ['not_alerted', () => tr('This fire hasn’t alerted your station, so you can only follow it.')],
+  ['area_ended', () => tr('One of the two incidents has ended, so they stay separate.')],
+  ['crews_on_both', () => tr('Crews are on their way to both incidents, so they stay separate.')],
+  ['not_waiting', () => tr('Nobody is waiting for this team’s report any more.')],
 ]);
 
 /// Why this console signed out by itself, for the sign-in page to say
@@ -269,6 +278,9 @@ export const api = {
   postIncidentReport: (id) => request(`/incidents/${id}/post-incident-report`),
   // Every responding team's report, in the order they were filed.
   postIncidentReports: (id) => request(`/incidents/${id}/post-incident-reports`),
+  // The central hub: the CIAR no longer waits for this team's (v1.12.74).
+  stopWaitingForReport: (id, teamId, reason) =>
+    request(`/incidents/${id}/post-incident-report/let-off`, { method: 'POST', body: { team_id: teamId, reason } }),
   // The incident's CIAR (v1.12.57): its six parts once it is locked, where it
   // stands until then, and the corrections on record beside it.
   ciar: (id) => request(`/incidents/${id}/ciar`),
@@ -501,6 +513,8 @@ export const api = {
   // An affiliate's standing (v1.12.28): suspend, revoke, restore, delete.
   affiliateSuspend: (id, reason, note) =>
     request(`/affiliates/organizations/${id}/suspend`, { method: 'POST', body: { reason, note: note || null } }),
+  // The fires its crews are going to or at: what suspending it would leave.
+  affiliateAtFires: (id) => request(`/affiliates/organizations/${id}/at-fires`),
   affiliateRevoke: (id, reason, note) =>
     request(`/affiliates/organizations/${id}/revoke`, { method: 'POST', body: { reason, note: note || null } }),
   affiliateRestore: (id, note) =>

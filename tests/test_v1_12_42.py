@@ -9,11 +9,12 @@ incident".
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import asyncpg
-import pytest
 
 from app.integrations.fcm import (
     FAR_VOICE_SINCE,
@@ -164,52 +165,51 @@ async def test_a_failed_lookup_never_stops_a_report() -> None:
     assert await find_place(_StreetsDb(fail=True), 14.5, 121.0) == Place()  # type: ignore[arg-type]
 
 
-async def test_a_new_area_is_named_and_keeps_its_number_as_its_code(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def named(db: Any, lat: float, lng: float, *, leave_out: UUID | None = None) -> Place:
-        return Place("Taft Avenue", "Gil Puyat Avenue")
+class _OneArea:
+    """Takes a new area; the count of others by its name fails while [counts]
+    does not hold."""
 
-    monkeypatch.setattr(clustering, "find_place", named)
-    inserted: list[tuple[str, tuple[Any, ...]]] = []
+    def __init__(self, counts: bool = True) -> None:
+        self.counts = counts
+        self.inserted: list[tuple[str, tuple[Any, ...]]] = []
+        self.rolled_back = 0
 
-    class Db:
-        async def fetchval(self, query: str, *args: Any) -> UUID:
-            inserted.append((query, args))
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        try:
+            yield
+        except Exception:
+            self.rolled_back += 1
+            raise
+
+    async def fetchval(self, query: str, *args: Any) -> Any:
+        if "insert into public.areas" in query:
+            self.inserted.append((query, args))
             return uuid4()
+        if not self.counts:
+            raise asyncpg.exceptions.QueryCanceledError("canceling statement due to timeout")
+        return None
 
-    await clustering._create_area(Db(), 14.5547, 120.9975, 3, 2, None)  # type: ignore[arg-type]
-    (query, args), = inserted
+
+async def test_a_new_area_is_named_and_keeps_its_number_as_its_code() -> None:
+    db = _OneArea()
+    await clustering._create_area(
+        db, 14.5547, 120.9975, 3, 2, None,  # type: ignore[arg-type]
+        place=Place("Taft Avenue", "Gil Puyat Avenue"),
+    )
+    (query, args), = db.inserted
     assert "area_code" in query and "place_street" in query
     assert args[:5] == (CORNER, "Area 3.2", "Taft Avenue", "Gil Puyat Avenue", None)
 
 
-async def test_before_the_migration_a_fire_is_still_reported_by_its_number(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The backend can go live before 20261119120000_street_names.sql is
-    applied: the new columns are missing, so the area is made as before."""
-
-    async def unnamed(db: Any, lat: float, lng: float, *, leave_out: UUID | None = None) -> Place:
-        return Place()
-
-    monkeypatch.setattr(clustering, "find_place", unnamed)
-    inserted: list[tuple[str, tuple[Any, ...]]] = []
-
-    class Db:
-        async def fetchval(self, query: str, *args: Any) -> UUID:
-            inserted.append((query, args))
-            if "area_code" in query:
-                raise asyncpg.exceptions.UndefinedColumnError(
-                    'column "area_code" of relation "areas" does not exist'
-                )
-            return uuid4()
-
-    await clustering._create_area(Db(), 14.5, 121.0, 7, 1, None)  # type: ignore[arg-type]
-    assert len(inserted) == 2
-    query, args = inserted[1]
-    assert "area_code" not in query
-    assert args[:3] == ("Area 7", 7, 1)
+async def test_a_name_that_cannot_be_counted_is_no_reason_to_lose_the_fire() -> None:
+    db = _OneArea(counts=False)
+    await clustering._create_area(
+        db, 14.5, 121.0, 7, 1, None, place=Place("Taft Avenue")  # type: ignore[arg-type]
+    )
+    (_, args), = db.inserted
+    assert args[:2] == ("Near Taft Avenue", "Area 7")
+    assert db.rolled_back == 1, "the count alone, in its own savepoint (v1.12.74)"
 
 
 # --------------------------------------------------------------------------- #

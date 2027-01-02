@@ -42,6 +42,7 @@ from app.core.logging import get_logger
 from app.db.session import Database
 from app.integrations.brevo_email import BrevoEmailClient
 from app.integrations.supabase_auth import SupabaseAuthClient
+from app.realtime.manager import manager
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.organization import CoordinatorCreateRequest
 from app.schemas.team import (
@@ -57,6 +58,7 @@ from app.services.audit import record_audit
 from app.services.names import clean_name, is_valid_name
 from app.services.phone_verification import normalize_ph_mobile
 from app.services.practice import org_kind_sql, recipients_sql
+from app.services.push_tokens import PHONE
 from app.services.responder_accounts import AGENCY_CODES, is_staff_address
 from app.services.responder_lifecycle import COORDINATOR, RESPONDER, StaffKind
 from app.services.staff_links import RESET_FOR, password_link, reset_email
@@ -69,8 +71,9 @@ _MODELS: dict[StaffKind, type[AdminResponder]] = {
 }
 
 # $1 is the organization whose accounts the caller manages; null is everyone's.
-_SELECT = """
+_SELECT = f"""
     select u.id, u.full_name, u.email, u.mobile, u.agency_type::text as agency_type,
+           {PHONE},
            u.is_active, u.created_at, u.deactivated_at, u.personal_email,
            (u.personal_email_verified_at is not null) as personal_email_verified,
            u.primary_org_id as organization_id, o.name as organization_name,
@@ -92,9 +95,9 @@ _SELECT = """
              order by d.dispatched_at desc
              limit 1
       ) live on true
-     where u.role = '{role}'
+     where u.role = '{{role}}'
        and ($1::uuid is null or u.primary_org_id = $1)
-       and {kind}
+       and {{kind}}
 """
 
 
@@ -444,6 +447,8 @@ async def update(
                 changed=changed,
                 moved=moved,
             )
+    if moved:
+        await manager.close_user(user_id)
     return await one(db, admin, user_id, kind)
 
 

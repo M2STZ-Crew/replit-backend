@@ -71,7 +71,8 @@ ANSWERED_SQL = """
 """
 
 _REPORTS_SQL = """
-    select r.created_at, r.user_verified_percent as verified,
+    select r.created_at, r.written_at, r.place_by_hand,
+           r.user_verified_percent as verified,
            nullif(btrim(r.photo_url), '') is not null as photo,
            nullif(btrim(r.video_url), '') is not null as video,
            r.selected_agencies::text[] as agencies
@@ -214,6 +215,8 @@ _ACTION = {
     "incident.accept.participate": "Also acknowledged",
     "incident.en_route": "First unit on the way",
     "incident.self_dispatch": "Joined the response",
+    "incident.withdraw": "Left the response",
+    "incident.open_again": "Nobody going any more",
     "incident.arrived": "Arrived on scene",
     "incident.fire_type": "Set the fire type",
     "incident.under_control": "Declared under control",
@@ -222,6 +225,7 @@ _ACTION = {
     "incident.reject": "Rejected the report",
     "incident.decline": "Declined: no fire found",
     "incident.post_incident_report": "Sent the post-incident report",
+    "incident.report_let_off": "Stopped waiting for a team's report",
     "incident.close": "Closed without a CIAR",
     "area.merge": "Merged a duplicate into this fire",
     "area.keep_separate": "Kept apart from a nearby fire",
@@ -316,6 +320,9 @@ def _entry_detail(
         return None if worked is None else f"{source}, {'worked' if worked else 'did not work'}"
     if action == "area.merge":
         return meta.get("merged_designation")
+    if action == "incident.report_let_off":
+        why = meta.get("reason") or f"none within {meta.get('days')} days"
+        return f"{meta.get('team') or 'Any fire team'}: {why}"
     return None
 
 
@@ -346,6 +353,9 @@ async def gather_records(db: Database, area_id: UUID) -> dict[str, Any]:
                 "badge": badge_of(r["verified"]),
                 "photo": bool(r["photo"]),
                 "video": bool(r["video"]),
+                # It waited on the phone for a signal; its place was set by hand.
+                "written_at": _iso(r["written_at"]),
+                "by_hand": bool(r["place_by_hand"]),
             }
             for r in reports
         ],

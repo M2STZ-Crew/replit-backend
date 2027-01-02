@@ -51,7 +51,8 @@ class _Going:
         self.asked: list[tuple[Any, ...]] = []
 
     async def fetchval(self, query: str, *args: Any) -> bool:
-        assert "from public.dispatch_logs d" in query and "d.status = 'active'" in query
+        assert "from public.dispatch_logs d" in query
+        assert "d.status in ('active', 'completed')" in query
         self.asked.append(args)
         return self.going
 
@@ -144,9 +145,14 @@ class _Applications:
         self.details = details or {}
         self.updates: list[tuple[Any, ...]] = []
 
+    async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
+        assert "select r.status::text" in query
+        if args[0] != self.id:
+            return None
+        path = self.details.get("sec_certificate_path")
+        return {"status": self.status, "path": path, "waiting": 0}
+
     async def fetchval(self, query: str, *args: Any) -> Any:
-        if "select status::text" in query:
-            return self.status if args[0] == self.id else None
         if "select r.details" in query:
             return self.details if args[0] == self.id else None
         raise AssertionError(query)
@@ -193,14 +199,14 @@ def test_the_certificate_is_stored_privately_for_that_application(client: TestCl
     assert stored["bucket"] == "affiliate-documents"
     assert stored["path"] == f"{db.id}/certificate.pdf"
     assert stored["content_type"] == "application/pdf"
-    assert db.updates[0][1:] == (f"{db.id}/certificate.pdf", "application/pdf")
+    assert db.updates[0][1:] == (f"{db.id}/certificate.pdf", "application/pdf", len(PDF))
 
 
 @pytest.mark.parametrize(
     ("body", "status", "why"),
     [
         (b"MZ\x90\x00 not a certificate", 400, "unsupported_file"),
-        (PDF + b"x" * (10 * 1024 * 1024), 400, "too_large"),
+        (PDF + b"x" * (5 * 1024 * 1024), 400, "too_large"),
     ],
     ids=["not a certificate", "too large"],
 )

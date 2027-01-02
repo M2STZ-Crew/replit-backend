@@ -5,6 +5,7 @@ import { play } from '../../lib/motion.js';
 import { fireName } from '../../lib/place.js';
 import { useMedia } from '../../lib/useMedia.js';
 import { useFirstReport } from '../../live/useFirstReport.js';
+import Cautions from '../incidents/Cautions.jsx';
 import FirstPhoto from '../incidents/FirstPhoto.jsx';
 import Mark from '../ui/Mark.jsx';
 
@@ -76,6 +77,7 @@ export default function NewFireCard({
           {' · '}
           {reports === 1 ? t('{count} report', { count: reports }) : t('{count} reports', { count: reports })}
         </p>
+        <Cautions of={fire} />
         {told?.words && <p className="rpl-new-fire-words" title={told.words}>“{told.words}”</p>}
       </div>
       <button type="button" className="rpl-icon-button" onClick={onClose} aria-label={t('Close')}>

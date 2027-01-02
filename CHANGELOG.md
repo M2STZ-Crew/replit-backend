@@ -7,6 +7,96 @@ design became version 2 (24 December 2026: app 2.0.0 is what 1.12.70 was).
 
 ---
 
+## v1.12.74 — 2 January 2027 — Every fire reaches a station, or its reporter is told to call 911
+
+Server, Admin console and the citizens' privacy page. A check of the whole system, line by
+line and with tests on a real database, came before it. **Four migrations**, all additive;
+the server before this one keeps working on them. App 2.0.17 uses what is new here, and
+older versions go on working.
+
+**A report**
+
+- **It is saved together with its fire, or not at all.** A report could stand without a
+  fire, and its sender read that it was sent.
+- **The alarm goes first, everything else after it.** The photo is stored beside it, with
+  two more tries, and a storage that is slow or full no longer stops a report.
+- **An alarm that stumbles rings again.** A step counts once the phones have it. Every 20
+  seconds the server looks for fires whose stations were never rung, also after a restart.
+- **Nobody reached: the reporter is told at once, "Call 911 now".** And once more when no
+  station has answered within 6 minutes.
+- **Two reports in the same second are one fire.** So is a later one, as long as somebody
+  works on that fire, or its last news is less than an hour old.
+- **How exact the place is, and when it was written.** A phone may know it only to about
+  2 km, a place may be set on the map by hand, and a report may have waited for a signal.
+  Stations read it, in the lists, on the incident and in the CIAR. An inexact place alerts
+  the cities around it too.
+- RepLiT covers Metro Manila: a report from elsewhere is told to call 911.
+- **Rejecting a fire a neighbour has just reported as well** asks the coordinator to look
+  at the new report first.
+
+**Crews and stations**
+
+- **Going to a second fire leaves the first, and "I can't go" takes it back** until the
+  crew is there. When nobody else is going, the fire's stations are alerted again.
+- **Suspending an organization takes its crews off their fires**, and alerts again where
+  nobody else is going.
+- Who may reject, merge, answer an alarm request or say that a crew arrived follows the
+  fire: the stations it has alerted, the organizations going to it, and the central hub.
+- **Merging two fires takes their crews along.** Two with crews on both, or one that has
+  ended, stay separate.
+- **A truck is its organization's.** Two brigades with a "Tanker 1" are two trucks. Where
+  each is goes by the server's clock, so a phone with a wrong one no longer freezes it.
+- **A fire closes even if a team never sends its report.** Only teams that went owe one.
+  The central hub can stop waiting, and after 7 days the CIAR is written with "No report
+  from" and why. Fires that wait already have 7 days from today.
+- A strike nobody confirms ends after 30 days, and after 3 days the person who gave it may
+  decide an appeal, which the audit log notes: with a single reviewer, nobody could.
+
+**Metro Manila's size** (measured with 100,000 made-up citizens)
+
+- **One message for everybody.** A fire's news went out phone by phone, and was written
+  into 100,000 lists. It is one entry now, and above 1,000 phones one message per language
+  that Google passes on: half a second in place of more than an hour.
+- Any number of station phones can be alerted at once, ten at a time.
+- **Map layers are sent again only when they have changed.** An unchanged one costs a few
+  bytes.
+- **Old things are deleted, once a day:** alerts after 30 days, where crews were 7 days
+  after their fire ended, and phones signed out 30 days ago. Reports, fires, CIARs and the
+  audit log stay. The privacy page says so.
+
+**The server**
+
+- It starts without its database and connects by itself as soon as it can. The check every
+  ten minutes asks for the database too.
+- Requests have a size, and sign-ups, codes, emails and applications a number a day.
+- The live line closes with the account, and is checked again every two minutes.
+- Text messages and emails are sent after the database is done, so a slow service holds
+  nobody up.
+- A change of the personal email asks for the password, and the old address is told.
+- Certificates of organizations that apply: up to 5 MB, deleted when the application is
+  declined.
+- A place on the map is deleted by an Admin of its own city, or by the central hub. The
+  audit log keeps what was there, for edits too.
+- `SUPABASE_SECRET_KEY`, optional: with it, and "IP address forwarding" switched on in
+  Supabase, sign-ins count for each phone's own address. See `.env.example`.
+
+**Admin console**
+
+- **Accounts: whose phone would not ring.** "No phone" or "Alerts off" beside the person,
+  and how many they are.
+- Suspending or revoking an organization says which fires its crews are at.
+- The central hub stops waiting for a team's report on the incident's page, with a reason.
+  Everyone reads until when a fire waits.
+- "Place may be 1.8 km off", "Place set on the map by hand" and "Written 2:05 PM, sent
+  later" on the alert, the map's card, the incident and its reports.
+- A photo that comes after its fire appears by itself.
+- The audit log names the place on the map that was edited or deleted.
+
+**For developers**
+
+- `tests/database`: the app on a real database, 222 tests. GitHub runs them, the server's
+  other tests and the console's for every pull request (`.github/workflows/tests.yml`).
+
 ## v1.12.73 — 31 December 2026 — The timeline says that BFP was asked
 
 Server and Admin console. No migration, and the app stays as it is.

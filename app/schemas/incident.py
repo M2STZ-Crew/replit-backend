@@ -7,11 +7,11 @@ drive status transitions and the dispatch / responder-GPS writes (Parts 2-4).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.services.fire_type import FireTypeValue
 
@@ -30,6 +30,11 @@ class IncidentReportItem(BaseModel):
     user_verified_percent: int
     selected_agencies: list[str] = Field(default_factory=list)
     created_at: datetime
+    # How exact the phone's place is, whether it was put on the map by hand, and
+    # when a report that waited for a signal was written (v1.12.74).
+    device_gps_accuracy_m: float | None = None
+    place_by_hand: bool = False
+    written_at: datetime | None = None
 
 
 class IncidentReportDetail(BaseModel):
@@ -47,6 +52,9 @@ class IncidentReportDetail(BaseModel):
     selected_agencies: list[str] = Field(default_factory=list)
     notes: str | None = None
     created_at: datetime
+    device_gps_accuracy_m: float | None = None
+    place_by_hand: bool = False
+    written_at: datetime | None = None
     # Prank strikes (v1.12.41): this report's, if staff marked it, and how many
     # its reporter has in effect, for weighing the report.
     strike_id: UUID | None = None
@@ -163,6 +171,13 @@ class IncidentSummary(BaseModel):
     alerted_at: datetime | None = None
     # Which stations it has alerted, step by step; empty: every one, as before.
     alerts: list[IncidentAlertStep] = Field(default_factory=list)
+    # v1.12.74, app/services/report_facts.py. How many metres off its place may
+    # be, while no report of it is exact; null: exact, or not known.
+    place_exact_to_m: int | None = None
+    # Nobody but a hand on the map says where it is.
+    place_by_hand: bool = False
+    # Every report of it waited for a signal: when the last one was written.
+    written_at: datetime | None = None
 
 
 class IncidentRoute(BaseModel):
@@ -226,6 +241,13 @@ class DeclineSummary(BaseModel):
     declined_by_org: str | None = None
 
 
+class WaitingTeam(BaseModel):
+    """A team that still owes its Post-Incident Report."""
+
+    team_id: UUID
+    name: str
+
+
 class IncidentDetail(IncidentSummary):
     """Full incident with confidence components, accountability, and member reports."""
 
@@ -262,10 +284,14 @@ class IncidentDetail(IncidentSummary):
     has_post_incident_report: bool = False
     # The Post-Incident Report queue (v1.12.27): the fire teams that joined,
     # how many have filed, and the names of those still to file. The incident
-    # closes, and its CIAR is written, when the last of them files.
+    # closes, and its CIAR is written, when the last of them files. By their ids
+    # (v1.12.74) the central hub can let one off; `pir_waits_until` is when it
+    # stops waiting by itself.
     pir_teams_expected: int = 0
     pir_teams_filed: int = 0
     pir_waiting_on: list[str] = Field(default_factory=list)
+    pir_waiting: list[WaitingTeam] = Field(default_factory=list)
+    pir_waits_until: datetime | None = None
     routes: list[IncidentRoute] = Field(default_factory=list)
     acceptances: list[IncidentAcceptance] = Field(default_factory=list)
     reports: list[IncidentReportItem] = Field(default_factory=list)
@@ -309,6 +335,14 @@ class IncidentRejectRequest(BaseModel):
         default=False,
         description="A truck sent out, or a real household targeted: at least the 3rd step.",
     )
+    reports_seen: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "How many reports the screen showed when Reject was pressed (v1.12.74). With "
+            "more by now: 409 new_report."
+        ),
+    )
 
 
 class ManualDispatchRequest(BaseModel):
@@ -331,7 +365,8 @@ class SelfDispatchRequest(BaseModel):
     """A response_team member self-selects onto an incident (self-select dispatch)."""
 
     organization_id: UUID | None = Field(
-        default=None, description="Responder's organization, if applicable."
+        default=None,
+        description="Not read any more (v1.12.74): they go as their own organization.",
     )
     vehicle_name: str | None = Field(
         default=None,
@@ -350,13 +385,21 @@ class ResponderLocationCreate(BaseModel):
 
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
-    captured_at: datetime = Field(description="Device-side timestamp of the fix.")
+    captured_at: datetime = Field(
+        description="When the phone took the fix; a time ahead of the server's counts as now."
+    )
     accuracy_m: float | None = Field(default=None, ge=0)
     speed_mps: float | None = Field(default=None, ge=0)
     heading_deg: float | None = Field(default=None, ge=0, lt=360)
     dispatch_id: UUID | None = Field(
         default=None, description="The dispatch this fix belongs to, if known."
     )
+
+    @field_validator("captured_at")
+    @classmethod
+    def _not_ahead(cls, value: datetime) -> datetime:
+        aware = value if value.tzinfo else value.replace(tzinfo=UTC)
+        return min(aware, datetime.now(UTC))
 
 
 # --------------------------------------------------------------------------- #
@@ -370,6 +413,8 @@ class DispatchItem(BaseModel):
     responder_id: UUID
     responder_name: str | None = None
     organization_id: UUID | None = None
+    # Two organizations may each have a "Tanker 1" (v1.12.74).
+    organization_name: str | None = None
     dispatch_type: str
     dispatched_by: UUID | None = None
     status: str

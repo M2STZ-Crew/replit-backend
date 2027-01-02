@@ -16,11 +16,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthClientDep
+from app.core import limits
 from app.core.config import get_settings
 from app.core.exceptions import AppError, BadRequestError
 from app.core.logging import get_logger
@@ -159,6 +160,7 @@ async def send_reset_email(
             html=message.html,
             text=message.text,
         )
+        limits.count(limits.RESETS_IN_ALL)
         log.info("password_reset_email_sent")
     except AppError:
         log.info("password_recover_failed_silently")
@@ -170,13 +172,23 @@ def schedule_reset_email(
     email_client: BrevoEmailClient,
     email: str,
     db: Database | None = None,
+    request: Request | None = None,
 ) -> None:
-    """Queue a reset email after the response, at most one per address a minute."""
+    """Queue a reset email after the response, at most one per address a minute.
+
+    Past a day's allowance (v1.12.74) it's a 429, which says nothing about who has an
+    account: every address is counted the same."""
     key = email.strip().lower()
     now = datetime.now(UTC)
     last = _last_sent.get(key)
     if last is not None and now - last < _RECOVER_COOLDOWN:
         return
+    limits.check(limits.RESETS_IN_ALL)
+    if request is not None:
+        who = limits.customer(request)
+        limits.check(limits.EMAILS_ASKED_FOR, who)
+        limits.allow(limits.RESETS, f"{key} from {who}")
+        limits.count(limits.EMAILS_ASKED_FOR, who)
     _last_sent[key] = now
     for stale in [k for k, t in _last_sent.items() if now - t > _RECOVER_COOLDOWN]:
         del _last_sent[stale]

@@ -8,11 +8,12 @@ with nothing in progress still gets through.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from io import BytesIO
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,6 +23,8 @@ from app.api.deps import get_current_user, get_database, get_storage_client
 from app.api.routes import reports
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
+from app.services import report_intake
+from app.services.clustering import Grouped
 from app.services.incident import active_area_sql
 
 _AREA = uuid4()
@@ -31,28 +34,46 @@ _EARLIER_REPORT = uuid4()
 class _Db:
     """Answers the in-progress check with [pending], and the rest of a submit."""
 
+    # What the report did (app/services/clustering.py): it made its fire.
+    grouped = Grouped(_AREA, new=True)
+
     def __init__(self, pending: dict[str, Any] | None) -> None:
         self.pending = pending
         self.inserted = False
         self.queries: list[str] = []
 
+    @asynccontextmanager
+    async def acquire(self) -> AsyncIterator[_Db]:
+        yield self
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        yield
+
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
         self.queries.append(query)
-        if "from public.reports r" in query and "area_reports" in query:
+        if "where r.reporter_id = $1" in query:
             return self.pending
-        if "insert into public.reports" in query:
-            self.inserted = True
-            return {"id": args[0], "created_at": datetime.now(UTC)}
-        if "from public.areas" in query:
+        if query == report_intake._FIRE_OF_SQL and self.inserted:
             return {
+                "created_at": datetime.now(UTC),
+                "area_id": _AREA,
                 "designation": "Area 3",
                 "centroid_lat": 14.54,
                 "centroid_lng": 121.0,
-                "report_count": 1,
+                "answered": False,
             }
         return None
 
+    async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+        return []
+
+    async def fetchval(self, query: str, *args: Any) -> Any:
+        return None
+
     async def execute(self, query: str, *args: Any) -> str:
+        if "insert into public.reports" in query:
+            self.inserted = True
         return "UPDATE"
 
 
@@ -81,15 +102,15 @@ def _wire(db: _Db, storage: _Storage, monkeypatch: pytest.MonkeyPatch) -> None:
     app.dependency_overrides[get_database] = lambda: db
     app.dependency_overrides[get_storage_client] = lambda: storage
 
-    async def _cluster(*_: Any, **__: Any) -> UUID:
-        return _AREA
+    async def _cluster(*_: Any, **__: Any) -> Grouped:
+        return db.grouped
 
     async def _notify(*_: Any, **__: Any) -> None:
         return None
 
-    monkeypatch.setattr(reports, "cluster_report", _cluster)
+    monkeypatch.setattr(report_intake, "cluster_report", _cluster)
     monkeypatch.setattr(reports, "notify_area_neighbors", _notify)
-    monkeypatch.setattr(reports, "notify_staff_new_incident", _notify)
+    monkeypatch.setattr(reports, "ring_stations", _notify)
 
 
 def _submit(client: TestClient) -> Any:
@@ -153,4 +174,4 @@ def test_only_a_live_incident_from_the_last_twelve_hours_counts(
     assert active_area_sql("a") in check
     # ... and neither does one nobody picked up in twelve hours.
     assert "make_interval(hours => $2)" in check
-    assert reports.IN_PROGRESS_HOURS == 12
+    assert report_intake.IN_PROGRESS_HOURS == 12

@@ -25,6 +25,7 @@ from app.api.deps import (
     phone_gate_applies,
 )
 from app.api.routes.password_reset import schedule_reset_email
+from app.core import limits
 from app.core.exceptions import (
     BadRequestError,
     ConflictError,
@@ -34,6 +35,7 @@ from app.core.exceptions import (
 from app.core.logging import get_logger
 from app.db.session import Database
 from app.integrations.supabase_auth import AuthError
+from app.realtime.manager import manager
 from app.schemas.auth import (
     AccountDeleteRequest,
     AccountDeletionScheduled,
@@ -53,7 +55,7 @@ from app.schemas.auth import (
     TokenResponse,
 )
 from app.schemas.common import MessageResponse
-from app.services import account_deletion, password_attempts
+from app.services import account_deletion, one_device, password_attempts
 from app.services.access import admin_access
 from app.services.age import ensure_adult
 from app.services.audit import record_audit
@@ -88,7 +90,7 @@ def _to_token_response(data: dict[str, Any]) -> TokenResponse:
     summary="Citizen self-signup",
 )
 async def signup(
-    payload: SignupRequest, auth: AuthClientDep, db: DatabaseDep
+    payload: SignupRequest, request: Request, auth: AuthClientDep, db: DatabaseDep
 ) -> TokenResponse:
     """Create a general-user account and return a session.
 
@@ -123,6 +125,7 @@ async def signup(
             "This number is already used by another RepLiT account. Sign in with it, "
             "or use a different number."
         )
+    limits.allow(limits.SIGN_UPS, limits.customer(request))
     metadata = {"full_name": full_name} if full_name else None
     data = await auth.sign_up(email=str(payload.email), password=payload.password, data=metadata)
     if "access_token" not in data:
@@ -205,6 +208,9 @@ async def login(payload: LoginRequest, auth: AuthClientDep, db: DatabaseDep) -> 
             await _sign_out(auth, data.get("access_token"), "local")
             log.info("login_pending_deletion")
             raise account_deletion.pending_error(requested)
+        # One phone per account: the one before hears it now, not at its next request.
+        one_device.forget(UUID(signed_in))
+        await manager.close_user(UUID(signed_in))
     log.info("user_logged_in", method="phone" if payload.phone else "email")
     return _to_token_response(data)
 
@@ -219,6 +225,7 @@ async def refresh(payload: RefreshRequest, auth: AuthClientDep) -> TokenResponse
 @router.post("/recover", response_model=MessageResponse, summary="Send a password-reset email")
 async def recover(
     payload: RecoverRequest,
+    request: Request,
     auth: AuthClientDep,
     email: EmailClientDep,
     db: DatabaseDep,
@@ -234,7 +241,7 @@ async def recover(
     A staff account at @replit.com, named by its sign-in or its personal email,
     gets its link at the personal email (routes/staff_email.py).
     """
-    schedule_reset_email(background, auth, email, str(payload.email), db)
+    schedule_reset_email(background, auth, email, str(payload.email), db, request)
     return MessageResponse(message="If that email is registered, a reset link has been sent.")
 
 
@@ -477,6 +484,7 @@ async def delete_my_account(
         metadata={"via": "app", "delete_after": when.isoformat()},
     )
     await _sign_out(auth, token, "global")
+    await manager.close_user(user.id)
     log.info("account_delete_requested", user_id=str(user.id))
     return _scheduled(when)
 
@@ -512,6 +520,7 @@ async def delete_account(
         metadata={"via": "web", "delete_after": when.isoformat()},
     )
     await _sign_out(auth, data.get("access_token"), "global")
+    await manager.close_user(user_id)
     log.info("account_delete_requested", user_id=str(user_id), via="web")
     return _scheduled(when)
 
@@ -608,5 +617,6 @@ def _scheduled(when: datetime) -> AccountDeletionScheduled:
 async def logout(user: SessionUser, token: AccessTokenDep, auth: AuthClientDep) -> Response:
     """Revoke the current session at Supabase Auth."""
     await auth.sign_out(access_token=token)
+    await manager.close_user(user.id)
     log.info("user_logged_out")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -317,7 +317,7 @@ async def test_a_later_unit_records_its_own_arrival(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(incidents, "_load_status", on_scene)
     monkeypatch.setattr(incidents, "_assert_visible", _nothing)
-    monkeypatch.setattr(incidents, "_assert_responder_or_coordinator", _nothing)
+    monkeypatch.setattr(incidents, "_assert_going", _nothing)
     monkeypatch.setattr(incidents, "build_incident_detail", detail)
     db = _Db(updated=1)
     user = _responder()

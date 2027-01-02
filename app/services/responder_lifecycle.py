@@ -21,7 +21,9 @@ from app.core.logging import get_logger
 from app.db.session import Database
 from app.integrations.brevo_email import BrevoEmailClient
 from app.integrations.supabase_auth import AuthError, SupabaseAuthClient
+from app.realtime.manager import manager
 from app.schemas.auth import AuthenticatedUser
+from app.services import crews
 from app.services.audit import record_audit
 from app.services.disposable_email import ensure_not_disposable
 from app.services.names import one_line
@@ -253,24 +255,13 @@ async def turn_off(
     kind: StaffKind = RESPONDER,
 ) -> list[str]:
     """Sign-in stops, pushes stop, a live response is released and the history
-    stays. The incidents it was released from come back."""
+    stays. The incidents it was released from come back; one that nobody else is
+    going to is open again (v1.12.74, app/services/crews.py)."""
     # Supabase first: if the ban fails nothing has changed, and the account is
     # not left marked inactive while it can still make sessions.
     await auth.admin_update_user(user_id=str(user_id), attributes={"ban_duration": _BAN_FOREVER})
     async with db.acquire() as conn, conn.transaction():
-        rows = await conn.fetch(
-            """
-            update public.dispatch_logs
-               set status = 'withdrawn', withdrawn_at = now()
-             where responder_id = $1 and status = 'active'
-             returning area_id
-            """,
-            user_id,
-        )
-        released = [str(r["area_id"]) for r in rows]
-        await conn.execute(
-            "update public.device_tokens set is_active = false where user_id = $1", user_id
-        )
+        # Off first: from here on they go to no other fire (crews.on_duty).
         await conn.execute(
             """
             update public.users
@@ -281,6 +272,11 @@ async def turn_off(
             user_id,
             actor.id,
         )
+        await conn.execute(
+            "update public.device_tokens set is_active = false where user_id = $1", user_id
+        )
+        left = await crews.leave(conn, request, actor, why="account_off", person=user_id)
+        released = [str(fire.area_id) for fire in left]
         await record_audit(
             conn,
             request,
@@ -290,6 +286,8 @@ async def turn_off(
             entity_id=user_id,
             metadata={"responses_released": released, kind.key: name},
         )
+    crews.tell(db, left)
+    await manager.close_user(user_id)
     return released
 
 

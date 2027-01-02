@@ -104,13 +104,13 @@ async def generate_summary(
             "A fire-out report can only be generated once the fire is out.",
             details={"current_status": status_val},
         )
-    # The CIAR waits until every team that joined has filed its Post-Incident
-    # Report (12 Nov 2026): written before, it would leave some of them out.
+    # The CIAR waits until every team that went has filed its Post-Incident Report
+    # or was let off (12 Nov 2026): written before, it would leave some of them out.
     progress = await pir_progress(db, incident_id)
     if not progress.complete:
         raise ConflictError(
-            "The CIAR is written once every team that joined this incident has "
-            "filed its Post-Incident Report.",
+            "The CIAR is written once every team that went to this fire has filed "
+            "its Post-Incident Report.",
             error_code="pir_pending",
             details={
                 "teams_expected": len(progress.expected),

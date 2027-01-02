@@ -63,6 +63,7 @@ from app.integrations.fcm import (
 )
 from app.services.citizen_copy import Language, language_of
 from app.services.notification_inbox import record_inbox
+from app.services.push_tokens import retire_tokens
 
 log = get_logger(__name__)
 
@@ -255,12 +256,7 @@ async def announce(db: Database, push: PushService, version: str) -> int:
                     sent=result.success_count,
                     failed=result.failure_count,
                 )
-                if result.invalid_tokens:
-                    await db.execute(
-                        "update public.device_tokens set is_active = false "
-                        "where fcm_token = any($1::text[])",
-                        result.invalid_tokens,
-                    )
+                await retire_tokens(db, result.invalid_tokens)
     log.info("app_update_announced", version=version, people=len(due))
     return len(due)
 

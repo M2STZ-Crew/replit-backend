@@ -22,9 +22,16 @@ before: only a fire's first report sounded an alarm.
 What was alerted is kept in public.area_alerts, a row for each agency and step
 (migration 20261229090000). Whoever adds the row sends the alert, so a step goes
 out once. A fire without a row alerted everyone: one from before v1.12.69, or
-one whose steps could not be written. A fire outside Metro Manila has no city, so
-it alerts everyone too. Practice fires and stations follow the same rules among
+one whose steps could not be written. A fire up to 2 km outside Metro Manila is
+the nearest city's (v1.12.74); only a practice fire can be farther out, and
+alerts everyone. Practice fires and stations follow the same rules among
 themselves.
+
+A step is written down before it rings, and confirmed when the phones have it
+(v1.12.74, migration 20261231120000): one that is not confirmed is rung again
+(incident_notify.ring_unsent), because something stopped it on the way. It says
+how many phones and open consoles took it, so that nobody waits for a station
+that no alarm has reached.
 
 The rules are plain functions here; app/services/incident_notify.py sends, and
 app/workers/station_alerts.py watches the clock.
@@ -46,6 +53,7 @@ from app.schemas.common import City
 from app.services.access import acting_agency
 from app.services.incident import COORDINATING_AGENCIES
 from app.services.org_standing import not_frozen_sql
+from app.services.place_names import EDGE_M
 from app.services.practice import org_kind_sql, recipients_sql
 
 log = get_logger(__name__)
@@ -59,6 +67,9 @@ EVERYONE = 3
 # answer's own number ("from 200m to 1km"): at 1 km, 60% of Metro Manila's
 # barangays and 97% of Pasay's are close to another city.
 BORDER_M = 1000.0
+# An inexact place alerts the cities as far as the fire may really be, and no
+# farther than this.
+INEXACT_M = 5000.0
 
 # Seconds from a fire's first alert until its neighbours are alerted because
 # nobody answered, and from theirs until everyone is.
@@ -68,6 +79,8 @@ STILL_NOBODY_S = 180
 # The clock widens no alert older than this: a server that slept through it
 # would ring for a fire long looked after.
 CLOCK_STOPS_S = 3600
+# How often a step that does not go out is rung, the first time included.
+MOST_TRIES = 6
 
 CITIES: tuple[str, ...] = get_args(City)
 
@@ -120,11 +133,16 @@ class Place:
     city: str
     # Every city and how many metres away it is, the nearest first.
     distances: tuple[tuple[str, float], ...] = ()
+    # How exact its place is, in metres; None: not known. A phone that gives
+    # only an approximate location is up to 2 km off, in another city.
+    accuracy: float | None = None
 
     @property
     def close(self) -> frozenset[str]:
-        """Its own city, and any whose border is less than BORDER_M away."""
-        return frozenset({self.city, *(c for c, metres in self.distances if metres < BORDER_M)})
+        """Its own city, and any whose border is less than BORDER_M away, or as
+        far as the fire may really be."""
+        around = max(BORDER_M, min(self.accuracy or 0.0, INEXACT_M))
+        return frozenset({self.city, *(c for c, metres in self.distances if metres < around)})
 
     def nearest(self, among: Collection[str]) -> frozenset[str]:
         """The nearest of these cities, or none if there are none."""
@@ -312,20 +330,37 @@ def city_sql(org: str = "o") -> str:
     return f"case when {org}.is_central_hub then null else to_jsonb({org}) ->> 'city' end"
 
 
-_PLACE_SQL = """
-with fire as (
-  select b.city,
+# A fire's own city is its barangay's; just outside Metro Manila it is the nearest
+# one's (v1.12.74). It is as exact as its best report.
+_PLACE_SQL = f"""
+with spot as (
+  select a.id, a.barangay_pcode,
          extensions.ST_Transform(
            extensions.ST_SetSRID(
              extensions.ST_MakePoint(a.centroid_lng::float8, a.centroid_lat::float8), 4326),
            32651) as g
     from public.areas a
-    join public.barangays b on b.pcode = a.barangay_pcode
    where a.id = $1
+),
+fire as (
+  select spot.g, coalesce(own.city, near.city) as city,
+         (select min(r.device_gps_accuracy_m)
+            from public.area_reports ar join public.reports r on r.id = ar.report_id
+           where ar.area_id = spot.id and r.device_gps_accuracy_m >= 0) as accuracy
+    from spot
+    left join public.barangays own on own.pcode = spot.barangay_pcode
+    left join lateral (
+      select b.city from public.barangays b
+       where own.pcode is null and extensions.ST_DWithin(b.geom, spot.g, {EDGE_M})
+       order by extensions.ST_Distance(b.geom, spot.g)
+       limit 1
+    ) near on true
 )
-select fire.city as own, b.city, min(extensions.ST_Distance(b.geom, fire.g)) as metres
+select fire.city as own, fire.accuracy, b.city,
+       min(extensions.ST_Distance(b.geom, fire.g)) as metres
   from public.barangays b cross join fire
- group by fire.city, b.city
+ where fire.city is not null
+ group by fire.city, fire.accuracy, b.city
  order by metres, b.city
 """
 
@@ -345,19 +380,51 @@ select al.area_id, al.agency::text as agency, al.reach, al.cities, al.reason, al
  order by al.reach, al.agency
 """
 
+# Written down, and not confirmed yet: sent_at has a default for a server that
+# does not know the column (v1.12.73), which rings right after it writes.
 _RECORD_SQL = """
-insert into public.area_alerts (area_id, agency, reach, cities, reason)
-select $1, x.agency::public.agency_type, $2, x.cities, $3
+insert into public.area_alerts (area_id, agency, reach, cities, reason, sent_at)
+select $1, x.agency::public.agency_type, $2, x.cities, $3, null
   from jsonb_to_recordset($4::text::jsonb) as x(agency text, cities text[])
 on conflict (area_id, agency, reach) do nothing
 returning agency::text as agency
 """
 
-# What the fire $2 alerted was alerted for $1, which it was merged into. One
-# that has no step alerted everyone, and stays so.
-_CARRY_OVER_SQL = """
-insert into public.area_alerts as kept (area_id, agency, reach, cities, reason, alerted_at)
-select $1, al.agency, al.reach, al.cities, al.reason, al.alerted_at
+# The phones have it: how many took it. Rung again, the most at any one time.
+_CONFIRM_SQL = """
+update public.area_alerts al
+   set sent_at = now(), reached = greatest(coalesce(al.reached, 0), x.reached)
+  from jsonb_to_recordset($3::text::jsonb) as x(agency text, reached integer)
+ where al.area_id = $1 and al.reach = $2 and al.agency::text = x.agency
+"""
+
+# The steps of a fire that were written down and never confirmed, for the one
+# call that takes them on, a few times at most.
+_UNSENT_SQL = """
+update public.area_alerts al
+   set tries = al.tries + 1, tried_at = now()
+ where al.area_id = $1 and al.sent_at is null and al.tries < $2
+   and coalesce(al.tried_at, al.alerted_at) <= now() - make_interval(secs => $3::float8)
+returning al.agency::text as agency, al.reach, al.cities, al.reason
+"""
+
+# How many of the fire service's phones and consoles a fire's alarms reached,
+# and whether every step says so (one of a server before v1.12.74 does not).
+_REACHED_SQL = """
+select al.area_id, coalesce(sum(al.reached), 0)::int as reached,
+       bool_and(al.reached is not null) as known
+  from public.area_alerts al
+ where al.area_id = any($1::uuid[]) and al.agency::text = any($2::text[])
+ group by al.area_id
+"""
+
+# What the fire $2 alerted was alerted for $1, which it was merged into: nobody hears
+# it again there, and they hear of it when it needs more help (v1.12.71). A fire that
+# has no step alerted everyone, and stays so.
+CARRY_OVER_SQL = """
+insert into public.area_alerts as kept
+       (area_id, agency, reach, cities, reason, alerted_at, sent_at, reached)
+select $1, al.agency, al.reach, al.cities, al.reason, al.alerted_at, al.sent_at, al.reached
   from public.area_alerts al
  where al.area_id = $2
    and exists (select 1 from public.area_alerts k where k.area_id = $1)
@@ -366,7 +433,9 @@ on conflict (area_id, agency, reach) do update
                      else array(select distinct c
                                   from unnest(kept.cities || excluded.cities) as c
                                  order by c) end,
-       alerted_at = least(kept.alerted_at, excluded.alerted_at)
+       alerted_at = least(kept.alerted_at, excluded.alerted_at),
+       sent_at = coalesce(kept.sent_at, excluded.sent_at),
+       reached = greatest(kept.reached, excluded.reached)
 """
 
 # Whether an account ($user), or anyone of its organization ($org), has
@@ -404,7 +473,12 @@ async def place_of(db: Database, area_id: UUID) -> Place | None:
     rows = await db.fetch(_PLACE_SQL, area_id)
     if not rows:
         return None
-    return Place(rows[0]["own"], tuple((r["city"], float(r["metres"])) for r in rows))
+    accuracy = rows[0].get("accuracy")
+    return Place(
+        rows[0]["own"],
+        tuple((r["city"], float(r["metres"])) for r in rows),
+        None if accuracy is None else float(accuracy),
+    )
 
 
 async def consoles_of(db: Database, practice: bool) -> set[tuple[str, str]]:
@@ -460,10 +534,50 @@ async def record(
     return {r["agency"] for r in rows}
 
 
-async def carry_over(db: Database, kept: UUID, merged: UUID) -> None:
-    """Whom a fire alerted counts for the one it was merged into: they do not
-    hear it again there, and hear of it when it needs more help (v1.12.71)."""
-    await db.execute(_CARRY_OVER_SQL, kept, merged)
+async def confirm(db: Database, area_id: UUID, reach: int, reached: Mapping[str, int]) -> None:
+    """A step has gone out: how many phones and open consoles of each agency took
+    it. Best-effort: unconfirmed, it is only rung once more."""
+    if not reached:
+        return
+    try:
+        await db.execute(
+            _CONFIRM_SQL,
+            area_id,
+            reach,
+            json.dumps([{"agency": a, "reached": n} for a, n in sorted(reached.items())]),
+        )
+    except Exception:
+        log.error("alert_not_confirmed", area_id=str(area_id), reach=reach, exc_info=True)
+
+
+async def claim_unsent(db: Database, area_id: UUID, after: float) -> list[Step]:
+    """The steps of a fire that were written down ``after`` seconds ago or more
+    and never went out. This call is the one to ring them."""
+    return [
+        Step(
+            agency=r["agency"],
+            reach=int(r["reach"]),
+            cities=None if r["cities"] is None else frozenset(r["cities"]),
+            reason=r["reason"],
+        )
+        for r in await db.fetch(_UNSENT_SQL, area_id, MOST_TRIES, after)
+    ]
+
+
+async def stations_reached(db: Database, area_ids: Collection[UUID]) -> dict[UUID, int | None]:
+    """How many phones and open consoles of the fire service the alarms of these
+    fires reached; None, or left out, where that is not known. Never raises: a
+    screen then says nothing about it."""
+    if not area_ids:
+        return {}
+    try:
+        rows = await db.fetch(_REACHED_SQL, list(area_ids), list(COORDINATING_AGENCIES))
+    except Exception:
+        log.error("stations_reached_unread", areas=len(area_ids), exc_info=True)
+        return {}
+    return {
+        r["area_id"]: int(r["reached"]) if r["reached"] or r["known"] else None for r in rows
+    }
 
 
 async def who_hears(db: Database, area_id: UUID, ids: Iterable[UUID]) -> set[UUID]:

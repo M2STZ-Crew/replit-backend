@@ -35,6 +35,7 @@ from app.services import (
     map_feed,
     practice,
 )
+from app.services.place_names import Place
 from app.workers import neighborhood
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,7 +123,7 @@ async def test_a_report_clusters_only_with_fires_of_its_kind(
 ) -> None:
     made: list[bool] = []
 
-    async def create(*_: Any, practice: bool = False) -> UUID:
+    async def create(*_: Any, place: Any, practice: bool = False) -> UUID:
         made.append(practice)
         return AREA
 
@@ -132,10 +133,10 @@ async def test_a_report_clusters_only_with_fires_of_its_kind(
     monkeypatch.setattr(clustering, "_create_area", create)
     monkeypatch.setattr(clustering, "_attach_and_recompute", attach)
     db = _Recorder(row=None, value=7)
-    area_id = await clustering.cluster_report(
-        db, report_id=uuid4(), lat=14.55, lng=121.0, practice=kind  # type: ignore[arg-type]
+    grouped = await clustering.cluster_report(
+        db, report_id=uuid4(), lat=14.55, lng=121.0, place=Place(), practice=kind  # type: ignore[arg-type]
     )
-    assert area_id == AREA
+    assert grouped == clustering.Grouped(AREA, new=True)
     match, version = db.queries[0][0], db.queries[1][0]
     want = f"is_practice is {'true' if kind else 'false'}"
     assert want in match and want in version
@@ -143,20 +144,14 @@ async def test_a_report_clusters_only_with_fires_of_its_kind(
 
 
 @pytest.mark.parametrize("kind", [True, False])
-async def test_only_a_practice_fire_writes_the_column(
-    monkeypatch: pytest.MonkeyPatch, kind: bool
-) -> None:
-    place = SimpleNamespace(street=None, cross=None, number=None, barangay=None)
-
-    async def find(*_: Any) -> Any:
-        return place
-
-    monkeypatch.setattr(clustering, "find_place", find)
-    monkeypatch.setattr(clustering, "place_name", lambda *_: "Taft Avenue")
+async def test_a_fire_is_of_its_kind_from_its_first_moment(kind: bool) -> None:
+    """In the row itself: between two statements a practice fire was a real one."""
     db = _Recorder(value=AREA)
-    await clustering._create_area(db, 14.55, 121.0, 7, 1, None, practice=kind)  # type: ignore[arg-type]
-    wrote = [q for q, _ in db.queries if "set is_practice = true" in q]
-    assert len(wrote) == (1 if kind else 0)
+    await clustering._create_area(
+        db, 14.55, 121.0, 7, 1, None, place=Place(), practice=kind  # type: ignore[arg-type]
+    )
+    [(query, args)] = [(q, a) for q, a in db.queries if "insert into public.areas" in q]
+    assert "place_line, barangay_pcode, is_practice)" in query and args[-1] is kind
 
 
 def test_overlaps_pair_fires_of_one_kind() -> None:
@@ -213,7 +208,7 @@ async def test_bfps_queue_holds_requests_on_fires_of_its_kind() -> None:
 async def test_overlaps_to_decide_are_of_the_deciders_kind() -> None:
     db = _Recorder()
     await areas.list_pending_overlaps(_user("admin", practice_=True), db)  # type: ignore[arg-type]
-    assert "a.is_practice is true" in db.queries[0][0]
+    assert "stays.is_practice is true" in db.queries[0][0]
 
 
 # --------------------------------------------------------------------------- #
@@ -230,12 +225,12 @@ async def test_incident_actions_load_the_fire_for_the_caller() -> None:
     db = _Recorder(value="reported")
     await incidents._load_status(db, AREA, _user("sub_admin", "bfp", practice_=True))  # type: ignore[arg-type]
     assert "and is_practice is true" in db.queries[0][0]
-    # Every handler passes its caller (13 since the roll call, v1.12.55;
-    # 14 with the on-scene decline, v1.12.56).
+    # Every handler passes its caller (13 since the roll call, v1.12.55; 14 with
+    # the on-scene decline, v1.12.56; 15 with "I can't go", v1.12.74).
     import inspect
 
     source = inspect.getsource(incidents)
-    assert source.count("_load_status(db, incident_id, user)") == 14
+    assert source.count("_load_status(db, incident_id, user)") == 15
     assert "_load_status(db, incident_id)\n" not in source
 
 

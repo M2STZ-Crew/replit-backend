@@ -7,7 +7,7 @@ had asked was told. Answered "Staff loud, residents quiet":
   alerted or that are on it (v1.12.69): aloud, "Fire escalated" in their
   language since v1.12.62 (an app before v2.0.6 has no such recording and
   vibrates);
-- the residents who reported it, or were alerted to it: without a sound;
+- the citizens who reported it, or were alerted to it: without a sound;
 - Admins hear it in the console, which watches the live feed
   (admin-web/src/live/LiveFeed.jsx); they have no phone to push to.
 
@@ -16,7 +16,8 @@ A withdrawn Under control is told, quietly, to the staff its FC-2 told.
 
 Best-effort and after the answer: the level stands whether or not anyone is
 told. "Alerted to it" is the 100 m alert and, since v1.12.38, the alert every
-resident with the app gets once a fire is verified.
+citizen gets once a fire is verified: then all of them hear this too
+(app/services/citizen_news.py).
 """
 
 from __future__ import annotations
@@ -32,9 +33,11 @@ from app.services import citizen_copy, staff_copy
 from app.services.access import FIRE_AGENCIES
 from app.services.alert_reach import who_hears
 from app.services.citizen_copy import Language, by_language, languages_of
+from app.services.citizen_news import News, everyone_was_told, tell_everyone
 from app.services.notification_inbox import record_inbox
 from app.services.org_standing import not_frozen_sql
 from app.services.practice import same_kind_as_area_sql
+from app.services.push_tokens import retire_tokens
 
 log = get_logger(__name__)
 
@@ -83,10 +86,6 @@ select u.id
        select nn.user_id from public.neighborhood_notifications nn
         where nn.area_id = $1 and nn.alerts_sent > 0
      )
-     or u.id in (
-       select n.user_id from public.notifications n
-        where n.type = 'fire_verified' and n.data ->> 'area_id' = $2
-     )
    )
 """
 
@@ -99,8 +98,8 @@ async def staff_on(db: Database, area_id: UUID) -> set[UUID]:
 
 
 async def residents_told(db: Database, area_id: UUID) -> set[UUID]:
-    """The residents who reported it or were alerted to it."""
-    rows = await db.fetch(_RESIDENTS_SQL, area_id, str(area_id))
+    """The citizens who reported it or were asked about it."""
+    rows = await db.fetch(_RESIDENTS_SQL, area_id)
     return {row["id"] for row in rows}
 
 
@@ -137,12 +136,7 @@ async def _send(
                 tag=tag,
                 versions=token_versions(batch),
             )
-            if result.invalid_tokens:
-                await db.execute(
-                    "update public.device_tokens set is_active = false "
-                    "where fcm_token = any($1::text[])",
-                    result.invalid_tokens,
-                )
+            await retire_tokens(db, result.invalid_tokens)
     return len(people)
 
 
@@ -155,7 +149,7 @@ async def notify_alarm_raised(
     already_told: Iterable[UUID] = (),
     push: PushService | None = None,
 ) -> tuple[int, int]:
-    """Tell the fire's staff aloud and its residents quietly; how many of each."""
+    """Tell the fire's staff aloud and its citizens quietly; how many of each."""
     designation = await db.fetchval("select designation from public.areas where id = $1", area_id)
     organization = await db.fetchval(
         "select o.name from public.users u "
@@ -164,7 +158,6 @@ async def notify_alarm_raised(
     )
     skip = {raised_by, *already_told}
     staff = await staff_on(db, area_id) - skip
-    residents = await residents_told(db, area_id) - skip - staff
     word = alarm_label(level)
     data = {"type": "alarm_raised", "area_id": str(area_id), "alarm_level": level}
     push = push or PushService()
@@ -174,13 +167,19 @@ async def notify_alarm_raised(
         lambda language: staff_copy.alarm_raised(language, word, designation, organization),
         data, loud=True, tag=tag,
     )
-    quiet = await _send(
-        db, push, residents,
-        lambda language: citizen_copy.alarm_raised(
+
+    def for_citizens(language: Language) -> tuple[str, str]:
+        return citizen_copy.alarm_raised(
             language, word, designation, highest=level == "general_alarm"
-        ),
-        data, loud=False, tag=tag,
-    )
+        )
+
+    if await everyone_was_told(db, area_id):
+        quiet = await tell_everyone(
+            db, News("alarm_raised", area_id, for_citizens, data, tag), push=push
+        )
+    else:
+        residents = await residents_told(db, area_id) - skip - staff
+        quiet = await _send(db, push, residents, for_citizens, data, loud=False, tag=tag)
     log.info("alarm_raise_notified", area_id=str(area_id), staff=loud, residents=quiet)
     return loud, quiet
 

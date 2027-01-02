@@ -75,6 +75,8 @@ class _Db:
         return None
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+        if "public.dispatch_logs" in query:
+            return []  # nobody is going (tests/database/test_crews.py)
         return [{"id": m} for m in self.org.members]
 
     async def execute(self, query: str, *args: Any) -> str:

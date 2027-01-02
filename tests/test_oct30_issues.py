@@ -17,8 +17,10 @@ real Postgres when this was written; see CHANGELOG.md.
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -35,6 +37,7 @@ from app.db.session import database
 from app.main import app
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.notification import NotificationRespondRequest
+from app.services import map_layer_cache
 from app.services.audit import match_audit_rule
 from app.services.clustering import _CLUSTER_RADIUS_M
 from app.workers.neighborhood import NEIGHBORHOOD_RADIUS_M
@@ -47,6 +50,7 @@ def _admin(agency: str = "barangay", *, hub: bool = False) -> AuthenticatedUser:
     return AuthenticatedUser(
         id=uuid4(), role="admin", full_name="Admin", primary_org_id=_ORG, org_name="Org",
         org_agency_type=agency, org_is_active=True, org_is_central_hub=hub,
+        org_city=None if hub else "Pasay",
     )
 
 
@@ -58,15 +62,36 @@ def _citizen() -> AuthenticatedUser:
 # Issue 03: Map Settings
 # --------------------------------------------------------------------------- #
 class _MapDb:
+    """``queries`` without the audit log's, whose actions are in ``logged``. What
+    leaves the map for good is tried in tests/database/test_map.py."""
+
     def __init__(self) -> None:
         self.queries: list[str] = []
         self.args: list[tuple[Any, ...]] = []
+        self.logged: list[str] = []
+
+    @asynccontextmanager
+    async def acquire(self) -> AsyncIterator[_MapDb]:
+        yield self
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        yield
+
+    async def fetchval(self, query: str, *args: Any) -> str:
+        if query.startswith("delete"):
+            self.queries.append(" ".join(query.split()))
+        return json.dumps({"code": "H-1", "latitude": 14.5, "longitude": 121.0})
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
+        if "p.g, $3" in query:  # whose city it is in
+            return {"pcode": "1", "name": "Barangay 76", "kind": "numbered", "number": "76",
+                    "zone": 10, "district": None, "city": "Pasay"}
         self.queries.append(" ".join(query.split()))
         self.args.append(args)
         now = datetime.now(UTC)
         return {
+            "whole_row": json.dumps({"code": "H-1"}),
             "id": uuid4(), "name": "Covered court", "latitude": 14.5, "longitude": 121.0,
             "capacity": 40, "address": None, "contact_info": None, "city": "Pasay City",
             "outside_pasay": False, "is_active": True, "created_at": now, "updated_at": now,
@@ -81,8 +106,9 @@ class _MapDb:
         return []
 
     async def execute(self, query: str, *args: Any) -> str:
-        self.queries.append(" ".join(query.split()))
-        return "DELETE 1"
+        assert "insert into public.audit_logs" in query
+        self.logged.append(args[3])
+        return "INSERT 0 1"
 
 
 @pytest.fixture
@@ -121,6 +147,7 @@ def test_the_fire_agencies_and_the_hub_edit_the_map(
     assert client.patch(f"/map/evacuation-sites/{site}", json={"capacity": 60}).status_code == 200
     assert client.delete(f"/map/evacuation-sites/{site}").status_code == 204
     assert [q.split()[0] for q in db.queries] == ["insert", "update", "delete"]
+    assert db.logged == ["map_layer.update", "map_layer.delete"]
 
 
 @_EDITORS
@@ -243,15 +270,18 @@ def test_every_admin_keeps_deleting_water_sources(client: TestClient) -> None:
 )
 def test_only_the_editor_sees_what_was_switched_off(client: TestClient, path: str) -> None:
     db = _MapDb()
+
+    def read(**params: str) -> str:
+        map_layer_cache.forget()
+        assert client.get(f"/map/{path}", params=params).status_code == 200
+        return db.queries[-1]
+
     _wire(_admin(hub=True), db)
-    client.get(f"/map/{path}", params={"include_inactive": "true"})
-    assert "where is_active" not in db.queries[-1]
-    client.get(f"/map/{path}")
-    assert "where is_active" in db.queries[-1]
+    assert "where is_active" not in read(include_inactive="true")
+    assert "where is_active" in read()
 
     _wire(_admin("police"), db)
-    client.get(f"/map/{path}", params={"include_inactive": "true"})
-    assert "where is_active" in db.queries[-1], "anyone else gets the active ones"
+    assert "where is_active" in read(include_inactive="true"), "anyone else gets the active ones"
 
 
 @pytest.mark.parametrize(
@@ -260,16 +290,12 @@ def test_only_the_editor_sees_what_was_switched_off(client: TestClient, path: st
      "facilities"],
 )
 def test_a_change_to_the_map_leaves_a_record(path: str) -> None:
-    layer = uuid4()
     assert match_audit_rule("POST", f"/map/{path}") == (
         "map_layer.create", "map_layer", None, False
     )
-    assert match_audit_rule("PATCH", f"/map/{path}/{layer}") == (
-        "map_layer.update", "map_layer", layer, False
-    )
-    assert match_audit_rule("DELETE", f"/map/{path}/{layer}") == (
-        "map_layer.delete", "map_layer", layer, False
-    )
+    # These write their own, with what was there (v1.12.74): not twice.
+    assert match_audit_rule("PATCH", f"/map/{path}/{uuid4()}") is None
+    assert match_audit_rule("DELETE", f"/map/{path}/{uuid4()}") is None
 
 
 def test_reading_the_map_records_nothing() -> None:
@@ -299,6 +325,9 @@ class _AlertDb:
             "responded_at": None,
         }
         self.writes: list[tuple[str, tuple[Any, ...]]] = []
+
+    async def fetchval(self, query: str, *args: Any) -> None:
+        return None  # never merged into another
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
         return self.state

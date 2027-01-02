@@ -5,7 +5,9 @@ texted code. What these pin:
 - asking sends one email with a one-time link, and says when Send again opens;
 - a second ask inside the wait, or past the day's allowance, is refused with
   how long to wait, and sends nothing;
-- a failed send records nothing, so it spends neither the wait nor the day;
+- a failed send records nothing, so it spends neither the wait nor the day,
+  and the link before it still works;
+- no database line is held while the email goes out (v1.12.74);
 - an address already confirmed gets no email and stays confirmed (until
   v1.12.22 asking again set it back to pending);
 - the link lands on a page in every case, never JSON: confirmed, already
@@ -52,10 +54,16 @@ class _Db:
     def __init__(self) -> None:
         # user id -> {"id", "status", "metadata", "percent_awarded"}
         self.rows: dict[UUID, dict[str, Any]] = {}
+        # Database lines somebody holds right now.
+        self.held = 0
 
     @asynccontextmanager
     async def acquire(self) -> AsyncIterator[_Db]:
-        yield self
+        self.held += 1
+        try:
+            yield self
+        finally:
+            self.held -= 1
 
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[None]:
@@ -99,10 +107,15 @@ class _Db:
                     "metadata": meta,
                     "percent_awarded": 0,
                 }
-            else:
+            elif row["status"] != "verified":
                 row["metadata"] = {**row["metadata"], **meta}
                 row["status"] = "pending"
+            assert "where v.status <> 'verified'" in q
             return "INSERT 0 1"
+        if q.startswith("delete from public.user_verifications"):
+            assert "status <> 'verified'" in q
+            self.rows.pop(args[0], None)
+            return "DELETE 1"
         if "set status = 'verified'" in q:
             assert "status <> 'verified'" in q
             for row in self.rows.values():
@@ -241,6 +254,50 @@ def test_a_failed_send_records_nothing(client: TestClient) -> None:
     _wire(db, mail, user)
     assert client.post("/verification/email/request").status_code == 200
     assert len(mail.sent) == 1
+
+
+def test_a_failed_send_leaves_the_link_before_it_working(client: TestClient) -> None:
+    db, mail, user = _Db(), _Mail(), _resident()
+    _wire(db, mail, user)
+    client.post("/verification/email/request")
+    _age_sends(db, user, timedelta(minutes=2))
+    before = copy.deepcopy(db.rows[user.id]["metadata"])
+
+    mail.fail = True
+    assert client.post("/verification/email/request").status_code == 502
+
+    assert db.rows[user.id]["metadata"] == before
+    page = client.get("/verification/email/confirm", params={"token": _token(mail)})
+    assert "Your email is confirmed" in page.text
+
+
+def test_no_database_line_is_held_while_it_is_sent(client: TestClient) -> None:
+    db, user, held = _Db(), _resident(), []
+
+    class _Slow(_Mail):
+        async def send(self, **message: Any) -> None:
+            held.append(db.held)
+            # A second tap meanwhile finds this one written down already.
+            assert len(db.rows[user.id]["metadata"]["sends"]) == 1
+            await super().send(**message)
+
+    mail = _Slow()
+    _wire(db, mail, user)
+    assert client.post("/verification/email/request").status_code == 200
+    assert held == [0] and len(mail.sent) == 1
+
+
+def test_confirmed_while_another_link_was_on_its_way(client: TestClient) -> None:
+    db, user = _Db(), _resident()
+
+    class _Late(_Mail):
+        async def send(self, **message: Any) -> None:
+            await super().send(**message)
+            db.rows[user.id]["status"] = "verified"
+
+    _wire(db, _Late(), user)
+    assert client.post("/verification/email/request").status_code == 200
+    assert db.rows[user.id]["status"] == "verified"
 
 
 def test_a_confirmed_address_gets_no_email_and_stays_confirmed(client: TestClient) -> None:

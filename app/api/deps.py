@@ -14,6 +14,7 @@ import httpx
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.core import limits
 from app.core.config import get_settings
 from app.core.exceptions import (
     EmailNotVerifiedError,
@@ -51,7 +52,9 @@ def get_http_client(request: Request) -> httpx.AsyncClient:
 
 def get_auth_client(request: Request) -> SupabaseAuthClient:
     """Return a Supabase Auth (GoTrue) client bound to the shared HTTP client."""
-    return SupabaseAuthClient(cast(httpx.AsyncClient, request.app.state.http_client))
+    return SupabaseAuthClient(
+        cast(httpx.AsyncClient, request.app.state.http_client), limits.client_ip(request)
+    )
 
 
 def get_storage_client(request: Request) -> SupabaseStorageClient:
@@ -128,7 +131,7 @@ DEACTIVATED_MESSAGE = (
 # access (app/services/access.py). is_central_hub is read through to_jsonb so
 # the API keeps working on a database that has not had migration
 # 20261023180000 yet: there it reads as false, and no organisation is the hub.
-CURRENT_USER_SQL = """
+_ACCOUNT_SQL = """
     select u.id, u.email, u.phone, u.role, u.agency_type, u.verified_percent, u.badge,
            u.full_name, u.primary_org_id, u.mobile, u.date_of_birth, u.gender,
            u.phone_verified, u.is_active, u.language, u.personal_email,
@@ -153,8 +156,9 @@ CURRENT_USER_SQL = """
            coalesce((to_jsonb(u) ->> 'is_practice')::boolean, false) as is_practice
     from public.users u
     left join public.organizations o on o.id = u.primary_org_id
-    where u.id = $1
 """
+CURRENT_USER_SQL = _ACCOUNT_SQL + "    where u.id = $1\n"
+ACCOUNTS_SQL = _ACCOUNT_SQL + "    where u.id = any($1::uuid[])\n"
 
 
 async def get_current_user(
@@ -202,7 +206,7 @@ async def get_current_user(
     # One phone per account: a session the account has since replaced with a
     # newer sign-in is refused (app/services/one_device.py).
     await assert_newest_session(db, user_id, claims.get("session_id"))
-    user = AuthenticatedUser.model_validate(profile)
+    user = AuthenticatedUser.model_validate({**profile, "session_id": claims.get("session_id")})
     request.state.actor_id = user.id
     request.state.actor_role = user.role
     request.state.actor_agency = acting_agency(user)

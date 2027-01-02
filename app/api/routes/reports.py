@@ -3,39 +3,67 @@
 POST /reports/submit: multipart SOS submission — photo (<=5MB JPEG/PNG) + optional
 video (<=1.5MB MP4), device GPS, compass bearing (metadata only), multi-agency
 selection. Extracts EXIF GPS and cross-references it against the device GPS at a
-100 m threshold (Section 3.1), uploads media to Supabase Storage, and persists the
-report. Area clustering (Phase 7) consumes these rows.
+100 m threshold (Section 3.1).
+
+v1.12.74: the report and its fire are saved first and together
+(app/services/report_intake.py), and the stations ring right after that. The photo
+and whatever else belongs to a new report follow beside the alarm: nothing of it
+can hold the alarm up, or keep the report from being taken.
 """
 
 from __future__ import annotations
 
-from typing import Annotated
-from uuid import UUID, uuid4
+import asyncio
+import math
+from collections.abc import Coroutine
+from typing import Annotated, Any
+from uuid import uuid4
 
-from asyncpg import Record
 from fastapi import APIRouter, File, Form, Request, UploadFile, status
 
 from app.api.deps import CurrentUser, DatabaseDep, StorageClientDep
 from app.api.routes.incidents import finish_incident_change
 from app.core.config import get_settings
-from app.core.exceptions import BadRequestError, ConflictError, ExternalServiceError
+from app.core.exceptions import BadRequestError, ExternalServiceError
 from app.core.logging import get_logger
 from app.db.session import Database
 from app.integrations.fcm import PushService
+from app.realtime.events import broadcast_report_photo
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.report import ReportResponse, ReportSubmitResponse
 from app.services import report_strikes
-from app.services.acknowledge import acknowledge_own_report
+from app.services.access import acting_agency
+from app.services.acknowledge import (
+    OWN_REPORT_ROLES,
+    OwnReportAck,
+    acknowledge_own_report,
+)
 from app.services.alarm_status import under_control_at_sql
-from app.services.clustering import cluster_report
+from app.services.alert_reach import stations_reached
 from app.services.exif import extract_gps, validate_image
 from app.services.geo import haversine_m
-from app.services.incident import active_area_sql, status_for_citizen_app
+from app.services.incident import (
+    COORDINATING_AGENCIES,
+    active_area_sql,
+    status_for_citizen_app,
+)
 from app.services.incident_notify import (
     alert_agencies_asked_later,
-    notify_staff_new_incident,
+    ring_again,
+    ring_stations,
 )
 from app.services.map_feed import publish_area_change
+from app.services.place_names import outside_metro_manila
+from app.services.report_facts import BY_HAND, waited
+from app.services.report_intake import (
+    Media,
+    NewReport,
+    SavedReport,
+    refuse_a_second,
+    save_report,
+    store_media,
+)
+from app.services.unanswered import tell_nobody_reached
 from app.workers.neighborhood import notify_area_neighbors
 
 log = get_logger(__name__)
@@ -63,31 +91,6 @@ def _parse_agencies(raw: str) -> list[str]:
     return list(dict.fromkeys([FIRE_AGENCY, *agencies]))
 
 
-# How long a report can hold its reporter to one report at a time. The app lets
-# go of a report it is following after the same 12 h (ActiveReport.staleAfter),
-# so an area nobody ever picked up cannot stop someone reporting a new fire.
-IN_PROGRESS_HOURS = 12
-
-
-async def _report_in_progress(db: Database, user_id: UUID) -> Record | None:
-    """The caller's newest report whose incident is still live, if any."""
-    return await db.fetchrow(
-        f"""
-        select r.id as report_id, a.id as area_id, a.designation
-        from public.reports r
-        join public.area_reports ar on ar.report_id = r.id
-        join public.areas a on a.id = ar.area_id
-        where r.reporter_id = $1
-          and r.created_at > now() - make_interval(hours => $2)
-          and {active_area_sql("a")}
-        order by r.created_at desc
-        limit 1
-        """,
-        user_id,
-        IN_PROGRESS_HOURS,
-    )
-
-
 async def _sign_or_none(
     storage: StorageClientDep, bucket: str, path: str | None
 ) -> str | None:
@@ -104,6 +107,7 @@ async def _sign_or_none(
         log.warning("report_media_unsigned", bucket=bucket, path=path)
         return None
 
+
 # Coordinators and Responders report as staff: their reports count as fully
 # verified whatever their own profile shows (PRD v14 §4.1, "Coordinator and
 # Responder reports carry an implicit V = 1.0"; §4.6.3, 12 Nov 2026).
@@ -115,6 +119,117 @@ def _reporter_verified_percent(user: AuthenticatedUser) -> int:
     if user.role in _STAFF_REPORTER_ROLES:
         return 100
     return int(user.verified_percent or 0)
+
+
+# --------------------------------------------------------------------------- #
+# What a new report sets off
+# --------------------------------------------------------------------------- #
+# The answer waits this long for it. What takes longer goes on after the answer:
+# whoever stands at a fire is not left looking at "Sending".
+_ANSWER_AFTER_S = 8.0
+
+# Kept here, so that none is collected on the way.
+_running: set[asyncio.Task[Any]] = set()
+
+
+def _beside(job: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
+    task = asyncio.create_task(job)
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+    return task
+
+
+async def finish_reports(within: float = 20.0) -> None:
+    """The server stops: what new reports have set off is finished first."""
+    if _running:
+        await asyncio.wait(set(_running), timeout=within)
+
+
+async def _ring(db: Database, saved: SavedReport, report: NewReport, *, crew: bool) -> int | None:
+    """Alert whoever this report is news to. Returns how many phones and open
+    consoles of the fire service its fire has reached; None: not known, or a
+    station has answered it already.
+
+    The report that makes a fire rings its stations, and so does one of a fire
+    that nobody has answered and that had gone quiet. One that joins a known fire
+    alerts only the agencies nobody asked for before (v1.12.71); to the others it
+    is news on the dashboard, not another alarm. ``crew``: whoever reports it is
+    of the fire service.
+    """
+    area_id, sender = saved.area_id, report.reporter_id
+    if saved.new_fire:
+        reached = await ring_stations(db, area_id, reported_by=sender, answered=crew)
+    elif saved.unanswered:
+        reached = await ring_again(db, area_id, skip=sender)
+    else:
+        try:
+            await alert_agencies_asked_later(db, area_id, reported_by=sender)
+        except Exception:
+            log.error("agencies_asked_later_failed", area_id=str(area_id), exc_info=True)
+        if saved.answered:
+            return None
+        reached = (await stations_reached(db, [area_id])).get(area_id)
+    if reached == 0 and not crew:
+        await tell_nobody_reached(db, report.id)
+    return reached
+
+
+async def _store_media(
+    db: Database,
+    storage: StorageClientDep,
+    saved: SavedReport,
+    report: NewReport,
+    files: list[Media],
+) -> None:
+    """The photo and the video, and then the pages that already show the fire."""
+    await store_media(db, storage, report.id, files)
+    await broadcast_report_photo(saved.area_id)
+
+
+async def _tell_the_rest(
+    db: Database,
+    saved: SavedReport,
+    report: NewReport,
+    own_ack: OwnReportAck | None,
+    ring: asyncio.Task[int | None],
+) -> None:
+    """Everyone else, once the stations are told: the people within 100 m, the
+    open maps and pages. Each step on its own, so none can keep the next from
+    happening."""
+    await asyncio.wait({ring})
+    area_id = saved.area_id
+    try:
+        # Around the fire's centre, not this reporter's place (Section 3.5): for a
+        # report that joins one the two differ, and every later round of the
+        # 60-second worker goes by the centre.
+        await notify_area_neighbors(db, PushService(), area_id, saved.lat, saved.lng)
+    except Exception:
+        log.error("immediate_neighbor_notify_failed", area_id=str(area_id), exc_info=True)
+    try:
+        # The reporter can be asked about the next fire near them.
+        await db.execute(
+            "update public.users set latitude = $2, longitude = $3, "
+            "location_updated_at = now(), last_active_at = now() "
+            "where id = $1",
+            report.reporter_id,
+            report.lat,
+            report.lng,
+        )
+    except Exception:
+        log.error("reporter_place_not_kept", report_id=str(report.id), exc_info=True)
+    await publish_area_change(db, area_id)
+    if own_ack is not None:
+        # The same broadcast an Accept makes: dashboards move it to Verified and
+        # every resident hears of a verified fire.
+        try:
+            await finish_incident_change(
+                db,
+                area_id,
+                "incident_verified" if own_ack.outcome == "verified" else "incident_accepted",
+                skip_reporter=report.reporter_id,
+            )
+        except Exception:
+            log.error("own_report_ack_broadcast_failed", area_id=str(area_id), exc_info=True)
 
 
 @router.post(
@@ -136,6 +251,14 @@ async def submit_report(
     compass_bearing: Annotated[float | None, Form(ge=0, lt=360)] = None,
     notes: Annotated[str | None, Form(max_length=2000)] = None,
     video: Annotated[UploadFile | None, File(description="Optional MP4 <=1.5MB")] = None,
+    waited_s: Annotated[
+        str | None,
+        Form(description="Seconds it waited on the phone for a signal (app v2.0.17)"),
+    ] = None,
+    place: Annotated[
+        str | None,
+        Form(description="'by_hand' when its sender put it on the map (app v2.0.17)"),
+    ] = None,
 ) -> ReportSubmitResponse:
     """Validate, store, EXIF-cross-reference, and persist a citizen incident report."""
     settings = get_settings()
@@ -146,19 +269,20 @@ async def submit_report(
     await report_strikes.assert_may_report(db, user)
 
     # One report at a time: while the caller's last one is still a live incident,
-    # a second is refused. It is almost always the same fire sent again, and
-    # it would open a second area for responders to sort out.
-    pending = await _report_in_progress(db, user.id)
-    if pending is not None:
-        raise ConflictError(
-            "You already have a report in progress. Follow it in the app until "
-            "the fire is out. For a different emergency, call a hotline.",
-            error_code="report_in_progress",
-            details={
-                "report_id": str(pending["report_id"]),
-                "area_id": str(pending["area_id"]),
-                "area_designation": pending["designation"],
-            },
+    # a second is refused (409 report_in_progress).
+    await refuse_a_second(db, user.id)
+
+    # Nobody on RepLiT is there: whoever reports from outside Metro Manila waited
+    # for a station that never came (v1.12.74). A practice fire may be anywhere.
+    exact = device_gps_accuracy_m
+    if exact is not None and not (math.isfinite(exact) and exact >= 0):
+        exact = None
+    if not user.is_practice and await outside_metro_manila(
+        db, device_lat, device_lng, accuracy_m=exact
+    ):
+        raise BadRequestError(
+            "RepLiT covers Metro Manila only. Call 911 for help where you are.",
+            error_code="outside_metro_manila",
         )
 
     # --- Photo: validate type, size, and that it's a real image ---
@@ -182,139 +306,77 @@ async def submit_report(
     # --- EXIF GPS + device-vs-EXIF cross-reference (Section 3.1) ---
     exif = extract_gps(photo_bytes)
     has_exif = exif is not None
-    exif_lat = exif[0] if exif is not None else None
-    exif_lng = exif[1] if exif is not None else None
     gps_discrepancy_m: float | None = None
     gps_discrepancy_flag = False
     if exif is not None:
         gps_discrepancy_m = haversine_m(device_lat, device_lng, exif[0], exif[1])
         gps_discrepancy_flag = gps_discrepancy_m > settings.gps_discrepancy_threshold_m
 
-    # --- Upload media to Storage (path: <user_id>/<report_id>.<ext>) ---
+    # --- Save the report with its fire (storage paths: <user_id>/<report_id>.<ext>) ---
     report_id = uuid4()
-    photo_path = f"{user.id}/{report_id}{photo_ext}"
-    await storage.upload(
-        bucket="incident-photos",
-        path=photo_path,
-        content=photo_bytes,
-        content_type=photo.content_type or "image/jpeg",
-    )
-    video_path: str | None = None
-    if video_bytes is not None:
-        video_path = f"{user.id}/{report_id}.mp4"
-        await storage.upload(
-            bucket="incident-videos",
-            path=video_path,
-            content=video_bytes,
-            content_type="video/mp4",
+    files = [
+        Media(
+            column="photo_url",
+            bucket="incident-photos",
+            path=f"{user.id}/{report_id}{photo_ext}",
+            content=photo_bytes,
+            content_type=photo.content_type,
         )
-
-    # --- Persist ---
-    row = await db.fetchrow(
-        """
-        insert into public.reports (
-            id, reporter_id, device_lat, device_lng, device_gps_accuracy_m,
-            exif_lat, exif_lng, has_exif, gps_discrepancy_m, gps_discrepancy_flag,
-            compass_bearing, photo_url, photo_size_bytes, video_url, video_size_bytes,
-            selected_agencies, user_verified_percent, notes
-        ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                  $16::public.agency_type[], $17, $18)
-        returning id, created_at
-        """,
-        report_id,
-        user.id,
-        device_lat,
-        device_lng,
-        device_gps_accuracy_m,
-        exif_lat,
-        exif_lng,
-        has_exif,
-        gps_discrepancy_m,
-        gps_discrepancy_flag,
-        compass_bearing,
-        photo_path,
-        len(photo_bytes),
-        video_path,
-        len(video_bytes) if video_bytes is not None else None,
-        agencies,
-        _reporter_verified_percent(user),
-        notes,
-    )
-    
-    assert row is not None
-
-    area_id = await cluster_report(
-        db,
-        report_id=report_id,
+    ]
+    if video_bytes is not None:
+        files.append(
+            Media(
+                column="video_url",
+                bucket="incident-videos",
+                path=f"{user.id}/{report_id}.mp4",
+                content=video_bytes,
+                content_type="video/mp4",
+            )
+        )
+    report = NewReport(
+        id=report_id,
+        reporter_id=user.id,
+        practice=user.is_practice,
         lat=device_lat,
         lng=device_lng,
-        practice=user.is_practice,
+        accuracy_m=exact,
+        exif=exif,
+        gps_discrepancy_m=gps_discrepancy_m,
+        gps_discrepancy_flag=gps_discrepancy_flag,
+        compass_bearing=compass_bearing,
+        photo_path=files[0].path,
+        photo_size=len(photo_bytes),
+        video_path=files[1].path if len(files) > 1 else None,
+        video_size=len(files[1].content) if len(files) > 1 else None,
+        agencies=agencies,
+        verified_percent=_reporter_verified_percent(user),
+        # The database takes no NUL.
+        notes=(notes or "").replace("\x00", "").strip() or None,
+        waited_s=waited(waited_s),
+        place_by_hand=place == BY_HAND,
     )
-    area = await db.fetchrow(
-        "select designation, centroid_lat, centroid_lng, report_count "
-        "from public.areas where id = $1",
-        area_id,
-    )
-    assert area is not None
+    saved = await save_report(db, report)
+    area_id = saved.area_id
+
+    # --- The stations at once, the photo beside them, everyone else after them ---
+    staff = user.role in OWN_REPORT_ROLES
+    crew = staff and acting_agency(user) in COORDINATING_AGENCIES
+    ring = _beside(_ring(db, saved, report, crew=crew))
+    media = _beside(_store_media(db, storage, saved, report, files))
 
     # A coordinator or responder who reports a fire is there: their report
     # starts acknowledged by their organisation, with no self-acknowledge step
     # (v1.12.44, 19 Nov 2026: "Acknowledged on sending"). Best-effort: the
     # report stands, and anyone may still acknowledge it, if this fails.
-    own_ack = None
-    try:
-        own_ack = await acknowledge_own_report(db, request, user, area_id)
-    except Exception:
-        log.error("own_report_ack_failed", area_id=str(area_id), exc_info=True)
-
-    # Keep the reporter locatable for future incidents, then immediately alert
-    # nearby users (100 m) — they don't have to wait for the 60 s worker tick.
-    await db.execute(
-        "update public.users set latitude = $2, longitude = $3, "
-        "location_updated_at = now(), last_active_at = now() "
-        "where id = $1",
-        user.id,
-        device_lat,
-        device_lng,
-    )
-    # Centre the 100 m query on the area centroid, not this reporter's position
-    # (Section 3.5). Clustering has just recomputed the centroid, so for a report
-    # joining an existing area the two differ — using the reporter's coordinates
-    # would blast a different circle than every subsequent 60 s tick.
-    try:
-        await notify_area_neighbors(
-            db,
-            PushService(),
-            area_id,
-            float(area["centroid_lat"]),
-            float(area["centroid_lng"]),
-        )
-    except Exception:
-        log.error("immediate_neighbor_notify_failed", area_id=str(area_id), exc_info=True)
-    # The first report makes the incident: tell the staff who can see it, with
-    # the fire alarm (v1.12.6). A report joining a known fire alerts only the
-    # agencies nobody asked for before (v1.12.71); to the others it is news on
-    # the dashboard, not another alarm.
-    alert = (
-        notify_staff_new_incident if area["report_count"] == 1 else alert_agencies_asked_later
-    )
-    try:
-        await alert(db, area_id, reported_by=user.id)
-    except Exception:
-        log.error("staff_new_incident_notify_failed", area_id=str(area_id), exc_info=True)
-    await publish_area_change(db, area_id)
-    if own_ack is not None:
-        # The same broadcast an Accept makes: dashboards move it to Verified and
-        # every resident hears of a verified fire.
+    own_ack: OwnReportAck | None = None
+    if staff:
         try:
-            await finish_incident_change(
-                db,
-                area_id,
-                "incident_verified" if own_ack.outcome == "verified" else "incident_accepted",
-                skip_reporter=user.id,
-            )
+            own_ack = await acknowledge_own_report(db, request, user, area_id)
         except Exception:
-            log.error("own_report_ack_broadcast_failed", area_id=str(area_id), exc_info=True)
+            log.error("own_report_ack_failed", area_id=str(area_id), exc_info=True)
+    rest = _beside(_tell_the_rest(db, saved, report, own_ack, ring))
+    await asyncio.wait({ring, media, rest}, timeout=_ANSWER_AFTER_S)
+    reached = ring.result() if ring.done() and ring.exception() is None else None
 
     if not has_exif:
         note = "No EXIF GPS (e.g. gallery upload)."
@@ -329,17 +391,20 @@ async def submit_report(
         area_id=str(area_id),
         has_exif=has_exif,
         gps_discrepancy_flag=gps_discrepancy_flag,
+        new_fire=saved.new_fire,
+        stations_reached=reached,
     )
     return ReportSubmitResponse(
-        id=row["id"],
-        created_at=row["created_at"],
+        id=report_id,
+        created_at=saved.created_at,
         has_exif=has_exif,
         gps_discrepancy_m=gps_discrepancy_m,
         gps_discrepancy_flag=gps_discrepancy_flag,
         area_id=area_id,
-        area_designation=area["designation"],
+        area_designation=saved.designation,
         message=f"Report submitted. {note}",
         acknowledged=own_ack is not None,
+        stations_reached=None if own_ack is not None else reached,
     )
 
 
@@ -380,6 +445,9 @@ async def list_my_reports(
         """,
         user.id,
     )
+    # Whether anyone was there to hear it, while nobody has answered it.
+    waiting = {r["area_id"] for r in rows if r["area_status"] == "reported"}
+    reached = await stations_reached(db, waiting)
     items: list[ReportResponse] = []
     for r in rows:
         items.append(
@@ -403,6 +471,7 @@ async def list_my_reports(
                 area_confidence_band=r["area_confidence_band"],
                 area_alarm_level=r.get("area_alarm_level"),
                 area_under_control_at=r.get("area_under_control_at"),
+                stations_reached=reached.get(r["area_id"]),
             )
         )
     return items
